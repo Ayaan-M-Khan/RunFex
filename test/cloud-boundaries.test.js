@@ -80,3 +80,23 @@ test('cancelling during feed verification also prevents saving the connection', 
   assert.equal((await pending).ok, false);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM integrations WHERE adapter = 'cloud-runner'").get().n, 0);
 });
+
+test('non-JSON runner errors retain their known recovery action', async () => {
+  const flow = startRunnerLink(req, { runner: 'https://runner.example' });
+  const state = new URL(flow.url).searchParams.get('state');
+  globalThis.fetch = async () => new Response('<html>Not found</html>', { status: 404 });
+  assert.match((await finishRunnerLink({ state, code: 'a'.repeat(30) })).message, /can’t connect by sign-in yet/);
+  const { encrypt } = await import('../server/crypto.js');
+  const { sendStats, cloudStatsView } = await import('../server/cloud-stats.js');
+  const id = Number(db.prepare("INSERT INTO integrations(adapter,name,status,created_at) VALUES('cloud-runner','fixture','ok','2026-01-01')").run().lastInsertRowid);
+  db.prepare('UPDATE integrations SET secret_enc = ? WHERE id = ?').run(encrypt(connection, id), id);
+  for (const [status, message, expected] of [
+    [401, /refused the access key/, 'refused'],
+    [404, /doesn’t show usage stats yet/, 'unsupported'],
+    [429, /limiting requests/, 'limited'],
+  ]) {
+    globalThis.fetch = async () => new Response('<html>Error</html>', { status });
+    await assert.rejects(sendStats({ force: true }), message);
+    assert.equal(cloudStatsView().state, expected);
+  }
+});

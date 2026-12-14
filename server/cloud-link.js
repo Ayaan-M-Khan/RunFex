@@ -126,11 +126,15 @@ export async function finishRunnerLink({ state, code, error }) {
     await res.body?.cancel().catch(() => {});
     return { ok: false, message: EXPIRED };
   }
+  if (res.status === 404) {
+    await res.body?.cancel().catch(() => {});
+    return fail('Your runner can’t connect by sign-in yet. Publish its newest version in Google AI Studio, or use an access key.');
+  }
   let body;
   try { body = JSON.parse(await readLimitedText(res, 64 * 1024)); }
   catch { return fail('The runner sent an unreadable sign-in reply. Start again from RunFex.'); }
   if (!active()) return { ok: false, message: EXPIRED };
-  if (res.status === 404 || (res.ok && !body)) return fail('Your runner can’t connect by sign-in yet. Publish its newest version in Google AI Studio, or use an access key.');
+  if (res.ok && !body) return fail('Your runner can’t connect by sign-in yet. Publish its newest version in Google AI Studio, or use an access key.');
   if (!res.ok || typeof body?.key !== 'string' || !/^mcr_[A-Za-z0-9_-]{20,200}$/.test(body.key)) {
     return fail('The runner could not verify this sign-in: it may have expired or was already used. Start again from RunFex.');
   }

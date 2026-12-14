@@ -150,11 +150,14 @@ async function send({ force }) {
     return fail('error', `Couldn’t reach the runner at ${conn.host}. RunFex tries again in 10 minutes.`);
   }
   let body;
+  let unreadable = false;
   try { body = JSON.parse(await readLimitedText(res, 64 * 1024)); }
-  catch { return fail('error', 'The runner sent an unreadable stats reply. Try again later.'); }
-  if (res.status === 404 || (res.ok && !body)) return fail('unsupported', 'Your runner doesn’t show usage stats yet. Open it in Google AI Studio and publish its newest version.');
+  catch { unreadable = true; }
+  if (res.status === 404) return fail('unsupported', 'Your runner doesn’t show usage stats yet. Open it in Google AI Studio and publish its newest version.');
   if (res.status === 401 || res.status === 403) return fail('refused', 'The runner refused the access key. Sign in to it again with Google here.');
   if (res.status === 429) return fail('limited', 'The runner is limiting requests right now. RunFex tries again in 30 minutes.');
+  if (unreadable) return fail('error', 'The runner sent an unreadable stats reply. Try again later.');
+  if (res.ok && !body) return fail('unsupported', 'Your runner doesn’t show usage stats yet. Open it in Google AI Studio and publish its newest version.');
   if (!res.ok) {
     return fail('error', `The runner didn’t take the stats (${res.status}). Try again later.`);
   }
