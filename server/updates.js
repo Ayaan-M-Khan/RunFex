@@ -7,6 +7,7 @@
  * handled by this app). The desktop app checks every few hours (Settings → Desktop app can turn that off) and can
  * download, verify and run the new installer for you. When run as a server, you get a link to the release instead.
  */
+import { beginUpdate, releaseUpdate, isUpdateInstalling } from './update-state.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -90,7 +91,20 @@ async function latestRelease(fetchImpl, gh) {
 }
 
 let checking = null;
-let installing = false;
+/** Only fixed messages constructed here may reach the API as actionable failures. */
+class UpdateError extends HttpError {
+  constructor(message, status = 422) { super(status, message); }
+}
+
+/** Called after backup and verification, synchronously before spawning Setup. */
+export async function handOffInstaller({ busyCount, launch }) {
+  if (busyCount() > 0) throw new UpdateError('Tasks started while preparing the update. Wait for them to finish and try again.', 409);
+  try {
+    await launch();
+  } catch {
+    throw new UpdateError('The installer could not take over. Windows may have blocked it, or another installer may be running. Finish or close that installer and try again.');
+  }
+}
 
 /**
  * Only the newest "new version" alert is kept: one for a version you already have, or older than the newest
@@ -178,7 +192,7 @@ export function updateView(current = APP_VERSION) {
     checked_at: c?.checked_at ?? null,
     error: c?.error ?? null,
     can_install: available && isInstallerAsset(c?.asset) && hasIntegrityMetadata(c.asset) && typeof globalThis.accInstallUpdate === 'function',
-    installing,
+    installing: isUpdateInstalling(),
   };
 }
 
@@ -190,21 +204,21 @@ async function fetchReleaseAsset(asset, fetchImpl) {
     if (![301, 302, 303, 307, 308].includes(response.status)) return response;
     await response.body?.cancel();
     const location = response.headers.get('location');
-    if (!location || hop === 5) throw new Error('GitHub did not return a usable installer download.');
+    if (!location || hop === 5) throw new UpdateError('GitHub did not return a usable installer download.');
     url = new URL(location, url);
     const isAssetHost = url.protocol === 'https:' && !url.port && !url.username && !url.password && ASSET_HOSTS.has(url.hostname);
-    if (!isReleaseAssetUrl(url.href, asset) && !isAssetHost) throw new Error('GitHub redirected the installer download to an unexpected address.');
+    if (!isReleaseAssetUrl(url.href, asset) && !isAssetHost) throw new UpdateError('GitHub redirected the installer download to an unexpected address.');
   }
 }
 
 /** Check the staged file again after any delay before launching the installer. */
 export async function verifyInstaller(file, asset) {
-  if (!hasIntegrityMetadata(asset)) throw new Error('This release lists no checksum or size for its installer. Use the release page.');
+  if (!hasIntegrityMetadata(asset)) throw new UpdateError('This release lists no checksum or size for its installer. Use the release page.');
   const info = await fs.promises.lstat(file).catch(() => null);
-  if (!info?.isFile() || info.size !== asset.size) throw new Error('The download was missing or incomplete. Try again.');
+  if (!info?.isFile() || info.size !== asset.size) throw new UpdateError('The download was missing or incomplete. Try again.');
   const hash = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
-  if (hash.digest('hex') !== asset.sha256) throw new Error('The download didn’t match the release, so it wasn’t installed. Try again.');
+  if (hash.digest('hex') !== asset.sha256) throw new UpdateError('The download didn’t match the release, so it wasn’t installed. Try again.');
 }
 
 async function pruneStaging(root) {
@@ -221,25 +235,25 @@ async function pruneStaging(root) {
 
 /** Downloads to a directory owned by this attempt and verifies the published size and SHA-256. */
 export async function downloadInstaller(asset, { fetchImpl = fetch, gh = runGh, dir = UPDATE_DIR } = {}) {
-  if (!isInstallerAsset(asset)) throw new Error('That download isn’t from RunFex’s releases.');
-  if (!hasIntegrityMetadata(asset)) throw new Error('This release lists no checksum or size for its installer. Use the release page.');
+  if (!isInstallerAsset(asset)) throw new UpdateError('That download isn’t from RunFex’s releases.');
+  if (!hasIntegrityMetadata(asset)) throw new UpdateError('This release lists no checksum or size for its installer. Use the release page.');
   await fs.promises.mkdir(dir, { recursive: true });
-  if (!(await fs.promises.lstat(dir)).isDirectory()) throw new Error('The RunFex update folder is unavailable.');
+  if (!(await fs.promises.lstat(dir)).isDirectory()) throw new UpdateError('The RunFex update folder is unavailable.');
   await pruneStaging(dir);
   const stage = await fs.promises.mkdtemp(path.join(dir, STAGING_PREFIX));
   const file = path.join(stage, asset.name);
   try {
     if (asset.via === 'gh') {
       const result = await gh(['release', 'download', asset.tag, '--repo', REPO, '--pattern', asset.name, '--dir', stage], DOWNLOAD_TIMEOUT_MS);
-      if (result?.code !== 0) throw new Error('The GitHub CLI couldn’t download the update. Check that it’s still signed in (“gh auth status”) and try again.');
+      if (result?.code !== 0) throw new UpdateError('The GitHub CLI couldn’t download the update. Check that it’s still signed in (“gh auth status”) and try again.');
     } else {
       const response = await fetchReleaseAsset(asset, fetchImpl);
-      if (!response.ok || !response.body) throw new Error(`The download failed (${response.status}). Try again.`);
+      if (!response.ok || !response.body) throw new UpdateError('GitHub could not download the installer. Try again later.');
       await pipeline(response.body, async function* (source) {
         let written = 0;
         for await (const chunk of source) {
           written += chunk.length;
-          if (written > asset.size) throw new Error('The download exceeds the published size. Try again.');
+          if (written > asset.size) throw new UpdateError('The download exceeds the published size. Try again.');
           yield chunk;
         }
       }, fs.createWriteStream(file, { flags: 'wx' }));
@@ -259,8 +273,7 @@ export async function installUpdate({ busy = 0, download = downloadInstaller } =
   if (!c?.latest || compareVersions(c.latest, APP_VERSION) <= 0) throw new HttpError(400, 'You already have the newest version.');
   if (!isInstallerAsset(c.asset) || !hasIntegrityMetadata(c.asset)) throw new HttpError(400, 'This release has no verifiable Windows installer. Use the release page.');
   if (busy > 0) throw new HttpError(409, `${busy} task${busy === 1 ? ' is' : 's are'} still running. Install the update when ${busy === 1 ? 'it finishes' : 'they finish'}, or cancel ${busy === 1 ? 'it' : 'them'} first.`);
-  if (installing) throw new HttpError(409, 'The update is already downloading.');
-  installing = true;
+  beginUpdate();
   let file;
   try {
     file = await download(c.asset);
@@ -271,7 +284,7 @@ export async function installUpdate({ busy = 0, download = downloadInstaller } =
       await fs.promises.unlink(file).catch(() => {});
       await fs.promises.rmdir(path.dirname(file)).catch(() => {});
     }
-    installing = false;
-    throw err instanceof HttpError ? err : new HttpError(502, err.message);
+    releaseUpdate();
+    throw err instanceof UpdateError ? err : new HttpError(502, 'The update could not be completed. Try again or use the release page.');
   }
 }

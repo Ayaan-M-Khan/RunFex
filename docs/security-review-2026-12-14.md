@@ -42,6 +42,13 @@ waits 500 ms for early Setup exits before scheduling quit 150 ms later.
 Those changes are retained. An actual installation or RunFex version transition
 was not performed on the user's computer during this review.
 
+Updates now block new background/team tasks while downloading and handing off
+to Setup, recheck activity after backup and file verification, and leave due
+automations pending. Failure releases the guard for a retry. Fixed installer
+and integrity errors use actionable API responses; unexpected network and
+filesystem details remain private. Tests cover download-time task starts,
+late activity, blocked launch, retry and scheduler preservation.
+
 The installed executable identifies as RunFex 1.33.1 and its extracted icon
 visually matches the peach/plum RunFex mark. Desktop and Start menu links target
 the compatible executable. No RunFex shortcut was found in the standard

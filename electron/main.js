@@ -388,11 +388,11 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
 
     // Only a registered Windows installation using its normal profile can replace the installed app.
     if (mayManageInstalledWindowsIntegration()) {
-      const { verifyInstaller } = await import('../server/updates.js');
+      const { verifyInstaller, handOffInstaller } = await import('../server/updates.js');
       globalThis.accInstallUpdate = async (file, asset) => {
         await backUpBeforeExit({ ms: 10_000 });
         await verifyInstaller(file, asset);
-        await startInstaller(file, { spawnImpl: spawn });
+        await handOffInstaller({ busyCount, launch: () => startInstaller(file, { spawnImpl: spawn }) });
         exitBackupDone = true;
         // Let the update request return while Setup waits for RunFex to exit.
         setTimeout(() => {
