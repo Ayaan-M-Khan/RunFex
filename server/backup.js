@@ -145,7 +145,15 @@ export function restoreBackup(b, { keep = [] } = {}) {
     // Tags are only what cleanTags keeps; a reminder isn't brought back (it would go off at once or at an old time).
     const clean = (t) => {
       const tags = storedTags(t.tags);
-      return { ...t, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null };
+      // Imported history is display-only, including its directory cleanup instructions.
+      let changes = null;
+      try {
+        const summary = typeof t.changes === 'string' ? JSON.parse(t.changes) : t.changes;
+        if (summary && typeof summary === 'object' && !Array.isArray(summary)) {
+          changes = JSON.stringify({ ...summary, imported: true, new_dirs: [] });
+        }
+      } catch { /* malformed history has no filesystem authority */ }
+      return { ...t, changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null };
     };
     insertRows('tasks', tasks.map((t) => clean(t.status === 'running' || t.status === 'queued'
       ? { ...t, status: 'failed', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }

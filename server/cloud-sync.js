@@ -31,6 +31,7 @@ import { parseConnection } from './adapters/cloud-runner.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { APP_VERSION } from './version.js';
 import { AdapterError, HttpError, nowIso, utcDay } from './util.js';
+import { readLimitedText, ResponseTooLargeError } from './http-limits.js';
 
 const scrypt = promisify(crypto.scrypt);
 const gzip = promisify(zlib.gzip);
@@ -159,9 +160,13 @@ async function call(conn, method, path = '', body) {
   if (res.status === 429) throw passing(new HttpError(424, 'The runner is limiting requests right now. RunFex tries again shortly.'));
   if (res.status >= 500) throw passing(new HttpError(424, `The runner returned an error (${res.status}). RunFex tries again shortly.`));
   if (!res.ok) throw new HttpError(424, `The runner returned an error (${res.status}). Try again later.`);
-  if (Number(res.headers.get('content-length') ?? 0) > MAX_REPLY) throw new HttpError(424, 'The runner’s reply is too large to read.');
-  const text = await res.text();
-  if (text.length > MAX_REPLY) throw new HttpError(424, 'The runner’s reply is too large to read.');
+  let text;
+  try {
+    text = await readLimitedText(res, MAX_REPLY);
+  } catch (err) {
+    if (err instanceof ResponseTooLargeError) throw new HttpError(424, 'The runner’s reply is too large to read.');
+    throw passing(new HttpError(424, 'The runner’s reply could not be read. Try again later.'));
+  }
   try {
     return JSON.parse(text);
   } catch {

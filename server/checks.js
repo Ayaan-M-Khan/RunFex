@@ -84,7 +84,7 @@ const DEFINES = [
 export function definesCheck(rel, args) {
   const name = rel.split('/').pop();
   if (DEFINES.some((re) => re.test(name))) return true;
-  const norm = (a) => a.replace(/\\/g, '/').replace(/^\.\//, '');
+  const norm = (a) => path.posix.normalize(a.replace(/\\/g, '/'));
   return args.some((a) => /[\\/]|\.\w+$/.test(a) && norm(a).toLowerCase() === rel.toLowerCase());
 }
 

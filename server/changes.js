@@ -411,6 +411,7 @@ const samePath = (a, b) => (process.platform === 'win32' ? String(a).toLowerCase
 
 /** Why a task's changes can't be put back right now, or null when they can. */
 function putBackBlocked(t, summary) {
+  if (summary.imported) return 'Changes imported from a backup cannot be put back.';
   if (t.status === 'running' || t.status === 'queued') return 'It’s still running. Put back its changes when it finishes.';
   if (parse(t.detail)?.access === 'git') return 'It ran git, so its work may be committed or pushed. Undo it with git instead.';
   if ([...active.values()].some((s) => samePath(s.root, summary.folder))) return 'Another task is working in this folder. Put back when it finishes.';
@@ -510,6 +511,7 @@ function checkNow(root, r) {
     st = null;
   }
   if (st && !st.isFile()) return 'it isn’t a plain file now';
+  if (st && st.nlink > 1 && r.change !== 'added') return 'it has hard links, so writing it could change another file';
   if (r.change === 'added') return !st || checksum(full, st.size) === r.after_hash ? null : 'it has changed since the task ended';
   if (r.change === 'changed') return !st ? 'it was deleted after the task ended' : checksum(full, st.size) === r.after_hash ? null : 'it has changed since the task ended';
   return st ? 'a file with this name is there again' : null;

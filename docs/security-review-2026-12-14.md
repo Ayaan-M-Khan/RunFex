@@ -75,3 +75,38 @@ No live installation, profile migration, release publication or merge is part
 of this review. Signing still requires an approved publisher certificate.
 Interactive taskbar-pin and notification-label checks remain Windows desktop
 verification steps.
+
+## Further review and monochrome icon
+
+The owner requested a black-and-white app icon. The source SVG now uses a
+white mark on near-black; all five desktop/browser PNG sizes were regenerated.
+Installed releases keep their existing icon until an approved update.
+
+Additional reproduced issues and fixes:
+
+- Restoring a changed hard-linked file could overwrite a second name outside
+  the task folder. Put back now refuses those writes.
+- Explicit check arguments such as `scripts/../check.js` bypassed detection
+  that a command-defining script had changed. Normalize those arguments before
+  deciding whether approval is required.
+- Imported change history could supply directory cleanup instructions. Imported
+  history is display-only and cannot authorize Put back.
+- Junction aliases could bypass folder holds. Resolve existing ancestors so
+  aliases and their not-yet-created descendants share a hold.
+- HTTP redirects could navigate the desktop frame away from the local server.
+  Apply the exact-origin guard to redirects as well as ordinary navigation.
+- An asynchronous installed-copy launch failure was not handled correctly.
+  Wait for the spawn result before closing the current copy.
+- Cloud feed and backup size checks ran after buffering the entire response.
+  Stop and cancel reads at the byte limit, including chunked replies. Token
+  exchange and stats replies also have small response budgets.
+- Cancelling Cloud Runner sign-in during token exchange or feed verification
+  did not stop the connection being saved. Recheck the flow before saving.
+  Remote error text is no longer echoed into sign-in or stats errors.
+
+These regressions use temporary files, mocked child processes and local/mock
+HTTP services. Four data regressions were confirmed to fail against 298f83f
+and pass after the fixes. This bounded review does not certify the absence of
+all vulnerabilities. A further delegated authentication review was blocked by
+the platform's automated security filter; existing authentication regressions
+remain part of the full suite.

@@ -15,6 +15,7 @@
  *   DELETE …/api/meridian/stats/:device_id
  */
 import { db, getRaw, setRaw } from './db.js';
+import { readLimitedText } from './http-limits.js';
 import { derivedId, sha256 } from './crypto.js';
 import { adapters } from './adapters/index.js';
 import { buildStats } from './stats.js';
@@ -148,13 +149,14 @@ async function send({ force }) {
   } catch {
     return fail('error', `Couldn’t reach the runner at ${conn.host}. RunFex tries again in 10 minutes.`);
   }
-  const body = await res.json().catch(() => null);
+  let body;
+  try { body = JSON.parse(await readLimitedText(res, 64 * 1024)); }
+  catch { return fail('error', 'The runner sent an unreadable stats reply. Try again later.'); }
   if (res.status === 404 || (res.ok && !body)) return fail('unsupported', 'Your runner doesn’t show usage stats yet. Open it in Google AI Studio and publish its newest version.');
   if (res.status === 401 || res.status === 403) return fail('refused', 'The runner refused the access key. Sign in to it again with Google here.');
   if (res.status === 429) return fail('limited', 'The runner is limiting requests right now. RunFex tries again in 30 minutes.');
   if (!res.ok) {
-    const said = typeof body?.error === 'string' && body.error.trim() ? `: ${body.error.trim().slice(0, 160)}` : '';
-    return fail('error', `The runner didn’t take the stats (${res.status})${said}`);
+    return fail('error', `The runner didn’t take the stats (${res.status}). Try again later.`);
   }
   record({ last_attempt_at: at, last_sent_at: at, last_hash: hash, state: 'ok', last_error: null });
   return { sent: true };

@@ -27,9 +27,9 @@ geometry, map mark reuse, icon dimensions, theme metadata and retained upgrade
 guidance. All six branding tests and JavaScript syntax checks passed on the
 reviewed worktree. Run them with `node --test test/branding.test.js`.
 
-The user separately extracted and viewed the actual installed executable's
-icon and confirmed the correct peach/plum RunFex mark. The user also reported
-successful baseline packaging of version 1.33.2. The final rebuild remains
-pending the dependency agent's changes; the baseline package does not verify
-that final build. This branding review did not exercise an installed app,
-migration or update, perform a live installation, or mutate GitHub.
+The source icon now uses a white mark on a near-black rounded square, as
+requested by the owner. `npm run icons` regenerates all desktop/browser PNG
+sizes from that SVG. The installed 1.33.1 executable was inspected separately
+and still has its release's peach/plum mark; updating source assets does not
+alter an installed application or Windows' cached shortcut icons. A future
+approved installation is needed to deliver the monochrome icon to that app.

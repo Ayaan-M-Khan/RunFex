@@ -9,6 +9,7 @@
  *     usage: [{ day, model, input_tokens, output_tokens, requests }] }
  */
 import { AdapterError, nowIso } from '../util.js';
+import { readLimitedText, ResponseTooLargeError } from '../http-limits.js';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIMEOUT_MS = 20_000;
@@ -51,9 +52,12 @@ export async function readFeed(secret, { fetchImpl = fetch } = {}) {
   if (res.status === 404) throw new AdapterError(`The runner at ${host} has no feed at that address. Copy the feed URL again from its desktop connection panel.`);
   if (res.status === 429) throw new AdapterError('The runner is limiting requests right now. RunFex tries again at the next sync.');
   if (!res.ok) throw new AdapterError(`The runner returned an error (${res.status}). RunFex tries again at the next sync.`);
-  if (Number(res.headers.get('content-length') ?? 0) > MAX_BYTES) throw new AdapterError('The runner’s feed is too large to read.');
-  const text = await res.text();
-  if (text.length > MAX_BYTES) throw new AdapterError('The runner’s feed is too large to read.');
+  let text;
+  try {
+    text = await readLimitedText(res, MAX_BYTES);
+  } catch (err) {
+    throw new AdapterError(err instanceof ResponseTooLargeError ? 'The runner’s feed is too large to read.' : 'The runner’s feed could not be read. Try again.');
+  }
   let feed;
   try {
     feed = JSON.parse(text);
