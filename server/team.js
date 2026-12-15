@@ -1,3 +1,4 @@
+import { assertTaskStartAllowed } from './update-state.js';
 /**
  * AI team tasks: one goal, split across the AIs you have connected, each doing the part it's best suited to.
  *
@@ -280,6 +281,7 @@ const MAX_COMPARE = 6;
  * own, then the builder combines the answers into one.
  */
 export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, check = undefined }) {
+  assertTaskStartAllowed();
   if (typeof goal !== 'string' || !goal.trim()) throw new HttpError(400, 'Describe what the team should do.');
   if (goal.length > 4000) throw new HttpError(400, 'Keep the goal under 4,000 characters.');
   if (!['team', 'compare'].includes(mode)) throw new HttpError(400, 'Choose how the AIs work together.');

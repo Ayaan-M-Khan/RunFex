@@ -233,7 +233,8 @@ const userRow = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
 function newChallenge(userId, remember, via) {
   const token = randomToken();
   for (const [k, c] of challenges) if (Date.now() - c.created > 5 * 60_000) challenges.delete(k);
-  challenges.set(sha256(token), { userId, remember: Boolean(remember), created: Date.now(), tries: 0, via });
+  const user = userRow(userId);
+  challenges.set(sha256(token), { userId, passHash: user.pass_hash, totpSecret: user.totp_secret_enc, remember: Boolean(remember), created: Date.now(), tries: 0, via });
   return token;
 }
 
@@ -242,14 +243,14 @@ const viaGoogleRecently = (user) => ['google', 'google+2fa'].includes(user.metho
 
 /** For other routes that ask for your password again: throttled, and wrong ones count toward the lockout. */
 export async function confirmPassword(userId, password) {
-  throttle(`confirm:${userId}`);
   const u = userRow(userId);
   if (!u) throw new HttpError(403, 'That password isn’t right.');
-  if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
   await requirePassword(u, password);
 }
 
 async function requirePassword(user, password) {
+  throttle(`confirm:${user.id}`);
+  if (lockedOut(user.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
   if (typeof password !== 'string' || !(await verifyPassword(password, user.pass_hash))) {
     failed(user.id);
     throw new HttpError(403, 'That password isn’t right.');
@@ -310,7 +311,12 @@ export function authRoutes(app) {
       throw new HttpError(401, 'That took too long. Sign in again.');
     }
     const user = userRow(c.userId);
-    if (!user || lockedOut(user.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong codes.');
+    // Proof from old credentials cannot complete sign-in after a password or authenticator change.
+    if (!user || user.pass_hash !== c.passHash || user.totp_secret_enc !== c.totpSecret) {
+      challenges.delete(key);
+      throw new HttpError(401, 'Your sign-in settings changed. Sign in again.');
+    }
+    if (lockedOut(user.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong codes.');
     const used = checkSecondFactor(user, code);
     if (!used) {
       failed(user.id);

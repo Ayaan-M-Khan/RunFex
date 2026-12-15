@@ -3,8 +3,16 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
-import test from 'node:test';
+import test, { after } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { UPDATE_ARGS, startInstaller } from '../electron/launch.js';
+
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'runfex-launch-test-'));
+process.env.ACC_DATA_DIR = profile;
+process.env.ACC_DB_PATH = ':memory:';
+after(() => fs.rmSync(profile, { recursive: true, force: true }));
 
 /** A stand-in for child_process.spawn: `then(child)` decides what the "process" does next. */
 function fakeSpawn(then, calls = []) {
@@ -59,5 +67,18 @@ test('a download without a published digest is refused before anything runs', as
     await assert.rejects(downloadInstaller(asset, { dir, fetchImpl: async () => new Response('abc') }), /lists no checksum/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a Setup that exits successfully or is terminated before handoff does not close RunFex', async () => {
+  for (const [code, signal, expected] of [[0, null, /exit code 0/], [null, 'SIGTERM', /SIGTERM/]]) {
+    await assert.rejects(startInstaller('x.exe', {
+      spawnImpl: fakeSpawn((child) => {
+        child.pid = 9;
+        child.emit('spawn');
+        setImmediate(() => child.emit('exit', code, signal));
+      }),
+      settleMs: 100,
+    }), expected);
   }
 });

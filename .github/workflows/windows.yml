@@ -6,6 +6,26 @@ on:
 permissions:
   contents: read
 jobs:
+  dependency-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            node: '22.22.2'
+          - os: ubuntu-latest
+            node: '24'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: node --test test/build-dependencies.test.js test/temp-compat.test.js
+      - run: npm audit --audit-level=moderate
   package:
     runs-on: windows-latest
     timeout-minutes: 20

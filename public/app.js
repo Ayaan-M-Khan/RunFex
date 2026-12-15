@@ -68,7 +68,7 @@ const ICON = {
   repeat: svg('<path d="M2.8 7A5.2 5.2 0 0 1 12.4 4.4M13.2 9a5.2 5.2 0 0 1-9.6 2.6"/><path d="M12.8 1.8v2.9H9.9M3.2 14.2v-2.9h2.9"/>'),
   search: svg('<circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4l3.6 3.6"/>'),
   // Trestle joint: two routes join one workbench.
-  brand: svg('<path d="M2 3.5h6.9v3H14v3H8.9v3H2v-2.5h4.2v-4H2z"/>', 'fill="currentColor" stroke="none"'),
+  brand: svg('<path transform="scale(.03125)" d="M96 136h184v80h136v80H280v80H96v-67h112V203H96z"/>', 'fill="currentColor" stroke="none"'),
   shield: svg('<path d="M8 1.6l5.2 2v4.1c0 3.2-2.2 5.6-5.2 6.7-3-1.1-5.2-3.5-5.2-6.7V3.6z"/><path d="M5.8 8l1.6 1.6 2.9-3"/>'),
   map: svg('<path d="M1.8 3.6l4-1.6 4.4 1.8 4-1.6v10.2l-4 1.6-4.4-1.8-4 1.6z"/><path d="M5.8 2v10.2M10.2 3.8V14"/>'),
   pause: svg('<path d="M5.5 3.5v9M10.5 3.5v9"/>', 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"'),

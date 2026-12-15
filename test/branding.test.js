@@ -11,7 +11,39 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const pkg = JSON.parse(read('package.json'));
 
+test('inline and map marks use the canonical RunFex geometry', () => {
+  const canonical = read('assets/icon.svg').match(/<path\s+d="([^"]+)"/)[1];
+  const inline = read('public/app.js').match(/brand: svg\('([^']+)'/)[1];
+  assert.ok(inline.includes(`d="${canonical}"`));
+  assert.ok(inline.includes('transform="scale(.03125)"'));
+  assert.match(read('public/map.js'), /map-hub-icon[^\n]*h\.ICON\.brand/);
+  assert.match(read('public/map.js'), /map-card-head[^\n]*h\.ICON\.brand/);
+});
+
+test('manifest theme and icon dimensions match the entry page and PNG assets', () => {
+  const html = read('public/index.html');
+  const manifest = JSON.parse(read('public/manifest.webmanifest'));
+  assert.equal(manifest.theme_color, html.match(/name="theme-color" content="([^"]+)"/)[1]);
+  for (const icon of manifest.icons) {
+    assert.equal(icon.type, 'image/png');
+    const png = fs.readFileSync(path.join(root, 'public', icon.src.replace(/^\//, '')));
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.sizes);
+  }
+});
+
+test('README retains the historical upgrade instructions and actual profile path', () => {
+  const readme = read('README.md');
+  assert.match(readme, /### Upgrading from Meridian/);
+  assert.match(readme, /Meridian v1\.33\.0/);
+  assert.ok(readme.includes('RunFex-Setup-1.33.1.exe'));
+  assert.ok(readme.includes('**Do not uninstall first.**'));
+  assert.ok(readme.includes('%APPDATA%\\Meridian\\data'));
+  assert.ok(!readme.includes('%APPDATA%\\RunFex\\data'));
+});
+
 test('the product, installer, shortcuts, window and web app are named RunFex', () => {
+  assert.deepEqual(pkg.build.publish, { provider: 'github', owner: 'Ayaan-M-Khan', repo: 'RunFex' });
   assert.equal(pkg.productName, 'RunFex');
   assert.equal(pkg.build.productName, 'RunFex');
   assert.equal(pkg.build.nsis.shortcutName, 'RunFex');

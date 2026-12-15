@@ -1,3 +1,4 @@
+import { isUpdateInstalling, assertTaskStartAllowed } from './update-state.js';
 /**
  * Automations: saved prompts that run on a schedule, as an assistant task, an AI team task or Ask all.
  *
@@ -309,6 +310,7 @@ export function deleteAutomation(id) {
 
 /** Starts one run now. Scheduled runs also move the next run forward. */
 export function runAutomation(id, { scheduled = false, now = new Date() } = {}) {
+  assertTaskStartAllowed();
   const r = row(id);
   const schedule = JSON.parse(r.schedule);
   const next = scheduled ? nextRun(schedule, now)?.toISOString() ?? null : r.next_run_at;
@@ -333,6 +335,7 @@ export function runAutomation(id, { scheduled = false, now = new Date() } = {}) 
 
 /** Runs automations that are due. Called every minute by the scheduler. Nothing runs while they're all paused. */
 export function runDueAutomations(now = new Date()) {
+  if (isUpdateInstalling()) return;
   if (getSettings().automations_paused) return;
   const due = db.prepare('SELECT * FROM automations WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?').all(now.toISOString());
   for (const r of due) {

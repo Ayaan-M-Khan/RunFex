@@ -1,0 +1,17 @@
+{
+  "name": "temp",
+  "version": "0.9.4-runfex.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./lib/temp.js",
+  "license": "MIT",
+  "description": "temp 0.9.4 with native literal-path cleanup for RunFex build tooling",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "files": [
+    "lib",
+    "LICENSE",
+    "README.md"
+  ]
+}

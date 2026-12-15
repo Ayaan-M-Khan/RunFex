@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <title>RunFex</title>
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="#351331"/>
-  <path d="M96 136h184v80h136v80H280v80H96v-67h112V203H96z" fill="#ffb56c"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#111111"/>
+  <path d="M96 136h184v80h136v80H280v80H96v-67h112V203H96z" fill="#ffffff"/>
 </svg>

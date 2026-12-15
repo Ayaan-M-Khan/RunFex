@@ -1,3 +1,4 @@
+import { assertTaskStartAllowed } from './update-state.js';
 /**
  * Background tasks the assistant carries out inside the app. Each one is a normal task row under the built-in
  * assistant tool, so it shows on the Tasks page with progress, an expected finish and its result. It runs through
@@ -87,6 +88,7 @@ const CANCELLED = 'Cancelled from RunFex.';
 
 /** Creates the task and starts it, or queues it when two are already running. */
 export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null }) {
+  assertTaskStartAllowed();
   // With a folder, git requests may run git there (GitHub Copilot or Claude Code), and other work may change files.
   const dir = cleanFolder(folder);
   const git = Boolean(dir) && classify(`${name}\n${instructions}`).category === 'git';
