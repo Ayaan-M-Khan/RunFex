@@ -65,11 +65,12 @@ Overrides select `cross-spawn` 7.1.1 and `tar` 8.0.2, with `node-gyp` 13.2.0
 under `@electron/rebuild` to retain compatibility with tar 8. Electron-builder
 stays at the locked 26.18.0. Building now requires Node 22.22.2+, 24.15+, or
 26+ in the corresponding supported major line; CI uses Node 24. Runtime Node
-requirements are unchanged. Final npm audit reports no high or critical issues
-and eleven moderate build-tool findings. The production dependency audit
-reports zero known vulnerabilities. Moderate archive/glob/build-tool advisories
-still require an upstream-compatible packaging upgrade; the audit's suggested
-electron-builder downgrade was not applied.
+requirements are unchanged. The initial audit still had eleven moderate
+build-tool findings. The follow-up remediation in
+[build dependency security](build-dependency-security.md) resolves those through
+compatible archive/matching upgrades and a licensed native cleanup patch.
+The complete and production dependency audits now report zero known
+vulnerabilities, without exclusions. Electron-builder was not downgraded.
 
 No live installation, profile migration, release publication or merge is part
 of this review. Signing still requires an approved publisher certificate.
