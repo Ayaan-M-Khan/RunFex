@@ -7,10 +7,27 @@
  * can't have its new run's hold freed by the old run finishing.
  */
 import path from 'node:path';
+import fs from 'node:fs';
 
 const held = new Map(); // hold -> { folder (resolved), taskId }
 const wakers = new Set();
 let next = 0;
+
+// Resolve existing ancestors too: a queued descendant may not exist yet.
+function canonical(folder) {
+  let current = path.resolve(folder);
+  const tail = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync.native(current), ...tail); }
+    catch (err) {
+      if (!['ENOENT', 'ENOTDIR'].includes(err.code)) throw err;
+      const parent = path.dirname(current);
+      if (parent === current) throw err;
+      tail.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
 
 const overlaps = (a, b) => {
   const rel = path.relative(a, b);
@@ -21,7 +38,7 @@ const overlaps = (a, b) => {
 /** The task working in this folder (or one inside it, or around it), or null. */
 export function folderHolder(folder) {
   if (!folder) return null;
-  const f = path.resolve(folder);
+  const f = canonical(folder);
   for (const h of held.values()) if (overlaps(h.folder, f)) return h.taskId;
   return null;
 }
@@ -31,7 +48,7 @@ export const folderBusy = (folder) => folderHolder(folder) != null;
 export function claimFolder(folder, taskId) {
   if (!folder) return null;
   const hold = ++next;
-  held.set(hold, { folder: path.resolve(folder), taskId });
+  held.set(hold, { folder: canonical(folder), taskId });
   return hold;
 }
 

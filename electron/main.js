@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder } from './migrate.js';
-import { startInstaller } from './launch.js';
+import { startInstaller, startInstalledCopy } from './launch.js';
+import { guardNavigation } from './navigation.js';
 import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from './identity.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -59,13 +60,12 @@ const canNotify = () => (process.platform !== 'win32' || mayManageInstalledWindo
  * Opened through a shortcut that points at another copy of Meridian (see identity.js): open the installed one
  * instead, with the same arguments, and close this one. Never twice in a row.
  */
-function handOffToInstalledCopy() {
+async function handOffToInstalledCopy() {
   if (process.env.MERIDIAN_HANDED_OFF) return false;
   const target = handOffTarget({ execPath: realPath(process.execPath), installDir: INSTALL_DIR, packaged: app.isPackaged, exists: fs.existsSync });
   if (!target) return false;
   try {
-    spawn(target, process.argv.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, MERIDIAN_HANDED_OFF: '1' } }).unref();
-    return true;
+    return await startInstalledCopy(target, process.argv.slice(1), { spawnImpl: spawn, env: { ...process.env, MERIDIAN_HANDED_OFF: '1' } });
   } catch {
     return false;
   }
@@ -156,7 +156,7 @@ function removeDeadOldShortcuts() {
   }
 }
 
-if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
+if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let win = null;
@@ -388,11 +388,11 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
 
     // Only a registered Windows installation using its normal profile can replace the installed app.
     if (mayManageInstalledWindowsIntegration()) {
-      const { verifyInstaller } = await import('../server/updates.js');
+      const { verifyInstaller, handOffInstaller } = await import('../server/updates.js');
       globalThis.accInstallUpdate = async (file, asset) => {
         await backUpBeforeExit({ ms: 10_000 });
         await verifyInstaller(file, asset);
-        await startInstaller(file, { spawnImpl: spawn });
+        await handOffInstaller({ busyCount, launch: () => startInstaller(file, { spawnImpl: spawn }) });
         exitBackupDone = true;
         // Let the update request return while Setup waits for RunFex to exit.
         setTimeout(() => {
@@ -403,22 +403,7 @@ if (handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     }
 
     // Links to other sites open in the default browser, never inside the app window.
-    win.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//.test(url)) shell.openExternal(url);
-      return { action: 'deny' };
-    });
-    win.webContents.on('will-navigate', (event, url) => {
-      // The same origin exactly (scheme, host and port), not just an address that starts the same way (:4317 vs :43170).
-      let sameOrigin = false;
-      try {
-        sameOrigin = new URL(url).origin === new URL(origin).origin;
-      } catch {
-        sameOrigin = false;
-      }
-      if (sameOrigin) return;
-      event.preventDefault();
-      if (/^https?:\/\//.test(url)) shell.openExternal(url);
-    });
+    guardNavigation(win.webContents, origin, (url) => shell.openExternal(url));
 
     // If the page's scripts didn't load (Windows pauses the network around sleep, and a load caught in that fails), the
     // window would show "Loading RunFex…" for good. When the app hasn't started a few seconds after a load, load it

@@ -22,6 +22,7 @@ import { retryStatsSoon, sendStats } from './cloud-stats.js';
 import { syncIntegration } from './sync.js';
 import { callbackPage } from './google-auth.js';
 import { HttpError, nowIso } from './util.js';
+import { readLimitedText } from './http-limits.js';
 
 const FLOW_TTL_MS = 10 * 60_000;
 const TIMEOUT_MS = 20_000;
@@ -101,11 +102,12 @@ export async function finishRunnerLink({ state, code, error }) {
   const f = flows.get(String(state ?? ''));
   if (!f || f.status !== 'pending') return { ok: false, message: EXPIRED };
   f.status = 'working'; // a second visit to the same link does nothing
+  const active = () => flows.get(f.state) === f && Date.now() - f.created <= FLOW_TTL_MS;
   const fail = (message) => {
     Object.assign(f, { status: 'error', error: message });
     return { ok: false, message };
   };
-  if (error) return fail(error === 'access_denied' ? 'You cancelled connecting RunFex. Nothing was changed.' : `The runner reported a problem: ${String(error).slice(0, 80)}.`);
+  if (error) return fail(error === 'access_denied' ? 'You cancelled connecting RunFex. Nothing was changed.' : 'The runner reported a sign-in problem. Start again from RunFex.');
   if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(code)) return fail('The runner sent back an unreadable code. Start again from RunFex.');
   const host = new URL(f.base).host;
   let res;
@@ -120,10 +122,21 @@ export async function finishRunnerLink({ state, code, error }) {
   } catch {
     return fail(`Couldn’t reach the runner at ${host}. Check that it’s published, then try again.`);
   }
-  const body = await res.json().catch(() => null);
-  if (res.status === 404 || (res.ok && !body)) return fail('Your runner can’t connect by sign-in yet. Publish its newest version in Google AI Studio, or use an access key.');
+  if (!active()) {
+    await res.body?.cancel().catch(() => {});
+    return { ok: false, message: EXPIRED };
+  }
+  if (res.status === 404) {
+    await res.body?.cancel().catch(() => {});
+    return fail('Your runner can’t connect by sign-in yet. Publish its newest version in Google AI Studio, or use an access key.');
+  }
+  let body;
+  try { body = JSON.parse(await readLimitedText(res, 64 * 1024)); }
+  catch { return fail('The runner sent an unreadable sign-in reply. Start again from RunFex.'); }
+  if (!active()) return { ok: false, message: EXPIRED };
+  if (res.ok && !body) return fail('Your runner can’t connect by sign-in yet. Publish its newest version in Google AI Studio, or use an access key.');
   if (!res.ok || typeof body?.key !== 'string' || !/^mcr_[A-Za-z0-9_-]{20,200}$/.test(body.key)) {
-    return fail(typeof body?.error === 'string' && body.error.trim() ? body.error.trim().slice(0, 200) : `The runner didn’t hand over a key (${res.status}). Start again from RunFex.`);
+    return fail('The runner could not verify this sign-in: it may have expired or was already used. Start again from RunFex.');
   }
   const secret = `${f.base}/api/meridian/feed ${body.key}`;
   try {
@@ -131,6 +144,7 @@ export async function finishRunnerLink({ state, code, error }) {
   } catch (err) {
     return fail(err.message);
   }
+  if (!active()) return { ok: false, message: EXPIRED };
   const saved = saveConnection(secret);
   Object.assign(f, { status: 'done', integrationId: saved.id, added: saved.added });
   // With the new key, cloud sync picks up where it stopped (a revoked key, say), and the runner's page shows this

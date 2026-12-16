@@ -102,10 +102,15 @@ The desktop app keeps its data in `%APPDATA%\Meridian\data`. It syncs, raises al
 
 Build the installer:
 
+Use Node.js 24.15 or later in the 24.x line (or a supported 22.22.2+/26+ release)
+for the build tools. The server's runtime requirement remains Node.js 22.13+.
+
 ```bash
 npm install
 npm run dist
 ```
+
+The app and installer use the version from [package.json](package.json). Published installer versions appear on the [Releases page](../../releases).
 
 The installer is written to `dist/`. Use `npm run app` to open the desktop app without packaging it, and `npm run icons` to regenerate the icons from `assets/icon.svg`.
 

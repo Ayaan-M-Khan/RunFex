@@ -6,6 +6,17 @@
 export const UPDATE_ARGS = Object.freeze(['/S', '--updated', '--force-run']);
 const SETUP_SETTLE_MS = 500;
 
+/** A missing or blocked installed executable emits error asynchronously, rather than throwing from spawn. */
+export function startInstalledCopy(file, args, { spawnImpl, env } = {}) {
+  return new Promise((resolve) => {
+    try {
+      const child = spawnImpl(file, args, { detached: true, stdio: 'ignore', env });
+      child.once('error', () => resolve(false));
+      child.once('spawn', () => { child.unref(); resolve(true); });
+    } catch { resolve(false); }
+  });
+}
+
 /** Resolve with Setup's process ID after it starts and remains running through the handoff window. */
 export function startInstaller(file, { spawnImpl, args = UPDATE_ARGS, timeoutMs = 15_000, settleMs = SETUP_SETTLE_MS } = {}) {
   return new Promise((resolve, reject) => {

@@ -20,7 +20,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOOPBACK_HOSTS = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 const isLoopback = (host) => /^(127\.0\.0\.1|localhost|::1)$/i.test(String(host));
 
-function createApp({ loopbackOnly = true } = {}) {
+export function createApp({ loopbackOnly = true } = {}) {
   const app = express();
   app.disable('x-powered-by');
   // Bound to this computer only, requests must be addressed to it by name too. A web page that points its own

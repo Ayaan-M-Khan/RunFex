@@ -127,8 +127,17 @@ db.close();
     if ($Scenario -eq 'public-update') {
       Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
       $null = Wait-App '1.33.0' $headers
-      $update = Invoke-RestMethod 'http://127.0.0.1:4317/api/update/check' -Method Post -Headers $headers -TimeoutSec 40
-      if (!$update.available -or !$update.can_install) { throw 'The installed RunFex fixture could not find a verified public update.' }
+      for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $update = Invoke-RestMethod 'http://127.0.0.1:4317/api/update/check' -Method Post -Headers $headers -TimeoutSec 40
+        if (!$update.error -or $attempt -eq 3) { break }
+        # Public GitHub discovery can fail transiently on shared runner addresses.
+        # Retry only a failed check; never bypass size/digest or installed-copy checks.
+        Start-Sleep -Seconds 3
+      }
+      if (!$update.available -or !$update.can_install) {
+        $diagnostic = $update | Select-Object current, latest, available, can_install, error | ConvertTo-Json -Compress
+        throw "The installed RunFex fixture could not find a verified public update: $diagnostic"
+      }
       $started = Invoke-RestMethod 'http://127.0.0.1:4317/api/update/install' -Method Post -Headers $headers -TimeoutSec 180
       if (!$started.ok -or $started.version -ne $update.latest) { throw 'RunFex did not confirm that Setup started.' }
       $version = $started.version

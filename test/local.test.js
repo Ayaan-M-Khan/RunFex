@@ -811,7 +811,7 @@ test('updates: versions compare by number, a newer release is offered once, and 
     };
     assert.equal(updateView('0.8.0').can_install, true);
     await assert.rejects(installUpdate({ busy: 2 }), /2 tasks are still running/);
-    await assert.rejects(installUpdate({ download }), /Windows could not start RunFex Setup/);
+    await assert.rejects(installUpdate({ download }), (err) => err.status === 502 && !err.message.includes('Windows could not start RunFex Setup'));
     assert.equal(updateView('0.8.0').installing, false);
     assert.equal(fs.existsSync(path.dirname(failedFile)), false, 'failed attempts clean up their staging directories');
     globalThis.accInstallUpdate = async (file, metadata) => {
@@ -831,6 +831,8 @@ test('updates: versions compare by number, a newer release is offered once, and 
     await checkForUpdate({ force: true, current: '9.0.0', fetchImpl: publicRelease('v9.0.0', [good]), gh: noGh });
     assert.equal(updateView('9.0.0').available, false);
   } finally {
+    const { releaseUpdate } = await import('../server/update-state.js');
+    releaseUpdate();
     delete globalThis.accInstallUpdate;
     setRaw('update_check', undefined);
     db.prepare("DELETE FROM notifications WHERE kind = 'update'").run();
@@ -896,6 +898,8 @@ test('updates: release links under the repository’s old name are still trusted
     await checkForUpdate({ force: true, current: '1.0.0', fetchImpl: rel('https://github.com/Ayaan-M-Khan/RunFex2/releases/download/v9.1.0/RunFex-Setup-9.1.0.exe'), gh: async () => null });
     assert.equal(updateView('1.0.0').can_install, false, 'a similarly named repository is not an alias');
   } finally {
+    const { releaseUpdate } = await import('../server/update-state.js');
+    releaseUpdate();
     delete globalThis.accInstallUpdate;
     setRaw('update_check', undefined);
     db.prepare("DELETE FROM notifications WHERE kind = 'update'").run();

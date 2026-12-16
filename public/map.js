@@ -223,7 +223,7 @@ function cardHtml(m, key, h, data) {
   const stat = (label, value, sub = '') => `<div class="map-stat"><span>${esc(label)}</span><b>${value == null ? '<span class="faint">Not reported</span>' : esc(value)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`;
   if (key === 'hub') {
     const next = (data.automations ?? []).filter((a) => a.enabled && a.next_run_at).sort((a, b) => a.next_run_at.localeCompare(b.next_run_at))[0];
-    return `<div class="map-card-head"><span class="logo sm hue-brand">${h.ICON.spark}</span><div class="min0"><b>Command center</b><span class="faint small block">You are here</span></div>
+    return `<div class="map-card-head"><span class="logo sm hue-brand">${h.ICON.brand}</span><div class="min0"><b>Command center</b><span class="faint small block">You are here</span></div>
         <button class="btn icon-btn ghost" data-map="close" aria-label="Close">${h.ICON.close}</button></div>
       <div class="map-stats">
         ${stat('AI tools on the map', String(m.totals.tools))}

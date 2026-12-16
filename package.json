@@ -29,9 +29,30 @@
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "electron": "^45.3.4",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "temp": "file:vendor/temp"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "tar": "8.0.2",
+    "@electron/rebuild": {
+      "node-gyp": "13.2.0"
+    },
+    "@electron/asar": {
+      ".": "4.3.4",
+      "glob": "14.0.6",
+      "minimatch": "11.0.13"
+    },
+    "@electron/universal": "3.0.6",
+    "temp": "$temp",
+    "minimatch@>=7.0.0 <11.0.8": "11.0.13"
   },
   "build": {
+    "publish": {
+      "provider": "github",
+      "owner": "Ayaan-M-Khan",
+      "repo": "RunFex"
+    },
     "appId": "com.aicommandcenter.desktop",
     "productName": "RunFex",
     "directories": {
