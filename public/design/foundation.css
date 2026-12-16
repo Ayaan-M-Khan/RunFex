@@ -26,6 +26,8 @@
   --accent-grad: #ffb56c;
   --on-accent: #351331;
   --plum: #351331;
+  /* The logo's mark: always the light apricot, so it reads on plum in both themes. */
+  --mark: #ffb56c;
   --primary-bg: #ffb56c;
   --primary-fg: #351331;
   --select: rgba(255, 255, 255, 0.08);
@@ -107,7 +109,7 @@ a { color: var(--accent-ink); }
 
 /* ── Window frame ── */
 .wb-activity { background: var(--bg); border-right: 0; gap: 4px; padding-top: 10px; }
-.wb-logo { width: 30px; height: 30px; border-radius: 9px; background: var(--plum); color: var(--accent); margin-bottom: 12px; }
+.wb-logo { width: 30px; height: 30px; border-radius: 9px; background: var(--plum); color: var(--mark); margin-bottom: 12px; }
 .wb-act { width: 36px; height: 36px; border-radius: var(--r-sm); color: var(--text-3); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
 .wb-act:hover { color: var(--text); background: var(--select); }
 .wb-act[aria-current="page"] { color: var(--text); background: var(--surface-2); }
@@ -134,7 +136,7 @@ a { color: var(--accent-ink); }
 .wb-tree .nav-empty { margin: 4px 0 8px; border-radius: var(--r-sm); border: 1px dashed var(--border-strong); }
 .wb-side .sidebar-foot { border-top: 0; padding: 10px 14px 12px; }
 .sidebar-foot .who { color: var(--text-2); }
-.avatar { background: var(--plum); color: var(--accent); font-weight: 600; }
+.avatar { background: var(--plum); color: var(--mark); font-weight: 600; }
 .nav-dot { width: 7px; height: 7px; }
 .nav-dot.pulse { animation-duration: 2.4s; }
 
@@ -248,8 +250,8 @@ select.input { appearance: none; padding-right: 28px; background-image: url("dat
 .bar.warn > i { background: var(--warn); }
 .bar.err > i { background: var(--err); }
 
-.logo { box-shadow: none; }
-.logo.hue-brand { background: var(--plum); color: var(--accent); }
+.logo { box-shadow: none; font-weight: 600; background: color-mix(in srgb, var(--h) 10%, var(--surface-2)); color: color-mix(in srgb, var(--h) 80%, var(--text)); }
+.logo.hue-brand { background: var(--plum); color: var(--mark); }
 
 /* List rows: hover fills the row instead of recoloring its title. */
 button.row, a.row { transition: background var(--dur) var(--ease); }

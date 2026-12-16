@@ -198,7 +198,7 @@
 .si { min-height: 100dvh; padding: 48px 16px; background: var(--canvas); }
 .si .si-shell { width: min(400px, 100%); display: flex; flex-direction: column; align-items: stretch; gap: 0; border: 0; border-radius: 0; overflow: visible; background: transparent; box-shadow: none; }
 .si .si-brand { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 0 22px; background: none; color: var(--text); overflow: visible; }
-.si .si-mark { width: 52px; height: 52px; border-radius: 14px; background: var(--plum); color: var(--accent-grad); box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.45); }
+.si .si-mark { width: 52px; height: 52px; border-radius: 14px; background: var(--plum); color: var(--mark); box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.45); }
 .si .si-mark svg { width: 26px; height: 26px; }
 .si .si-name { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-2); }
 .si .si-main { display: block; padding: 28px 28px 26px; border-radius: var(--r-panel); background: var(--surface); box-shadow: var(--shadow-pop); }
@@ -230,7 +230,7 @@
 .si .si-note { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 12px; }
 .si .si-note b { font-weight: 500; color: var(--text); }
 .si .si-who { padding: 10px 12px; border: 0; border-radius: var(--r-sm); background: var(--surface-2); }
-.si .si-avatar { background: var(--plum); color: var(--accent-grad); font-weight: 600; text-transform: uppercase; }
+.si .si-avatar { background: var(--plum); color: var(--mark); font-weight: 600; text-transform: uppercase; }
 .si .si-wait { border-radius: var(--r-sm); font-size: 13px; }
 .si .si-link { color: var(--accent-ink); font-size: 12.5px; }
 .si .si-row .si-link { align-self: center; }
