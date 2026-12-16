@@ -297,11 +297,6 @@ const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height=
 const EYE = svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>');
 /** The username last signed in here, so the next sign-in only asks for the password. Kept on this computer only. */
 const LAST_USER = 'acc-last-user';
-/** A quiet routing pattern behind the sign-in panel. */
-const SI_ART = `<svg class="si-art" viewBox="0 0 400 400" aria-hidden="true" focusable="false">
-  <path d="M8 80h120v82h264M8 112h88v82h296M8 282h120v-56h264M8 314h152v-56h232"/>
-  <path d="M128 80v-42h264M160 314v48h232"/>
-</svg>`;
 
 async function showAuth(view = null, message = '') {
   closeModal();
@@ -397,19 +392,9 @@ function renderAuth() {
   }
   $('#root').innerHTML = `<div class="si">
     <div class="si-shell">
-      <aside class="si-brand" aria-label="About RunFex">
-        ${SI_ART}
-        <div class="si-mark">${ICON.brand}</div>
-        <div class="si-name">RunFex</div>
-        <h2 class="si-tag">Run the right AI. See what it changed.</h2>
-        <ul class="si-points">
-          <li>${ICON.shield}<span><b>Stays on this computer.</b> Your data leaves it only when you use an AI, under your own account.</span></li>
-          <li>${ICON.repeat}<span><b>Backed up, encrypted.</b> Cloud sync keeps a copy in your own Cloud Runner that only your passphrase opens, ready for your other computers.</span></li>
-          <li>${ICON.key}<span><b>Protected.</b> Passwords are hashed, keys are encrypted, sign-in attempts are limited, and two-step verification adds a code from your phone.</span></li>
-        </ul>
-        <div class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</div>
-      </aside>
+      <div class="si-brand"><div class="si-mark" aria-hidden="true">${ICON.brand}</div><div class="si-name">RunFex</div></div>
       <main class="si-main">${main}</main>
+      <p class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</p>
     </div></div>`;
   const first = a.view === 'login' && $('#f-user')?.hidden ? $('#f-pass') : $('#f-user') ?? $('#f-code2') ?? $('.si-main button');
   first?.focus();
