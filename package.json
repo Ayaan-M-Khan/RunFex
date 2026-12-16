@@ -45,7 +45,10 @@
     },
     "@electron/universal": "3.0.6",
     "temp": "$temp",
-    "minimatch@>=7.0.0 <11.0.8": "11.0.13"
+    "minimatch@>=7.0.0 <11.0.8": "11.0.13",
+    "app-builder-lib": {
+      "semver": "7.8.6"
+    }
   },
   "build": {
     "publish": {
