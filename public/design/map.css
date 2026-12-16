@@ -82,6 +82,9 @@
   background: var(--raised); border: 0; border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
+/* Small controls get the tight shadow; the larger card, legend and results keep the dialog one. */
+.map :is(.map-search, .map-layers, .map-controls, .map-mini) { box-shadow: var(--shadow-float); }
+.map .map-search:focus-within { box-shadow: 0 0 0 2px var(--accent), var(--shadow-float); }
 .map .map-top { top: 14px; left: 14px; right: 14px; gap: 12px; }
 .map .map-search { height: 36px; padding: 0 12px; gap: 8px; border-radius: var(--r); transition: box-shadow var(--dur) var(--ease); }
 .map .map-search:focus-within { border: 0; box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop); }
