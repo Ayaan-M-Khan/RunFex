@@ -1,1 +1,192 @@
-/* insights: see docs/design.md. Loaded after foundation.css. */
+/* insights: see docs/design.md. Loaded after foundation.css.
+   Overview, Usage & Costs and Statistics: a calm summary. One readable figure per tile, quiet labels, neutral bars and
+   sparklines, status color only where something failed or needs a look. Every rule is scoped to its page
+   (.page-dashboard, .page-usage, .page-stats) so shared controls elsewhere keep the foundation look. */
+
+:is(.page-dashboard, .page-usage, .page-stats) { --ins-gap: 16px; }
+
+/* ── Stat strips (all three pages) ─────────────────────────────────────────────────────────────────────────────── */
+:is(.page-dashboard, .page-usage, .page-stats) .tiles { border-radius: var(--r); }
+:is(.page-dashboard, .page-usage, .page-stats) .tiles > .tile { padding: 16px 18px 17px; gap: 2px; justify-content: flex-start; }
+:is(.page-dashboard, .page-usage, .page-stats) .tile .tile-top { min-height: 18px; }
+:is(.page-dashboard, .page-usage, .page-stats) .tile .tile-label { font-size: 12px; font-weight: 500; color: var(--text-3); letter-spacing: 0; text-transform: none; }
+:is(.page-dashboard, .page-usage, .page-stats) .tile .tile-ico { display: none; }
+:is(.page-dashboard, .page-usage, .page-stats) .tile .tile-value { margin-top: 4px; font-family: var(--display); font-size: 26px; font-weight: 600; line-height: 1.15; letter-spacing: -0.022em; color: var(--text); font-variant-numeric: tabular-nums; }
+:is(.page-dashboard, .page-usage, .page-stats) .tile .tile-value.na { margin-top: 6px; padding: 5px 0 4px; font-family: var(--font); font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+:is(.page-dashboard, .page-usage, .page-stats) .tile .tile-sub { margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--text-3); }
+/* No colored figures: a running count or a tool total is not a status. Only a real failure colors its figure; a
+   warning shows as a small dot in front of the line that explains it. */
+:is(.page-dashboard, .page-usage, .page-stats) .tile:is(.info, .warn) .tile-value { color: var(--text); }
+:is(.page-dashboard, .page-usage, .page-stats) .tile.err .tile-value { color: var(--err); }
+:is(.page-dashboard, .page-usage, .page-stats) .tile:is(.warn, .err) .tile-sub { color: var(--text-2); }
+:is(.page-dashboard, .page-usage, .page-stats) .tile:is(.warn, .err) .tile-sub::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; background: var(--warn); }
+:is(.page-dashboard, .page-usage, .page-stats) .tile.err .tile-sub::before { background: var(--err); }
+/* Sparklines: a thin neutral trend, no accent. */
+:is(.page-dashboard, .page-usage, .page-stats) .tile .spark { height: 18px; margin-top: 8px; opacity: 1; }
+:is(.page-dashboard, .page-usage, .page-stats) .tile .spark path { stroke: var(--text-3); stroke-width: 1.25; }
+
+/* ── Cards on these pages ──────────────────────────────────────────────────────────────────────────────────────── */
+:is(.page-dashboard, .page-usage, .page-stats) .card { padding: 18px 20px; }
+:is(.page-dashboard, .page-usage, .page-stats) .card-head { margin-bottom: 12px; }
+:is(.page-dashboard, .page-usage, .page-stats) .card-head h3 { font-family: var(--display); font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+:is(.page-dashboard, .page-usage, .page-stats) .card-head > svg { width: 14px; height: 14px; color: var(--text-3); }
+:is(.page-dashboard, .page-usage, .page-stats) .card-head .aside { font-size: 12px; color: var(--text-3); }
+:is(.page-dashboard, .page-usage, .page-stats) .fine { font-size: 12px; color: var(--text-3); }
+:is(.page-dashboard, .page-usage, .page-stats) .card-head a.aside:hover,
+:is(.page-dashboard, .page-usage, .page-stats) .card-head button.aside:hover { color: var(--text); }
+
+/* Pills on these pages: a dot and a word. OK is quiet; only a problem keeps its color. */
+:is(.page-dashboard, .page-usage) .row .pill { padding: 0; background: transparent; font-size: 12px; font-weight: 500; color: var(--text-3); }
+:is(.page-dashboard, .page-usage) .row .pill.s-ok::before { background: var(--ok); }
+:is(.page-dashboard, .page-usage) .row .pill.s-info::before { background: var(--info); }
+:is(.page-dashboard, .page-usage) .row .pill.s-queued::before { background: var(--text-3); opacity: 0.6; }
+:is(.page-dashboard, .page-usage) .row .pill.s-warn { color: var(--warn); }
+:is(.page-dashboard, .page-usage) .row .pill.s-err { color: var(--err); }
+
+/* ── Overview ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+.page-dashboard .dash { gap: var(--ins-gap); }
+.page-dashboard .hero { padding: 26px 28px 24px; gap: 10px; background: var(--surface); }
+.page-dashboard .hero .hero-top { margin-bottom: 0; }
+.page-dashboard .hero .eyebrow { font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.page-dashboard .hero h2 { margin-top: 4px; font-family: var(--display); font-size: 28px; font-weight: 600; letter-spacing: -0.024em; line-height: 1.15; color: var(--text); }
+.page-dashboard .hero .hero-note { font-size: 13px; color: var(--text-2); }
+.page-dashboard .hero .lineup-label { margin: 14px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+/* The AI team lineup reads as one quiet sentence: each step's role, then who does it. */
+.page-dashboard .hero .lineup { gap: 4px 2px; }
+.page-dashboard .hero .lineup-step { gap: 8px; padding: 4px 10px 4px 4px; border: 0; border-radius: var(--r-sm); background: transparent; font-size: 13px; color: var(--text); }
+.page-dashboard .hero .lineup-step:first-child { padding-left: 0; }
+.page-dashboard .hero .lineup-step b { margin-right: 4px; font-weight: 500; color: var(--text-3); }
+.page-dashboard .hero .lineup-step .logo { width: 20px; height: 20px; border-radius: 6px; font-size: 8.5px; }
+.page-dashboard .hero .lineup-arrow { padding: 0 4px 0 0; font-size: 12px; color: var(--text-3); opacity: 0.6; }
+.page-dashboard .hero .hero-rate { border-top-color: var(--border-sub); }
+.page-dashboard .hero .hero-rate > svg { color: var(--text-3); }
+
+/* Rows: hover fills the row instead of tinting its title with the accent. */
+.page-dashboard :is(button.row, a.row) { margin: 0 -10px; padding-left: 10px; padding-right: 10px; width: calc(100% + 20px); border-radius: var(--r-sm); transition: background var(--dur) var(--ease); }
+.page-dashboard .rows > :is(button.row, a.row):first-child { padding-top: 11px; }
+.page-dashboard .rows > :is(button.row, a.row):last-child { padding-bottom: 11px; }
+.page-dashboard .rows { margin: -11px 0; }
+.page-dashboard :is(button.row, a.row):hover { background: var(--select); }
+.page-dashboard :is(button.row, a.row):hover .row-title { color: var(--text); }
+.page-dashboard .row-title { font-size: 13.5px; font-weight: 500; }
+.page-dashboard .row-sub { font-size: 12.5px; color: var(--text-3); }
+.page-dashboard .row-sub.strong { font-size: 13px; color: var(--text); }
+.page-dashboard .row-end { gap: 14px; font-size: 12.5px; color: var(--text-3); }
+.page-dashboard .row-time { font-size: 12px; color: var(--text-3); }
+/* A task's kind is a plain label, not an accent badge. */
+.page-dashboard .row-title .tag { margin-left: 4px; background: var(--surface-2); color: var(--text-3); vertical-align: 1px; }
+
+/* Status marks: a small glyph, no tinted tile. Running and scheduled are neutral; done and failed keep their color. */
+.page-dashboard .status-ico { width: 24px; height: 24px; margin-top: -1px; border-radius: var(--r-xs); background: transparent; }
+.page-dashboard .status-ico svg { width: 14px; height: 14px; }
+.page-dashboard .status-ico:is(.s-running, .s-info, .s-queued, .s-scheduled) { color: var(--text-3); }
+.page-dashboard .status-ico.s-running { background: var(--surface-2); color: var(--text-2); }
+.page-dashboard .status-ico:is(.s-completed, .s-ok) { color: var(--ok); }
+.page-dashboard .status-ico:is(.s-failed, .s-err) { color: var(--err); }
+.page-dashboard .status-ico.s-warn { color: var(--warn); }
+
+/* Progress: neutral unless the task is stuck. */
+.page-dashboard .row-progress { margin-top: 10px; gap: 10px; }
+.page-dashboard .row-progress .bar { height: 4px; background: var(--surface-2); }
+.page-dashboard .row-progress .bar.info > i { background: var(--text-2); }
+.page-dashboard .row-progress .num { width: 30px; text-align: right; font-size: 12px; color: var(--text-3); }
+.page-dashboard .eta { margin-top: 6px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+.page-dashboard .eta.warn { color: var(--warn); }
+.page-dashboard .eta.err { color: var(--err); }
+.page-dashboard .eta.none { font-weight: 400; color: var(--text-3); }
+
+/* Daily summary: plain card, readable prose. */
+.page-dashboard .summary { background: var(--surface); }
+.page-dashboard .summary .card-head { gap: 8px; }
+.page-dashboard .summary .card-head h3 { font-family: var(--display); font-size: 14px; font-weight: 600; letter-spacing: -0.01em; text-transform: none; color: var(--text); }
+.page-dashboard .summary p { font-size: 13.5px; line-height: 1.65; color: var(--text-2); }
+.page-dashboard .summary .meta { margin-top: 14px; font-size: 12px; color: var(--text-3); }
+
+/* Budgets and limits */
+.page-dashboard .meter { gap: 8px; padding: 12px 0; }
+.page-dashboard .meter-top { font-size: 13px; color: var(--text-2); }
+.page-dashboard .meter-top b { font-weight: 500; color: var(--text); }
+.page-dashboard .meter .bar { height: 4px; }
+.page-dashboard .meter-sub { font-size: 12px; color: var(--text-3); }
+.page-dashboard .limit-group { padding: 14px 0 4px; }
+.page-dashboard .limit-name { gap: 8px; font-size: 13px; font-weight: 600; }
+
+/* ── Usage & Costs ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.page-usage .grid-2 { gap: var(--ins-gap); }
+.page-usage .chart { height: 232px; }
+:is(.page-usage, .page-stats) .legend { gap: 6px 16px; margin-top: 14px; font-size: 12px; color: var(--text-2); }
+:is(.page-usage, .page-stats) .legend span { display: inline-flex; align-items: center; }
+:is(.page-usage, .page-stats) .legend i { width: 8px; height: 8px; margin-right: 7px; border-radius: 2px; }
+.page-usage table td { font-variant-numeric: tabular-nums; }
+.page-usage .cell-tool b { font-weight: 500; }
+.page-usage td code { font-family: var(--mono); font-size: 12px; color: var(--text); }
+.page-usage .budget-cell .row-progress { margin-top: 0; }
+.page-usage .budget-cell .bar { height: 4px; }
+.page-usage .row-title { font-size: 13px; font-weight: 500; }
+.page-usage .row-sub { font-size: 12px; color: var(--text-3); }
+
+/* ── Statistics ────────────────────────────────────────────────────────────────────────────────────────────────── */
+.page-stats .stats-top, .page-stats .grid-3 { gap: var(--ins-gap); }
+.page-stats .chart.chart-sm { height: 204px; }
+.page-stats .legend-inline { gap: 14px; font-size: 12px; color: var(--text-3); }
+.page-stats .legend-inline i { width: 8px; height: 8px; }
+.page-stats .legend-inline i.line { width: 14px; height: 1.5px; }
+
+/* Your week: the same calm figures as the stat strip. */
+.page-stats .week-figs { gap: 18px 20px; margin: 2px 0 18px; }
+.page-stats .week-fig { gap: 3px; }
+.page-stats .week-fig .small { font-size: 12px; }
+.page-stats .week-fig b { font-family: var(--display); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; color: var(--text); }
+.page-stats .lineup-label { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+
+/* Horizontal bars: a neutral mark on a neutral track; red or amber only when a success rate is low. */
+.page-stats :is(.hbars, .meter-cell, .week-ai) .bar { height: 4px; background: var(--surface-2); }
+.page-stats :is(.hbars, .meter-cell, .week-ai) .bar > i { background: var(--text-2); }
+.page-stats .meter-cell .bar.warn > i { background: var(--warn); }
+.page-stats .meter-cell .bar.err > i { background: var(--err); }
+.page-stats .meter-cell .bar.err { background: var(--err-dim); }
+.page-stats .hbar { font-size: 13px; color: var(--text-2); }
+.page-stats .hbar b { font-weight: 500; color: var(--text); }
+.page-stats .hbar b .faint { font-weight: 400; }
+
+/* Share of tokens */
+.page-stats .segbar { height: 6px; gap: 2px; margin: 2px 0 14px; }
+.page-stats .share-row { padding: 7px 0; font-size: 13px; }
+.page-stats .share-row b { font-weight: 500; }
+
+/* Activity: one hue, from the first series color, lighter to darker. */
+.page-stats .activity { --heat-size: 18px; }
+.page-stats .heat { gap: 3px; }
+.page-stats .heat-cell { border-radius: 4px; background: var(--surface-2); }
+.page-stats .heat-cell.h1 { background: color-mix(in srgb, var(--c1) 28%, var(--surface-2)); }
+.page-stats .heat-cell.h2 { background: color-mix(in srgb, var(--c1) 50%, var(--surface-2)); }
+.page-stats .heat-cell.h3 { background: color-mix(in srgb, var(--c1) 75%, var(--surface-2)); }
+.page-stats .heat-cell.h4 { background: var(--c1); }
+.page-stats .heat .heat-cell:hover { outline: 1.5px solid var(--text-2); outline-offset: 1px; }
+.page-stats .heat-month, .page-stats .heat-day { font-size: 11px; color: var(--text-3); }
+.page-stats .heat-legend { gap: 3px; margin-top: 10px; }
+
+/* By tag: a tag is a plain label you can click, not a link-colored chip. */
+.page-stats td .tag-chip { gap: 5px; padding: 1px 8px; border: 0; border-radius: var(--r-xs); background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 500; line-height: 20px; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.page-stats td .tag-chip:hover { background: var(--surface-3); color: var(--text); text-decoration: none; }
+.page-stats td .tag-chip svg { opacity: 0.6; }
+
+/* Ratings: titles read as text; the thumb carries Good or Not good. */
+.page-stats .rated-title { font-size: 13px; }
+.page-stats .rated-title button.link { color: var(--text-2); font-weight: 400; }
+.page-stats .rated-title button.link:hover { color: var(--text); }
+.page-stats .rated-mark { width: 20px; height: 20px; background: transparent; }
+.page-stats .lean-head b { font-weight: 600; }
+.page-stats .lean-row b { font-weight: 500; }
+.page-stats .lean { height: 4px; border-radius: 2px; }
+
+/* Tables and routing rows */
+.page-stats .cell-tool { gap: 8px; }
+.page-stats td { font-variant-numeric: tabular-nums; }
+.page-stats .route-row { padding: 9px 0; }
+.page-stats .route-title { font-size: 13px; }
+.page-stats .route-why { font-size: 12px; }
+.page-stats .route-row .tag { background: transparent; color: var(--text-3); padding: 0; }
+.page-stats .route-time { font-size: 12px; }
+.page-stats .route-more > summary { color: var(--text-2); }
+.page-stats .route-more > summary:hover { color: var(--text); }

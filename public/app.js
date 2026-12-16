@@ -3343,7 +3343,8 @@ function manageSection(t) {
 function palette() {
   const cs = getComputedStyle(document.documentElement);
   const v = (n) => cs.getPropertyValue(n).trim();
-  return { series: ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6'].map(v), text: v('--text-3'), line: v('--text-2'), other: v('--text-3'), surface: v('--surface'), grid: v('--border') };
+  return { series: ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6'].map(v), text: v('--text-3'), line: v('--text-2'), other: v('--text-3'), surface: v('--surface'), grid: v('--border-sub'),
+    ink: v('--text'), ink2: v('--text-2'), pop: v('--raised'), edge: v('--border-strong'), font: v('--font') };
 }
 
 /**
@@ -3392,16 +3393,26 @@ function autosize(el) {
   el.style.overflowY = el.scrollHeight > 200 ? 'auto' : 'hidden';
 }
 
+/** Thin marks, hairline gridlines, quiet ticks and a tooltip in the app's own style, read from the theme at render time. */
 function chartBase(text, grid) {
+  const p = palette();
+  const font = { family: p.font, size: 11 };
   return {
     responsive: true,
     maintainAspectRatio: false,
     animation: false,
     interaction: { mode: 'index', intersect: false },
-    plugins: { legend: { display: false } },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: p.pop, titleColor: p.ink, bodyColor: p.ink2, borderColor: p.edge, borderWidth: 0.5, cornerRadius: 8,
+        padding: { x: 10, y: 8 }, caretSize: 0, caretPadding: 8, boxWidth: 8, boxHeight: 8, boxPadding: 4, usePointStyle: true,
+        titleFont: { family: p.font, size: 12, weight: '600' }, bodyFont: { family: p.font, size: 12 }, titleMarginBottom: 6,
+      },
+    },
     scales: {
-      x: { stacked: true, grid: { display: false }, ticks: { color: text, maxTicksLimit: 8, maxRotation: 0 } },
-      y: { stacked: true, beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { color: text } },
+      x: { stacked: true, grid: { display: false }, border: { color: grid }, ticks: { color: text, font, maxTicksLimit: 6, maxRotation: 0, padding: 6 } },
+      y: { stacked: true, beginAtZero: true, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: text, font, maxTicksLimit: 5, padding: 8 } },
     },
   };
 }
@@ -3485,11 +3496,11 @@ const AFTER = {
       S.charts.push(new window.Chart($('#ch-daily'), {
         type: 'bar',
         data: { labels: st.daily.map((x) => shortDay(x.day)), datasets: [
-          { type: 'line', label: '7-day average', data: avg, borderColor: line, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, pointHoverBackgroundColor: line, tension: 0.35, spanGaps: true, order: 0 },
-          { label: 'Tokens', data: vals, backgroundColor: colors[0], borderRadius: 4, borderSkipped: 'start', maxBarThickness: 12, categoryPercentage: 0.82, barPercentage: 0.9, order: 1 },
+          { type: 'line', label: '7-day average', data: avg, borderColor: line, borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 3, pointHoverBackgroundColor: line, pointHoverBorderWidth: 0, tension: 0.35, spanGaps: true, order: 0 },
+          { label: 'Tokens', data: vals, backgroundColor: colors[0], hoverBackgroundColor: colors[0], borderRadius: 2, borderSkipped: 'start', maxBarThickness: 8, categoryPercentage: 0.8, barPercentage: 0.8, order: 1 },
         ] },
-        options: { ...base, plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
-          scales: { x: { ...base.scales.x, stacked: false, ticks: { ...base.scales.x.ticks, maxTicksLimit: 6 } }, y: { ...base.scales.y, stacked: false, ticks: { color: text, maxTicksLimit: 4, callback: (v) => fmtNum(v) } } } },
+        options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
+          scales: { x: { ...base.scales.x, stacked: false, ticks: { ...base.scales.x.ticks, maxTicksLimit: 6 } }, y: { ...base.scales.y, stacked: false, ticks: { ...base.scales.y.ticks, maxTicksLimit: 4, callback: (v) => fmtNum(v) } } } },
       }));
     }
   },
@@ -3531,16 +3542,16 @@ const AFTER = {
     const base = chartBase(text, grid);
     const sets = S.data.usage.series;
     const color = (f) => (f.slot == null ? other : series[f.slot]);
-    // Stacked parts are kept apart by a 2px gap in the card's own color, not by outlines.
-    const bars = (list) => list.map((f) => ({ label: f.name, data: f.data, backgroundColor: color(f), borderColor: surface, borderWidth: { top: 2, right: 0, bottom: 0, left: 0 }, borderRadius: 2, maxBarThickness: 18 }));
+    // Stacked parts are kept apart by a hairline gap in the card's own color, not by outlines.
+    const bars = (list) => list.map((f) => ({ label: f.name, data: f.data, backgroundColor: color(f), hoverBackgroundColor: color(f), borderColor: surface, borderWidth: { top: 1.5, right: 0, bottom: 0, left: 0 }, borderRadius: 2, maxBarThickness: 10, categoryPercentage: 0.8, barPercentage: 0.8 }));
     const legend = (list) => list.map((f) => `<span><i style="background:${color(f)}"></i>${esc(f.name)}</span>`).join('');
     const tokens = foldSeries(sets, 'tokens');
     if ($('#ch-tokens')) {
       S.charts.push(new window.Chart($('#ch-tokens'), {
         type: 'bar',
         data: { labels, datasets: bars(tokens) },
-        options: { ...base, plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
-          scales: { ...base.scales, y: { ...base.scales.y, ticks: { color: text, callback: (v) => fmtNum(v) } } } },
+        options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
+          scales: { ...base.scales, y: { ...base.scales.y, ticks: { ...base.scales.y.ticks, callback: (v) => fmtNum(v) } } } },
       }));
       $('#lg-tokens').innerHTML = legend(tokens);
     }
@@ -3556,8 +3567,8 @@ const AFTER = {
       S.charts.push(new window.Chart($('#ch-cost'), {
         type: 'bar',
         data: { labels, datasets: bars(cost) },
-        options: { ...base, plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtUsd(c.raw)}` } } },
-          scales: { ...base.scales, y: { ...base.scales.y, ticks: { color: text, callback: (v) => `$${v}` } } } },
+        options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtUsd(c.raw)}` } } },
+          scales: { ...base.scales, y: { ...base.scales.y, ticks: { ...base.scales.y.ticks, callback: (v) => `$${v}` } } } },
       }));
       $('#lg-cost').innerHTML = legend(cost);
     }
