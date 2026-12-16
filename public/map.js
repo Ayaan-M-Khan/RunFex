@@ -175,18 +175,18 @@ function worldSvg(m, layers, sel, h) {
     // The edge is the same shape drawn 1.5 larger underneath, so the land keeps one clean outline where discs overlap.
     parts.push(`<g class="map-regions">${m.regions.map((g) => `<g style="--h: var(--hue-${g.hue})">
       <g class="map-land-edge">${landShapes(g, 1.5)}</g><g class="map-land">${landShapes(g)}</g>
-      <g transform="translate(${g.lx} ${g.ly})"><text class="map-region-label map-label" text-anchor="middle">${esc(g.vendor.toUpperCase())}</text></g></g>`).join('')}</g>`);
+      <g transform="translate(${g.lx} ${g.ly})"><text class="map-region-label map-label" text-anchor="middle">${esc(g.vendor)}</text></g></g>`).join('')}</g>`);
   }
   if (layers.routes) {
     // Each road takes its company's color; wider means more requests went there. A road nothing took is dotted.
     parts.push(`<g class="map-roads">${m.nodes.map((n) => {
-      const w = r1(1.5 + 5 * n.routedW);
-      return `<path class="map-road-casing" d="${roadPath(n)}" stroke-width="${r1(w + 3)}"/><path class="map-road ${n.routed ? '' : 'unused'}" d="${roadPath(n)}" stroke-width="${w}" style="--h: var(--hue-${n.hue})"/>`;
+      const w = r1(1.25 + 2.75 * n.routedW);
+      return `<path class="map-road-casing" d="${roadPath(n)}" stroke-width="${r1(w + 2)}"/><path class="map-road ${n.routed ? '' : 'unused'}" d="${roadPath(n)}" stroke-width="${w}" style="--h: var(--hue-${n.hue})"/>`;
     }).join('')}</g>`);
   }
   if (layers.team && m.team.length) {
     const max = Math.max(...m.team.map((t) => t.count));
-    parts.push(`<g class="map-team">${m.team.map((t) => `<path class="map-handoff" d="${arcPath(t.from, t.to)}" stroke-width="${r1(1.25 + 2.5 * (t.count / max))}"><title>${esc(`${t.from.name} and ${t.to.name} handed work to each other ${t.count} time${t.count === 1 ? '' : 's'} in AI team tasks`)}</title></path>`).join('')}</g>`);
+    parts.push(`<g class="map-team">${m.team.map((t) => `<path class="map-handoff" d="${arcPath(t.from, t.to)}" stroke-width="${r1(1 + 1.5 * (t.count / max))}"><title>${esc(`${t.from.name} and ${t.to.name} handed work to each other ${t.count} time${t.count === 1 ? '' : 's'} in AI team tasks`)}</title></path>`).join('')}</g>`);
   }
   if (layers.live) {
     parts.push(`<g class="map-traffic-layer">${m.nodes.filter((n) => n.running).map((n) => `<path class="map-traffic" d="${roadPath(n)}"/>`).join('')}</g>`);
@@ -299,7 +299,7 @@ export function mountMap(el, { data, stats, state, h }) {
       <ul>
         <li><span class="lg lg-road"></span>Route, in its company’s color: wider means more requests went there (30 days)</li>
         <li><span class="lg lg-unused"></span>Dotted route: nothing sent there yet</li>
-        <li><span class="lg lg-traffic"></span>Moving dashes: work running there now</li>
+        <li><span class="lg lg-traffic"></span>Green dashes: work running there now</li>
         <li><span class="lg lg-handoff"></span>Arc: AIs handing work to each other in AI team tasks</li>
         <li><span class="lg lg-limit"></span>Ring: share of the plan limit used</li>
         <li><span class="lg lg-near"></span>Nearer the center: more use this month</li>
