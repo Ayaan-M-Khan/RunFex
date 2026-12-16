@@ -110,6 +110,8 @@ npm install
 npm run dist
 ```
 
+The app and installer use the version from [package.json](package.json). Published installer versions appear on the [Releases page](../../releases).
+
 The installer is written to `dist/`. Use `npm run app` to open the desktop app without packaging it, and `npm run icons` to regenerate the icons from `assets/icon.svg`.
 
 ## Connect your AI tools (no API key)
