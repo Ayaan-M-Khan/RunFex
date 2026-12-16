@@ -922,12 +922,14 @@ function taskRow(t, { compact = false } = {}) {
   const session = t.kind === 'session';
   const prog = t.status === 'running' && t.progress != null;
   const st = session ? SESSION_STATUS[t.status] ?? SESSION_STATUS.completed : TASK_STATUS[t.status];
-  const badge = session ? '<span class="tag">Session</span>' : t.runner_label ? `<span class="tag accent">${esc(t.runner_label)}</span>${t.follows ? ' <span class="tag">Follow-up</span>' : ''}` : '';
-  return `<button class="row" data-action="open-task" data-id="${t.id}">
+  // One status signal per row, at its end: what kind of work it is, its tags and your rating sit in the meta line.
+  const kind = session ? 'Session' : t.runner_label ? `${esc(t.runner_label)}${t.follows ? ' · Follow-up' : ''}` : '';
+  const tags = compact || !t.tags?.length ? '' : ` · <span class="row-tags">${ICON.tag}${t.tags.map((g) => `<span class="tag-chip sm">${esc(g)}</span>`).join('')}</span>`;
+  return `<button class="row task-row${compact ? ' compact' : ''}" data-action="open-task" data-id="${t.id}">
     ${session ? `<div class="status-ico ${t.status === 'running' ? 's-running' : 's-queued'}">${ICON.terminal}</div>` : statusIcon(t.status)}
     <div class="row-main">
-      <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)} ${badge}${ratedMark(t.rated)}${compact ? '' : (t.tags ?? []).map((g) => ` <span class="tag-chip sm">${esc(g)}</span>`).join('')}</div>
-      <div class="row-sub">${esc(t.tool_name)} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}</div>
+      <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)}</div>
+      <div class="row-sub">${esc(t.tool_name)}${kind ? ` · ${kind}` : ''} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}${tags}${ratedMark(t.rated)}</div>
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span></div>` : ''}
       ${compact && session ? '' : etaLine(t)}
       ${t.note && !compact ? `<div class="row-sub row-note">${ICON.note}<span class="ellipsis">${esc(t.note.split('\n')[0])}</span></div>` : ''}
@@ -1187,14 +1189,12 @@ function renderMsgs() {
   const c = S.chat;
   const items = c.thread?.items ?? [];
   const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  const e = S.data.engine;
   // Conversations from before per-message routing have one route for the whole thread; show it at the top.
   const r = c.thread?.route;
   const top = r && !items.some((it) => it.route) ? routeNote(r) : '';
   el.innerHTML = items.length
     ? top + items.map(chatItem).join('')
-    : `<div class="chat-empty">${e ? engineLogo(e, 'lg') : ''}<h3>What can I do for you?</h3>
-        <p>I can read your tools, tasks, spending and alerts, change budgets, sync tools, and run tasks in the background that show up on the Tasks page with live progress.</p>
+    : `<div class="chat-empty"><h3>What can I do for you?</h3>
         <div class="chips">${suggestions(S.data).map((p) => `<button class="chip" data-action="ask-here" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}</div></div>`;
   if (nearBottom || c.streaming) el.scrollTop = el.scrollHeight;
   const form = $('#chat-form');
