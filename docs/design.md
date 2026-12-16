@@ -30,8 +30,8 @@ Use the variables, never raw colors. The exception is a chart palette that is ch
 | `--select` | white 8% | black 6% | Hover on rows and list items |
 | `--text` / `--text-2` / `--text-3` | `#f2f2f3` / `#a8a8af` / `#8b8b93` | `#1d1d1f` / `#55555b` / `#6e6e73` | Primary, secondary and tertiary text |
 | `--accent` / `--accent-ink` | apricot `#ffb56c` / `#ffc58e` | `#c4661c` / `#a3530f` | Focus, selection, links, the single primary action |
-| `--primary-bg` / `--primary-fg` | apricot / plum `#351331` | same | Primary buttons |
-| `--plum` | `#351331` | same | Logo tile, avatar |
+| `--primary-bg` / `--primary-fg` | apricot / plum ink `#351331` | same | Primary buttons |
+| `--brand-tile` / `--brand-mark` | `#f2f2f3` / `#111111` | `#111111` / `#ffffff` | The RunFex mark, monochrome like the app icon (inverted in dark mode so it shows on the frame) |
 | `--ok` `--warn` `--err` `--info`, each with a `-dim` | | | Status only, never decoration |
 | `--font` / `--display` / `--mono` | | | The system UI face, display face and monospace |
 | `--r-panel` 14, `--r` 12, `--r-sm` 8, `--r-xs` 6 | | | Radius by hierarchy |

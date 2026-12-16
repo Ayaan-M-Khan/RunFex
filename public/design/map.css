@@ -68,11 +68,11 @@
 .map .map-pin path { stroke: var(--raised); stroke-width: 1.5; }
 .map .map-pin text { fill: var(--canvas); font-family: var(--font); font-weight: 600; }
 
-/* The command center wears the app's own mark: apricot on plum, like the logo tile. */
-.map .map-hub-body { fill: var(--plum); stroke: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.25)); }
+/* The command center wears the app's own mark, monochrome like the app icon. */
+.map .map-hub-body { fill: var(--brand-tile); stroke: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.25)); }
 .map .map-hub-ring { stroke: var(--border-strong); stroke-width: 1; }
 .map .map-hub-wave { display: none; }
-.map .map-hub-icon svg { color: var(--accent); }
+.map .map-hub-icon svg { color: var(--brand-mark); }
 .map .map-hub .map-node-name { font-size: 13px; stroke: color-mix(in srgb, var(--map-sea) 88%, transparent); }
 .map .map-hub .map-node-sub { stroke: color-mix(in srgb, var(--map-sea) 88%, transparent); }
 .map .map-hub:hover .map-node-body { stroke: none; }
@@ -122,7 +122,7 @@
 .map .mm-region circle { fill: color-mix(in srgb, var(--h) 8%, var(--map-land)); }
 .map .mm-region line { stroke: color-mix(in srgb, var(--h) 8%, var(--map-land)); }
 .map .mm-road { stroke: color-mix(in srgb, var(--h, var(--map-mute)) 50%, var(--map-mute)); stroke-width: 6; opacity: 0.7; }
-.map .mm-hub { fill: var(--plum); }
+.map .mm-hub { fill: var(--brand-tile); }
 .map .mm-node { fill: color-mix(in srgb, var(--text-3) 80%, transparent); }
 .map .mm-node.st-ok { fill: color-mix(in srgb, var(--text-2) 85%, transparent); }
 .map .mm-node.st-warn { fill: var(--warn); }
