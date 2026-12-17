@@ -1,0 +1,323 @@
+/* system: see docs/design.md. Loaded after foundation.css.
+   Settings, Sign-in & security, Privacy & data, Alerts, AI Tools and tool pages, the sign-in screen, and the shared
+   overlays: dialogs, drawers, the command palette, toasts and the keyboard shortcuts panel. */
+
+/* ══ Grouped settings: macOS System Settings ═════════════════════════════════════════════════════════════════════
+   One readable column. Each section is an inset group on --surface; its title sits above it, outside the group;
+   rows inside are split by hairlines, the label on the left and the control on the right. */
+.page.page-settings, .page.page-security, .page.page-privacy { max-width: 720px; gap: 20px; padding-bottom: 40px; }
+.page-settings .grid-2, .page-security .sec-grid, .page-privacy .pv-grid { display: flex; flex-direction: column; gap: 20px; }
+.page-settings section.card, .page-security section.card, .page-privacy section.card {
+  position: relative; margin-top: 30px; padding: 2px 16px; border-radius: var(--r); background: var(--surface); box-shadow: var(--card-shadow);
+}
+.page-settings .grid-2 > section.card:first-child, .page-security .sec-grid > section.card:first-child, .page-privacy .pv-grid > section.card:first-child { margin-top: 30px; }
+.page-settings section.card > .card-head, .page-security section.card > .card-head, .page-privacy section.card > .card-head {
+  position: absolute; left: 2px; right: 2px; bottom: 100%; margin: 0 0 8px; min-height: 20px; gap: 8px;
+}
+.page-settings .card-head > svg, .page-security .card-head > svg, .page-privacy .card-head > svg, .page-security .card-head > .sec-g { display: none; }
+.page-settings .card-head h3, .page-security .card-head h3, .page-privacy .card-head h3 { font-family: var(--font); font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--text-2); }
+.page-settings .card-head .aside, .page-security .card-head .aside, .page-privacy .card-head .aside { margin-left: auto; font-size: 12px; color: var(--text-3); }
+.page-settings .card-head .tag, .page-security .card-head .pill { margin-left: auto; }
+.page-security .card-head .pill { padding: 0; background: none; font-size: 12px; }
+
+/* Rows: every direct child of a group, and every row of a form inside one. */
+.page-settings section.card > :not(.card-head), .page-settings section.card .form > *,
+.page-security section.card > :not(.card-head), .page-security section.card .form > *,
+.page-privacy section.card > :not(.card-head) {
+  margin: 0; padding: 12px 0; border-bottom: 1px solid var(--border-sub);
+}
+.page-settings section.card > :last-child, .page-settings section.card .form > :last-child,
+.page-security section.card > :last-child, .page-security section.card .form > :last-child,
+.page-privacy section.card > :last-child { border-bottom: 0; }
+.page-settings section.card > .form, .page-security section.card > .form { padding: 0; gap: 0; }
+.page-settings .form-row, .page-security section.card .form-row { display: contents; }
+.page-settings .error-text:empty, .page-security .error-text:empty { display: none; }
+/* A form's last real row loses its hairline when an empty error line follows it. */
+.page-settings section.card .form > :has(+ .error-text:empty:last-child), .page-security section.card .form > :has(+ .error-text:empty:last-child) { border-bottom: 0; }
+
+/* Quiet secondary text: the description that opens a group, help under a label. */
+.page-settings section.card > p.muted, .page-settings section.card .form > p.muted, .page-security section.card > p.muted,
+.page-settings .update-status { font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+.page-settings .switch > span > .faint, .page-security .switch > span > .faint, .page-privacy .switch > span > .faint { font-size: 12px; line-height: 1.45; margin-top: 2px; color: var(--text-3); }
+.page-settings .switch, .page-security .switch, .page-privacy .switch { min-height: 44px; gap: 24px; }
+.page-settings .switch-label, .page-privacy .switch-label { font-weight: 400; color: var(--text); }
+.page-settings p.fine, .page-security p.fine, .page-privacy p.fine { font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.page-security > p.fine { padding: 0 2px; margin-top: 4px; }
+
+/* A field is a row: the label (and its help) on the left, the control on the right. */
+.page-settings section.card .field, .page-security section.card .field {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 280px); column-gap: 24px; row-gap: 2px; align-items: center;
+}
+.page-settings section.card .field > label, .page-security section.card .field > label { grid-column: 1; font-size: 13px; font-weight: 400; color: var(--text); }
+.page-settings section.card .field > .help { grid-column: 1; font-size: 12px; }
+.page-settings section.card .field > :not(label):not(.help), .page-security section.card .field > :not(label):not(.help) { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
+.page-security .secret-box code { background: var(--surface-2); border: 0; font-family: var(--mono); }
+
+/* "On this page": quiet text links, not chips. */
+.page-settings .jump-links { gap: 2px 4px; }
+.page-settings .jump-links > .faint { margin-right: 6px; font-size: 12px; }
+.page-settings .jump-links .chip { padding: 3px 8px; border-radius: var(--r-xs); background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 400; }
+.page-settings .jump-links .chip:hover { background: var(--select); color: var(--text); }
+.page-settings section.card[id^="set-"] { scroll-margin-top: 44px; }
+
+/* Assistant: the AIs are a list of radio rows. */
+.page-settings section.card > .engine-list { display: flex; flex-direction: column; gap: 0; padding: 0; }
+.page-settings .engine-list .engine-opt { gap: 12px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--border-sub); border-radius: 0; background: transparent; box-shadow: none; transition: none; }
+.page-settings .engine-list .engine-opt:last-child { border-bottom: 0; }
+.page-settings .engine-list .engine-opt.on { background: transparent; box-shadow: none; }
+.page-settings .engine-opt b { font-weight: 500; }
+.page-settings .engine-opt > .min0 { flex: 1; }
+.page-settings .engine-opt input { width: 15px; height: 15px; accent-color: var(--accent); order: 3; flex-shrink: 0; }
+.page-settings .engine-opt .btn { order: 2; }
+.page-settings .engine-opt .logo.sm { width: 26px; height: 26px; border-radius: 7px; font-size: 10.5px; }
+
+/* Smart routing and AI team: one row per kind of work or role, its AI in a menu on the right. */
+.page-settings section.card > .role-grid { display: flex; flex-direction: column; gap: 0; padding: 0; }
+.page-settings .role-grid .role-opt { flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; min-height: 44px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--border-sub); border-radius: 0; background: transparent; }
+.page-settings .role-grid .role-opt:last-child { border-bottom: 0; }
+.page-settings .role-opt b { font-weight: 400; }
+.page-settings .role-opt .faint { font-size: 12px; }
+.page-settings .role-opt select.input { width: 240px; flex-shrink: 0; }
+.page-settings section.card > .lineup-label { padding-bottom: 0; border-bottom: 0; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.page-settings section.card > .lineup { padding-top: 8px; }
+.page-settings .lineup-step { border: 0; background: var(--surface-2); }
+
+.page-settings .release-notes { border: 0; padding: 12px 0; }
+.page-settings .seg { flex-shrink: 0; }
+.page-settings .pv-select, .page-privacy .pv-select { min-width: 180px; }
+.page-settings .sync-now { background: var(--surface-2); }
+.page-settings .cloud-list, .page-settings .cloud-stats { border-top: 0; margin-top: 0; }
+
+/* ── Sign-in & security ── */
+.page-security .sec-qr { border: 0; border-radius: var(--r-sm); }
+.page-security .sec-setup { padding: 14px 0; }
+.page-security .sec-inline { padding: 0; border-radius: 0; background: transparent; }
+.page-security .sec-steps { line-height: 1.55; }
+.page-security .sec-codes code { font-family: var(--mono); font-size: 13px; letter-spacing: 0.04em; }
+.page-security .si-meter { margin: 0; padding: 0; height: 4px; border-bottom: 0; }
+.page-security section.card .form > .si-meter { margin: 12px 0 0; padding: 0; border-bottom: 0; background: var(--surface-2); }
+.page-security .si-rules { flex-direction: row; flex-wrap: wrap; gap: 4px 16px; }
+.page-security .rows .row { align-items: center; }
+.page-security .status-ico { width: 28px; height: 28px; background: var(--surface-2); color: var(--text-2); }
+.page-security .tag.accent { background: transparent; color: var(--text-3); padding: 0 0 0 4px; font-weight: 400; }
+.page-security .row-title { font-weight: 500; font-size: 13px; }
+
+/* ── Privacy & data ── */
+.page-privacy section.pv-hero { margin-top: 0; padding: 18px 16px; gap: 14px; }
+.page-privacy section.pv-hero > * { padding: 0; border: 0; }
+.page-privacy .pv-hero h3 { font-size: 14px; font-weight: 600; }
+.page-privacy .pv-hero p { font-size: 13px; color: var(--text-2); }
+.page-privacy .pv-badge { width: 34px; height: 34px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); }
+.page-privacy .pv-badge svg { width: 18px; height: 18px; }
+.page-privacy .pv-path code { font-family: var(--mono); background: var(--surface-2); color: var(--text-2); }
+.page-privacy section.card > .pv-kvs { display: flex; flex-direction: column; gap: 0; padding: 0; }
+.page-privacy .pv-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; padding: 10px 0; border-radius: 0; background: transparent; border-bottom: 1px solid var(--border-sub); }
+.page-privacy .pv-kv:last-child { border-bottom: 0; }
+.page-privacy .pv-kv > span:first-child { grid-column: 1; font-size: 13px; color: var(--text); }
+.page-privacy .pv-kv > b { grid-column: 2; grid-row: 1 / span 2; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.page-privacy .pv-kv > span.faint { grid-column: 1; font-size: 12px; }
+.page-privacy section.card > .pv-flows { gap: 0; padding: 0; }
+.page-privacy .pv-flows li { padding: 12px 0 12px 30px; border-bottom: 1px solid var(--border-sub); gap: 2px; }
+.page-privacy .pv-flows li:last-child { border-bottom: 0; }
+.page-privacy .pv-flows li::before { top: 12px; background: var(--surface-2); color: var(--text-2); font-weight: 500; }
+.page-privacy .pv-flows b { font-weight: 500; }
+.page-privacy .pv-flows li > span:not(.faint) { color: var(--text-2); font-size: 12.5px; }
+.page-privacy section.card > .pv-erase { margin: 0 0 12px; border: 0; border-radius: var(--r-sm); background: var(--err-dim); }
+.page-privacy .pv-erase .input { background: var(--surface); }
+.page-privacy .pv-about p { color: var(--text-2); margin: 0; padding: 12px 0; border-bottom: 1px solid var(--border-sub); }
+.page-privacy .pv-about p b { font-weight: 500; }
+.page-privacy .pv-licenses summary { padding: 2px 0; }
+
+/* ══ Alerts: day titles outside, a calm list in each group, one status signal per row ═══════════════════════════ */
+.page.page-notifications { max-width: 820px; }
+.page-notifications section.card { padding: 0; background: transparent; box-shadow: none; }
+.page-notifications .day-head { margin: 22px 2px 8px; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-2); }
+.page-notifications .day-head:first-child { margin-top: 0; }
+.page-notifications section.card > .rows { border-radius: var(--r); background: var(--surface); box-shadow: var(--card-shadow); overflow: hidden; }
+.page-notifications .rows > .row, .page-notifications .notif-line, .page-notifications .rows > .notif-rated { padding-left: 16px; padding-right: 16px; }
+.page-notifications .rows .row { padding-top: 12px; padding-bottom: 12px; gap: 12px; transition: background var(--dur) var(--ease); }
+.page-notifications .rows .row:first-child { padding-top: 12px; }
+.page-notifications .rows .row:last-child { padding-bottom: 12px; }
+.page-notifications .notif-line > .row, .page-notifications .notif-line .notif-rated > .row, .page-notifications .rows > .notif-rated > .row { padding-left: 0; padding-right: 0; }
+.page-notifications .rows > button.row:hover { background: var(--select); }
+.page-notifications button.row:hover .row-title { color: var(--text); }
+/* Severity is a colored glyph, not a filled tile. */
+.page-notifications .status-ico { width: 20px; height: 20px; margin-top: 0; border-radius: 0; background: transparent; }
+.page-notifications .status-ico svg { width: 15px; height: 15px; }
+.page-notifications .row-title { font-size: 13px; font-weight: 600; }
+.page-notifications .row.read .row-title { font-weight: 400; color: var(--text); }
+.page-notifications .row.read .status-ico { color: var(--text-3); }
+.page-notifications .row-sub { font-size: 12.5px; color: var(--text-2); }
+.page-notifications .row-time { font-size: 12px; }
+/* Unread is told by weight; the dot stays for screen readers and is a quiet neutral mark. */
+.page-notifications .new-dot { width: 6px; height: 6px; background: var(--text-2); margin-right: 8px; }
+.page-notifications .notif-rate { padding-left: 32px; }
+.page-notifications .snooze { padding-top: 10px; }
+.page-notifications .snooze-menu { border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-pop); }
+
+/* ══ AI Tools: quiet cards ═════════════════════════════════════════════════════════════════════════════════════════ */
+.page-tools .tools-grid { gap: 12px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.page-tools a.card.tool { gap: 14px; padding: 16px; transition: background var(--dur) var(--ease); }
+.page-tools a.card.tool:hover { transform: none; background: color-mix(in srgb, var(--surface) 92%, var(--text)); }
+.page-tools .tool-name { font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: -0.005em; }
+.page-tools .tool-kind { font-size: 12px; }
+.page-tools .tool-head .pill { background: transparent; padding: 0; font-size: 11.5px; }
+.page-tools .kv { gap: 0 16px; }
+.page-tools .kv > div { padding: 0; background: transparent; border-radius: 0; }
+.page-tools .kv dt { font-size: 11.5px; }
+.page-tools .kv dd { font-family: var(--font); font-size: 14px; font-weight: 500; }
+.page-tools .kv dd.na { font-size: 13px; font-weight: 400; }
+.page-tools .tool-activity { font-size: 12.5px; color: var(--text-2); }
+.page-tools .tool-foot { padding-top: 12px; font-size: 12px; }
+.page-tools .tool-foot .go { color: var(--text-3); }
+.page-tools a.card.tool:hover .tool-foot .go { color: var(--text); }
+.page-tools .detail-grid { gap: 8px 20px; font-size: 12.5px; }
+.page-tools .detail-grid dt { color: var(--text-2); font-weight: 500; }
+.page-tools .detail-grid dd { color: var(--text-3); }
+/* Vendor monograms, quieter: a faint tint and a softened letter, no ring. */
+.page-tools .logo, .page-tool .logo, .page-settings .logo, .panel .catalog .logo {
+  background: color-mix(in srgb, var(--h) 9%, var(--surface-2)); color: color-mix(in srgb, var(--h) 62%, var(--text-2)); box-shadow: none; font-family: var(--font); font-weight: 600;
+}
+.page-tools .logo.hue-brand, .page-tool .logo.hue-brand, .page-settings .logo.hue-brand { background: var(--brand-tile); color: var(--brand-mark); }
+
+/* Tool page */
+.page-tool .tool-hero { gap: 16px; padding: 20px; border: 0; border-radius: var(--r-panel); background: var(--surface); box-shadow: var(--card-shadow); }
+.page-tool .tool-hero h2 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin: 2px 0 6px; }
+.page-tool .tool-hero .logo.xl { width: 52px; height: 52px; border-radius: 13px; font-size: 18px; }
+.page-tool .tool-hero-meta .pill { background: transparent; padding: 0; }
+.page-tool .eyebrow { font-size: 12px; color: var(--text-3); }
+.page-tool .setup { border: 0; }
+.page-tool .steps li::before { font-weight: 600; background: var(--surface-2); }
+.page-tool .setup .steps li.now::before { background: var(--text); color: var(--canvas); }
+.page-tool .steps li:not(.done):not(.now) { opacity: 1; color: var(--text-3); }
+.page-tool .cap-table td { border-color: var(--border-sub); }
+.page-tool .cap-table .pill { background: transparent; padding-right: 0; }
+.page-tool .manage-actions { border-top-color: var(--border-sub); }
+
+/* ══ The sign-in screen: one calm card on the canvas ══════════════════════════════════════════════════════════════ */
+.si { min-height: 100dvh; padding: 48px 16px; background: var(--canvas); }
+.si .si-shell { width: min(400px, 100%); display: flex; flex-direction: column; align-items: stretch; gap: 0; border: 0; border-radius: 0; overflow: visible; background: transparent; box-shadow: none; }
+.si .si-brand { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 0 22px; background: none; color: var(--text); overflow: visible; }
+.si .si-mark { width: 52px; height: 52px; border-radius: 14px; background: var(--brand-tile); color: var(--brand-mark); box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.45); }
+.si .si-mark svg { width: 26px; height: 26px; }
+.si .si-name { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-2); }
+.si .si-main { display: block; padding: 28px 28px 26px; border-radius: var(--r-panel); background: var(--surface); box-shadow: var(--shadow-pop); }
+.si .si-form { width: 100%; gap: 14px; }
+.si .si-form h1 { font-family: var(--display); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; text-align: center; }
+.si .si-step { order: 0; margin-bottom: -10px; font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); text-align: center; }
+.si .si-lead { margin: -6px 0 2px; font-size: 13px; text-align: center; color: var(--text-2); }
+.si .si-field label { font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+.si .si-input { height: 38px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--surface-2); font-size: 13.5px; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
+.si .si-input:hover { border-color: transparent; background: var(--surface-3); }
+.si .si-input:focus { background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+.si .si-code { height: 46px; font-family: var(--mono); font-size: 19px; }
+.si .si-eye { border-radius: var(--r-xs); }
+.si .si-eye:hover { background: var(--select); }
+.si .si-eye[aria-pressed="true"] { color: var(--text); }
+.si .si-btn { height: 38px; border-radius: var(--r-sm); font-size: 13.5px; font-weight: 500; border: 0; background: var(--surface-2); transition: background var(--dur) var(--ease), opacity var(--dur) var(--ease), transform 80ms var(--ease); }
+.si .si-btn:hover { background: var(--surface-3); }
+.si .si-btn:active:not(:disabled) { transform: scale(0.99); }
+.si .si-btn.primary, .si .si-btn.primary:hover { background: var(--primary-bg); color: var(--primary-fg); font-weight: 600; }
+.si .si-btn.primary:hover { opacity: 0.9; }
+/* Google's own light button: white, its grey outline, dark text. */
+.si .si-btn.google { background: #ffffff; border: 1px solid #747775; color: #1f1f1f; font-weight: 500; }
+.si .si-btn.google:hover { background: #f7f8f8; box-shadow: 0 1px 3px rgba(60, 64, 67, 0.25); }
+.si .si-or::before, .si .si-or::after { background: var(--border-sub); }
+.si .si-check { font-size: 12.5px; }
+.si .si-fine { font-size: 11.5px; text-align: center; color: var(--text-3); }
+.si .si-meter { height: 3px; margin-top: -6px; background: var(--surface-2); }
+.si .si-rules { margin-top: -4px; font-size: 11.5px; }
+.si .si-note { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 12px; }
+.si .si-note b { font-weight: 500; color: var(--text); }
+.si .si-who { padding: 10px 12px; border: 0; border-radius: var(--r-sm); background: var(--surface-2); }
+.si .si-avatar { background: var(--surface-3); color: var(--text); font-weight: 600; text-transform: uppercase; }
+.si .si-wait { border-radius: var(--r-sm); font-size: 13px; }
+.si .si-link { color: var(--accent-ink); font-size: 12.5px; }
+.si .si-row .si-link { align-self: center; }
+.si form > .si-link { align-self: center; }
+.si .si-foot { margin: 18px 0 0; padding: 0; border: 0; font-size: 11.5px; line-height: 1.5; text-align: center; color: var(--text-3); }
+@media (max-width: 820px) {
+  .si { padding: 28px 16px; align-items: start; }
+  .si .si-shell { grid-template-columns: none; }
+  .si .si-brand { padding: 0 0 18px; gap: 8px; }
+  .si .si-main { padding: 22px 20px; }
+}
+
+/* ══ One material for dialogs, drawers and the palette ═══════════════════════════════════════════════════════════
+   --raised, --shadow-pop, --r-panel, no border; a soft dim with a light blur behind; a short fade and scale to open. */
+.overlay, .pal-overlay { background: rgba(10, 10, 12, 0.36); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); animation: sys-fade var(--dur) var(--ease); }
+:root[data-theme="light"] .overlay, :root[data-theme="light"] .pal-overlay { background: rgba(30, 30, 34, 0.18); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .overlay, :root:not([data-theme="dark"]) .pal-overlay { background: rgba(30, 30, 34, 0.18); } }
+@keyframes sys-fade { from { opacity: 0; } }
+@keyframes sys-pop { from { opacity: 0; transform: scale(0.98); } }
+@keyframes sys-slide { from { opacity: 0; transform: translateX(12px); } }
+@keyframes sys-toast { from { opacity: 0; transform: translateX(-50%) scale(0.98); } }
+
+.overlay .panel { border: 0; background: var(--raised); box-shadow: var(--shadow-pop); animation: sys-slide var(--dur) var(--ease); }
+/* A drawer floats inside the window with a small inset, so it reads as the same rounded sheet. */
+.overlay:not(.center) { padding: 8px; }
+.overlay:not(.center) .panel { height: 100%; border-radius: var(--r-panel); }
+.overlay.center .panel { border: 0; border-radius: var(--r-panel); animation: sys-pop var(--dur) var(--ease); }
+.overlay .panel-head, .overlay.center .panel-head { padding: 16px 16px 12px 22px; border-bottom: 0; }
+.overlay .panel-head h2 { font-family: var(--display); font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+.overlay .panel-head .icon-btn { width: 28px; min-height: 28px; border-radius: 50%; color: var(--text-3); }
+.overlay .panel-head .icon-btn:hover { background: var(--select); color: var(--text); }
+.overlay .panel-body { padding: 4px 22px 22px; gap: 18px; }
+.overlay .section h4 { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.overlay .secret-box code, .overlay pre.code { border: 0; background: var(--surface-2); font-family: var(--mono); }
+.overlay .cat-item { border: 0; border-radius: var(--r); background: var(--surface-2); transition: background var(--dur) var(--ease); }
+.overlay .cat-item:hover { border: 0; background: var(--surface-3); }
+.overlay .cat-item.local:hover { background: var(--surface-2); }
+
+/* Keyboard shortcuts */
+.overlay .shortcuts { gap: 0; grid-template-columns: max-content 1fr; }
+.overlay .shortcuts dt, .overlay .shortcuts dd { padding: 9px 0; border-bottom: 1px solid var(--border-sub); }
+.overlay .shortcuts dt:last-of-type, .overlay .shortcuts dd:last-of-type { border-bottom: 0; }
+.overlay .shortcuts dt { padding-right: 24px; }
+.overlay .shortcuts dd { color: var(--text-2); }
+
+/* The command palette: like Spotlight, a big input and a quiet list. */
+.pal-overlay { padding-top: 14vh; }
+.pal-overlay .pal { width: min(660px, 100%); border: 0; border-radius: var(--r-panel); background: var(--raised); box-shadow: var(--shadow-pop); animation: sys-pop var(--dur) var(--ease); }
+.pal .pal-input { height: 56px; gap: 12px; padding: 0 18px; border-bottom: 1px solid var(--border-sub); }
+.pal .pal-input svg { width: 19px; height: 19px; }
+.pal .pal-input input { font-size: 17px; letter-spacing: -0.01em; }
+.pal .pal-input input::placeholder { color: var(--text-3); }
+.pal .pal-list { padding: 6px; }
+.pal .pal-item { min-height: 34px; padding: 6px 10px; border-radius: var(--r-sm); gap: 12px; font-size: 13px; }
+.pal .pal-item.on { background: var(--accent-dim); }
+.pal .pal-item:hover:not(.on) { background: var(--select); }
+.pal .pal-item.on .pal-ico { color: var(--accent-ink); }
+.pal .pal-hint { font-size: 12px; }
+.pal .pal-group { padding: 12px 10px 4px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); }
+.pal .pal-foot { gap: 18px; padding: 9px 18px; border-top: 1px solid var(--border-sub); }
+.pal .pal-foot kbd { background: transparent; box-shadow: none; padding: 0 2px; }
+
+/* ── Toasts: a small dark pill ── */
+#toast { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 999px; background: rgba(28, 28, 30, 0.92); color: #f2f2f3; font-size: 13px; font-weight: 500; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 10px 30px -8px rgba(0, 0, 0, 0.5); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); animation: sys-toast var(--dur) var(--ease); }
+#toast:not(:has(.toast-btn)) { padding-right: 16px; }
+#toast[hidden] { display: none; }
+#toast.err { background: rgba(28, 28, 30, 0.92); color: #ffb0a9; }
+#toast .toast-btn { margin-left: 0; padding: 3px 10px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; font-weight: 500; }
+#toast .toast-btn:hover { background: rgba(255, 255, 255, 0.22); }
+
+/* ── Updates in the status bar's pill come from foundation; the release notes in Settings are a quiet disclosure. ── */
+.release-notes summary { font-weight: 500; }
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay, .pal-overlay, .overlay .panel, .overlay.center .panel, .pal-overlay .pal, #toast { animation: none; }
+}
+
+/* Fields inside a two-up form row are rows of their own. */
+.page-settings section.card .form > .form-row > .field, .page-security section.card .form > .form-row > .field { padding: 12px 0; border-bottom: 1px solid var(--border-sub); }
+.page-settings section.card > :empty, .page-settings section.card .form > :empty { display: none; }
+.page-settings section.card > :has(+ :empty:last-child) { border-bottom: 0; }
+.page-settings section.card .field:not(:has(> .help)) > label, .page-security section.card .field:not(:has(> .help)) > label { grid-row: 1 / span 2; }
+.page-settings section.card > .cloud-steps, .page-settings section.card ol.cloud-steps { padding-left: 20px; }
+.page-security .sec-grid { align-items: stretch; }
+.page-security section.card > ol.sec-steps { padding-left: 20px; }
+/* One primary action per view: a group's own Save is a plain button. */
+.page-settings section.card .form .form-actions .btn.primary[type="submit"],
+.page-security .sec-grid > section.card:not(:first-child) .btn.primary { background: var(--surface-2); color: var(--text); font-weight: 500; }
+.page-settings section.card .form .form-actions .btn.primary[type="submit"]:hover,
+.page-security .sec-grid > section.card:not(:first-child) .btn.primary:hover { background: var(--surface-3); opacity: 1; }

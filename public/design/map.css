@@ -1,0 +1,160 @@
+/* map: see docs/design.md. Loaded after foundation.css.
+   A muted, Apple Maps–like map: a quiet sea, slightly lighter land per company, thin routes in toned-down company
+   colors, labels in the system face with a soft halo, and the floating panels in one raised material.
+   Every color comes from a token, so switching themes redraws nothing. Apricot only marks the selection. */
+
+/* ── Surface: sea and land are told apart by tone, nothing else ── */
+.map {
+  --map-sea: color-mix(in srgb, var(--bg) 80%, var(--canvas));
+  --map-land: var(--surface);
+  --map-coast: color-mix(in srgb, var(--text-3) 16%, var(--map-land));
+  /* Company colors, pulled toward the neutral text tone so they sit calmly on graphite and porcelain. */
+  --map-mute: var(--text-3);
+}
+:root[data-theme="light"] .map { --map-sea: var(--surface-2); --map-coast: color-mix(in srgb, var(--text-3) 22%, var(--map-land)); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .map { --map-sea: var(--surface-2); --map-coast: color-mix(in srgb, var(--text-3) 22%, var(--map-land)); }
+}
+.page-map .map { border: 0; border-radius: var(--r-panel); background: var(--map-sea); }
+.map .map-sea, .map .map-aura { display: none; }
+
+/* Distance rings: hairlines with a plain label. */
+.map .map-rings circle { stroke: color-mix(in srgb, var(--text-3) 14%, transparent); stroke-width: 1; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
+.map .map-rings text { fill: var(--text-3); font-family: var(--font); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; opacity: 1; paint-order: stroke; stroke: var(--map-sea); stroke-width: 3px; stroke-linejoin: round; }
+
+/* Land: a faint company tint on the land tone, with a soft coastline one step darker. */
+.map .map-land-edge circle { fill: color-mix(in srgb, var(--h) 10%, var(--map-coast)); }
+.map .map-land-edge line { stroke: color-mix(in srgb, var(--h) 10%, var(--map-coast)); }
+.map .map-land circle { fill: color-mix(in srgb, var(--h) 5%, var(--map-land)); }
+.map .map-land line { stroke: color-mix(in srgb, var(--h) 5%, var(--map-land)); }
+.map .map-region-label {
+  fill: color-mix(in srgb, var(--h) 40%, var(--text-2)); font-family: var(--font); font-size: 12px; font-weight: 600; letter-spacing: 0;
+  paint-order: stroke; stroke: var(--map-sea); stroke-width: 3px; stroke-linejoin: round;
+}
+
+/* ── Routes: thin and calm ── */
+.map .map-road-casing { stroke: var(--map-sea); opacity: 0.85; }
+.map .map-road { stroke: color-mix(in srgb, var(--h, var(--map-mute)) 58%, var(--map-mute)); opacity: 0.9; }
+.map .map-road.unused { stroke: color-mix(in srgb, var(--text-3) 55%, transparent); stroke-width: 1.25; stroke-dasharray: 1 5; opacity: 1; }
+.map .map-handoff { stroke: var(--text-2); stroke-dasharray: 3 4; opacity: 0.55; }
+/* Work running now: a still dashed line in the status color. Motion is kept for answering what you do. */
+.map .map-traffic { stroke: var(--ok); stroke-width: 2; stroke-dasharray: 2 6; opacity: 0.9; animation: none; }
+
+/* ── Places ── */
+.map .map-node-body {
+  fill: var(--raised); stroke: color-mix(in srgb, var(--h, var(--map-mute)) 50%, transparent); stroke-width: 1.25;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.18)); transition: stroke-width var(--dur) var(--ease), stroke var(--dur) var(--ease);
+}
+.map .map-node:hover .map-node-body { stroke-width: 2; stroke: color-mix(in srgb, var(--h, var(--map-mute)) 75%, transparent); }
+.map .map-node.st-off .map-node-body, .map .map-node.st-idle .map-node-body { stroke-dasharray: 2.5 2.5; }
+.map .map-node-mono { fill: color-mix(in srgb, var(--h, var(--map-mute)) 55%, var(--text)); font-family: var(--font); font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.map .map-node-name {
+  fill: var(--text); font-family: var(--font); font-size: 12.5px; font-weight: 600; letter-spacing: -0.005em;
+  stroke: color-mix(in srgb, var(--map-land) 88%, transparent); stroke-width: 3.5px;
+}
+.map .map-node-sub { fill: var(--text-2); font-family: var(--font); font-size: 11px; font-weight: 400; stroke: color-mix(in srgb, var(--map-land) 88%, transparent); stroke-width: 3px; }
+.map .map-live { fill: var(--ok); font-weight: 500; }
+.map .map-node-pulse { display: none; }
+
+/* Selection and focus: the one apricot mark on the map. */
+.map .map-node-halo { stroke: var(--accent); stroke-width: 2; transition: opacity var(--dur) var(--ease); }
+.map .map-node:focus-visible { outline: none; }
+.map .map-node:focus-visible .map-node-halo { stroke-dasharray: none; }
+
+/* Plan limit rings: neutral track, status color for the used share. */
+.map .map-limit-track { stroke: color-mix(in srgb, var(--text-3) 22%, transparent); stroke-width: 2.5; }
+.map .map-limit { stroke-width: 2.5; }
+
+.map .map-pin path { stroke: var(--raised); stroke-width: 1.5; }
+.map .map-pin text { fill: var(--canvas); font-family: var(--font); font-weight: 600; }
+
+/* The command center wears the app's own mark, monochrome like the app icon. */
+.map .map-hub-body { fill: var(--brand-tile); stroke: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.25)); }
+.map .map-hub-ring { stroke: var(--border-strong); stroke-width: 1; }
+.map .map-hub-wave { display: none; }
+.map .map-hub-icon svg { color: var(--brand-mark); }
+.map .map-hub .map-node-name { font-size: 13px; stroke: color-mix(in srgb, var(--map-sea) 88%, transparent); }
+.map .map-hub .map-node-sub { stroke: color-mix(in srgb, var(--map-sea) 88%, transparent); }
+.map .map-hub:hover .map-node-body { stroke: none; }
+
+/* ── Floating panels: one raised material, no borders ── */
+.map :is(.map-search, .map-layers, .map-controls, .map-mini, .map-legend, .map-card, .map-results) {
+  background: var(--raised); border: 0; border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+/* Small controls get the tight shadow; the larger card, legend and results keep the dialog one. */
+.map :is(.map-search, .map-layers, .map-controls, .map-mini) { box-shadow: var(--shadow-float); }
+.map .map-search:focus-within { box-shadow: 0 0 0 2px var(--accent), var(--shadow-float); }
+.map .map-top { top: 14px; left: 14px; right: 14px; gap: 12px; }
+.map .map-search { height: 36px; padding: 0 12px; gap: 8px; border-radius: var(--r); transition: box-shadow var(--dur) var(--ease); }
+.map .map-search:focus-within { border: 0; box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop); }
+.map .map-search input { font-size: 13px; }
+.map .map-search input::placeholder { color: var(--text-3); }
+.map .map-search input::-webkit-search-cancel-button { opacity: 0.6; }
+.map .map-results { top: calc(100% + 8px); padding: 4px; border-radius: var(--r); }
+.map .map-results button { border-radius: var(--r-sm); padding: 7px 10px; transition: background var(--dur) var(--ease); }
+.map .map-results button b { font-weight: 500; }
+.map .map-results button:hover, .map .map-results button:focus-visible { background: var(--select); }
+
+.map .map-layers { gap: 2px; padding: 3px; border-radius: var(--r); }
+.map .map-chip { padding: 5px 10px; border-radius: var(--r-sm); font-size: 12.5px; font-weight: 500; color: var(--text-3); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.map .map-chip:hover { color: var(--text); background: var(--select); }
+.map .map-chip[aria-pressed="true"] { background: var(--select); color: var(--text); }
+.map .map-chip[aria-pressed="false"] .lk { opacity: 0.4; filter: grayscale(1); }
+.map .lk-routes { background: linear-gradient(90deg, color-mix(in srgb, var(--hue-clay) 58%, var(--text-3)), color-mix(in srgb, var(--hue-mint) 58%, var(--text-3))) center / 100% 2px no-repeat; }
+.map .lk-live { background: repeating-linear-gradient(90deg, var(--ok) 0 2px, transparent 2px 5px) center / 100% 2px no-repeat; }
+.map .lk-team { background: repeating-linear-gradient(90deg, var(--text-2) 0 3px, transparent 3px 6px) center / 100% 1.5px no-repeat; }
+.map .lk-limits { border-width: 2px; }
+.map .lk-regions { background: color-mix(in srgb, var(--hue-clay) 10%, var(--surface-2)); border: 1px solid var(--map-coast); }
+
+.map .map-controls { right: 14px; bottom: 126px; border-radius: var(--r); overflow: hidden; }
+.map .map-ctl { width: 34px; height: 32px; color: var(--text-2); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.map .map-ctl:hover { background: var(--select); color: var(--text); }
+.map .map-zoom-level { font-size: 11px; color: var(--text-3); padding: 0 0 2px; }
+.map .map-compass { height: 36px; border-top: 1px solid var(--border-sub); }
+.map .cmp-ring { stroke: var(--border-strong); }
+.map .cmp-s { fill: var(--text-3); }
+.map .cmp-n { fill: var(--text); }
+.map .cmp-t { fill: var(--text-2); font-family: var(--font); font-weight: 600; }
+
+.map .map-mini { right: 14px; bottom: 14px; width: 150px; height: 98px; border-radius: var(--r); background: var(--map-sea); }
+.map .mm-region { opacity: 1; }
+.map .mm-region circle { fill: color-mix(in srgb, var(--h) 8%, var(--map-land)); }
+.map .mm-region line { stroke: color-mix(in srgb, var(--h) 8%, var(--map-land)); }
+.map .mm-road { stroke: color-mix(in srgb, var(--h, var(--map-mute)) 50%, var(--map-mute)); stroke-width: 6; opacity: 0.7; }
+.map .mm-hub { fill: var(--brand-tile); }
+.map .mm-node { fill: color-mix(in srgb, var(--text-3) 80%, transparent); }
+.map .mm-node.st-ok { fill: color-mix(in srgb, var(--text-2) 85%, transparent); }
+.map .mm-node.st-warn { fill: var(--warn); }
+.map .mm-node.st-err { fill: var(--err); }
+.map .mm-view { fill: color-mix(in srgb, var(--text) 5%, transparent); stroke: var(--text-2); stroke-width: 1.25; }
+
+.map .map-legend { left: 14px; bottom: 14px; padding: 8px 12px; border-radius: var(--r); font-size: 12px; color: var(--text-2); }
+.map .map-legend summary { font-size: 12.5px; font-weight: 500; color: var(--text); }
+.map .map-legend ul { gap: 6px; margin-top: 10px; }
+.map .lg-road { background: linear-gradient(90deg, color-mix(in srgb, var(--hue-clay) 58%, var(--text-3)), color-mix(in srgb, var(--hue-mint) 58%, var(--text-3))) center / 100% 3px no-repeat; }
+.map .lg-traffic { background: repeating-linear-gradient(90deg, var(--ok) 0 2px, transparent 2px 6px) center / 100% 2px no-repeat; }
+.map .lg-handoff { background: repeating-linear-gradient(90deg, var(--text-2) 0 3px, transparent 3px 7px) center / 100% 1.5px no-repeat; }
+.map .lg-limit { border-width: 2px; }
+.map .lg-near { border: 1px solid var(--border-strong); background: radial-gradient(circle, var(--text-2) 0 34%, transparent 36%); }
+.map .map-legend .lg-hint { color: var(--text-3); border-top-color: var(--border-sub); }
+
+/* The place card: the same material, a little more room. */
+.map .map-card { top: 64px; right: 14px; padding: 16px; gap: 12px; border-radius: var(--r-panel); }
+.map .map-card-head b { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.map .map-stats { gap: 6px; }
+.map .map-stat { padding: 9px 11px; border-radius: var(--r-sm); background: var(--select); }
+.map .map-stat span { font-size: 11.5px; color: var(--text-3); }
+.map .map-stat b { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.map .map-stat small { font-size: 11px; }
+
+.map .map-empty b { font-family: var(--display); font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+
+/* The list below the map. */
+.page-map .map-list summary { font-size: 13px; font-weight: 600; }
+.page-map .map-table th { font-weight: 500; font-size: 12px; color: var(--text-3); }
+
+@media (max-width: 760px) {
+  .map .map-controls { bottom: 14px; }
+  .map .map-card { top: auto; bottom: 14px; left: 14px; right: 14px; width: auto; }
+}

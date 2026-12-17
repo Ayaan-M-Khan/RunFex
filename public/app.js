@@ -297,11 +297,6 @@ const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true" width="18" height=
 const EYE = svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>');
 /** The username last signed in here, so the next sign-in only asks for the password. Kept on this computer only. */
 const LAST_USER = 'acc-last-user';
-/** A quiet routing pattern behind the sign-in panel. */
-const SI_ART = `<svg class="si-art" viewBox="0 0 400 400" aria-hidden="true" focusable="false">
-  <path d="M8 80h120v82h264M8 112h88v82h296M8 282h120v-56h264M8 314h152v-56h232"/>
-  <path d="M128 80v-42h264M160 314v48h232"/>
-</svg>`;
 
 async function showAuth(view = null, message = '') {
   closeModal();
@@ -397,19 +392,9 @@ function renderAuth() {
   }
   $('#root').innerHTML = `<div class="si">
     <div class="si-shell">
-      <aside class="si-brand" aria-label="About RunFex">
-        ${SI_ART}
-        <div class="si-mark">${ICON.brand}</div>
-        <div class="si-name">RunFex</div>
-        <h2 class="si-tag">Run the right AI. See what it changed.</h2>
-        <ul class="si-points">
-          <li>${ICON.shield}<span><b>Stays on this computer.</b> Your data leaves it only when you use an AI, under your own account.</span></li>
-          <li>${ICON.repeat}<span><b>Backed up, encrypted.</b> Cloud sync keeps a copy in your own Cloud Runner that only your passphrase opens, ready for your other computers.</span></li>
-          <li>${ICON.key}<span><b>Protected.</b> Passwords are hashed, keys are encrypted, sign-in attempts are limited, and two-step verification adds a code from your phone.</span></li>
-        </ul>
-        <div class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</div>
-      </aside>
+      <div class="si-brand"><div class="si-mark" aria-hidden="true">${ICON.brand}</div><div class="si-name">RunFex</div></div>
       <main class="si-main">${main}</main>
+      <p class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</p>
     </div></div>`;
   const first = a.view === 'login' && $('#f-user')?.hidden ? $('#f-pass') : $('#f-user') ?? $('#f-code2') ?? $('.si-main button');
   first?.focus();
@@ -922,12 +907,14 @@ function taskRow(t, { compact = false } = {}) {
   const session = t.kind === 'session';
   const prog = t.status === 'running' && t.progress != null;
   const st = session ? SESSION_STATUS[t.status] ?? SESSION_STATUS.completed : TASK_STATUS[t.status];
-  const badge = session ? '<span class="tag">Session</span>' : t.runner_label ? `<span class="tag accent">${esc(t.runner_label)}</span>${t.follows ? ' <span class="tag">Follow-up</span>' : ''}` : '';
-  return `<button class="row" data-action="open-task" data-id="${t.id}">
+  // One status signal per row, at its end: what kind of work it is, its tags and your rating sit in the meta line.
+  const kind = session ? 'Session' : t.runner_label ? `${esc(t.runner_label)}${t.follows ? ' · Follow-up' : ''}` : '';
+  const tags = compact || !t.tags?.length ? '' : ` · <span class="row-tags">${ICON.tag}${t.tags.map((g) => `<span class="tag-chip sm">${esc(g)}</span>`).join('')}</span>`;
+  return `<button class="row task-row${compact ? ' compact' : ''}" data-action="open-task" data-id="${t.id}">
     ${session ? `<div class="status-ico ${t.status === 'running' ? 's-running' : 's-queued'}">${ICON.terminal}</div>` : statusIcon(t.status)}
     <div class="row-main">
-      <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)} ${badge}${ratedMark(t.rated)}${compact ? '' : (t.tags ?? []).map((g) => ` <span class="tag-chip sm">${esc(g)}</span>`).join('')}</div>
-      <div class="row-sub">${esc(t.tool_name)} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}</div>
+      <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)}</div>
+      <div class="row-sub">${esc(t.tool_name)}${kind ? ` · ${kind}` : ''} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}${tags}${ratedMark(t.rated)}</div>
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span></div>` : ''}
       ${compact && session ? '' : etaLine(t)}
       ${t.note && !compact ? `<div class="row-sub row-note">${ICON.note}<span class="ellipsis">${esc(t.note.split('\n')[0])}</span></div>` : ''}
@@ -1187,14 +1174,12 @@ function renderMsgs() {
   const c = S.chat;
   const items = c.thread?.items ?? [];
   const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  const e = S.data.engine;
   // Conversations from before per-message routing have one route for the whole thread; show it at the top.
   const r = c.thread?.route;
   const top = r && !items.some((it) => it.route) ? routeNote(r) : '';
   el.innerHTML = items.length
     ? top + items.map(chatItem).join('')
-    : `<div class="chat-empty">${e ? engineLogo(e, 'lg') : ''}<h3>What can I do for you?</h3>
-        <p>I can read your tools, tasks, spending and alerts, change budgets, sync tools, and run tasks in the background that show up on the Tasks page with live progress.</p>
+    : `<div class="chat-empty"><h3>What can I do for you?</h3>
         <div class="chips">${suggestions(S.data).map((p) => `<button class="chip" data-action="ask-here" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}</div></div>`;
   if (nearBottom || c.streaming) el.scrollTop = el.scrollHeight;
   const form = $('#chat-form');
@@ -3343,7 +3328,8 @@ function manageSection(t) {
 function palette() {
   const cs = getComputedStyle(document.documentElement);
   const v = (n) => cs.getPropertyValue(n).trim();
-  return { series: ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6'].map(v), text: v('--text-3'), line: v('--text-2'), other: v('--text-3'), surface: v('--surface'), grid: v('--border') };
+  return { series: ['--c1', '--c2', '--c3', '--c4', '--c5', '--c6'].map(v), text: v('--text-3'), line: v('--text-2'), other: v('--text-3'), surface: v('--surface'), grid: v('--border-sub'),
+    ink: v('--text'), ink2: v('--text-2'), pop: v('--raised'), edge: v('--border-strong'), font: v('--font') };
 }
 
 /**
@@ -3392,16 +3378,26 @@ function autosize(el) {
   el.style.overflowY = el.scrollHeight > 200 ? 'auto' : 'hidden';
 }
 
+/** Thin marks, hairline gridlines, quiet ticks and a tooltip in the app's own style, read from the theme at render time. */
 function chartBase(text, grid) {
+  const p = palette();
+  const font = { family: p.font, size: 11 };
   return {
     responsive: true,
     maintainAspectRatio: false,
     animation: false,
     interaction: { mode: 'index', intersect: false },
-    plugins: { legend: { display: false } },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: p.pop, titleColor: p.ink, bodyColor: p.ink2, borderColor: p.edge, borderWidth: 0.5, cornerRadius: 8,
+        padding: { x: 10, y: 8 }, caretSize: 0, caretPadding: 8, boxWidth: 8, boxHeight: 8, boxPadding: 4, usePointStyle: true,
+        titleFont: { family: p.font, size: 12, weight: '600' }, bodyFont: { family: p.font, size: 12 }, titleMarginBottom: 6,
+      },
+    },
     scales: {
-      x: { stacked: true, grid: { display: false }, ticks: { color: text, maxTicksLimit: 8, maxRotation: 0 } },
-      y: { stacked: true, beginAtZero: true, grid: { color: grid }, border: { display: false }, ticks: { color: text } },
+      x: { stacked: true, grid: { display: false }, border: { color: grid }, ticks: { color: text, font, maxTicksLimit: 6, maxRotation: 0, padding: 6 } },
+      y: { stacked: true, beginAtZero: true, grid: { color: grid, drawTicks: false }, border: { display: false }, ticks: { color: text, font, maxTicksLimit: 5, padding: 8 } },
     },
   };
 }
@@ -3485,11 +3481,11 @@ const AFTER = {
       S.charts.push(new window.Chart($('#ch-daily'), {
         type: 'bar',
         data: { labels: st.daily.map((x) => shortDay(x.day)), datasets: [
-          { type: 'line', label: '7-day average', data: avg, borderColor: line, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, pointHoverBackgroundColor: line, tension: 0.35, spanGaps: true, order: 0 },
-          { label: 'Tokens', data: vals, backgroundColor: colors[0], borderRadius: 4, borderSkipped: 'start', maxBarThickness: 12, categoryPercentage: 0.82, barPercentage: 0.9, order: 1 },
+          { type: 'line', label: '7-day average', data: avg, borderColor: line, borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 3, pointHoverBackgroundColor: line, pointHoverBorderWidth: 0, tension: 0.35, spanGaps: true, order: 0 },
+          { label: 'Tokens', data: vals, backgroundColor: colors[0], hoverBackgroundColor: colors[0], borderRadius: 2, borderSkipped: 'start', maxBarThickness: 8, categoryPercentage: 0.8, barPercentage: 0.8, order: 1 },
         ] },
-        options: { ...base, plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
-          scales: { x: { ...base.scales.x, stacked: false, ticks: { ...base.scales.x.ticks, maxTicksLimit: 6 } }, y: { ...base.scales.y, stacked: false, ticks: { color: text, maxTicksLimit: 4, callback: (v) => fmtNum(v) } } } },
+        options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
+          scales: { x: { ...base.scales.x, stacked: false, ticks: { ...base.scales.x.ticks, maxTicksLimit: 6 } }, y: { ...base.scales.y, stacked: false, ticks: { ...base.scales.y.ticks, maxTicksLimit: 4, callback: (v) => fmtNum(v) } } } },
       }));
     }
   },
@@ -3531,16 +3527,16 @@ const AFTER = {
     const base = chartBase(text, grid);
     const sets = S.data.usage.series;
     const color = (f) => (f.slot == null ? other : series[f.slot]);
-    // Stacked parts are kept apart by a 2px gap in the card's own color, not by outlines.
-    const bars = (list) => list.map((f) => ({ label: f.name, data: f.data, backgroundColor: color(f), borderColor: surface, borderWidth: { top: 2, right: 0, bottom: 0, left: 0 }, borderRadius: 2, maxBarThickness: 18 }));
+    // Stacked parts are kept apart by a hairline gap in the card's own color, not by outlines.
+    const bars = (list) => list.map((f) => ({ label: f.name, data: f.data, backgroundColor: color(f), hoverBackgroundColor: color(f), borderColor: surface, borderWidth: { top: 1.5, right: 0, bottom: 0, left: 0 }, borderRadius: 2, maxBarThickness: 10, categoryPercentage: 0.8, barPercentage: 0.8 }));
     const legend = (list) => list.map((f) => `<span><i style="background:${color(f)}"></i>${esc(f.name)}</span>`).join('');
     const tokens = foldSeries(sets, 'tokens');
     if ($('#ch-tokens')) {
       S.charts.push(new window.Chart($('#ch-tokens'), {
         type: 'bar',
         data: { labels, datasets: bars(tokens) },
-        options: { ...base, plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
-          scales: { ...base.scales, y: { ...base.scales.y, ticks: { color: text, callback: (v) => fmtNum(v) } } } },
+        options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
+          scales: { ...base.scales, y: { ...base.scales.y, ticks: { ...base.scales.y.ticks, callback: (v) => fmtNum(v) } } } },
       }));
       $('#lg-tokens').innerHTML = legend(tokens);
     }
@@ -3556,8 +3552,8 @@ const AFTER = {
       S.charts.push(new window.Chart($('#ch-cost'), {
         type: 'bar',
         data: { labels, datasets: bars(cost) },
-        options: { ...base, plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtUsd(c.raw)}` } } },
-          scales: { ...base.scales, y: { ...base.scales.y, ticks: { color: text, callback: (v) => `$${v}` } } } },
+        options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtUsd(c.raw)}` } } },
+          scales: { ...base.scales, y: { ...base.scales.y, ticks: { ...base.scales.y.ticks, callback: (v) => `$${v}` } } } },
       }));
       $('#lg-cost').innerHTML = legend(cost);
     }
