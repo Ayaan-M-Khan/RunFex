@@ -23,28 +23,30 @@ Use the variables, never raw colors. The exception is a chart palette that is ch
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `--bg` | `#1a1a1c` | `#ececee` | Window chrome: activity bar, sidebar, tab strip, status bar |
-| `--canvas` | `#1f1f22` | `#f5f5f7` | The page area |
-| `--surface` | `#27272a` | `#ffffff` | Cards and grouped content |
-| `--surface-2` / `--surface-3` | `#2f2f33` / `#3a3a3f` | `#ededf0` / `#e2e2e6` | Controls; hover and selected |
-| `--select` | white 8% | black 6% | Hover on rows and list items |
-| `--text` / `--text-2` / `--text-3` | `#f2f2f3` / `#a8a8af` / `#8b8b93` | `#1d1d1f` / `#55555b` / `#6e6e73` | Primary, secondary and tertiary text |
+| `--bg` | `#1f1e1d` | `#f0eee6` | Window chrome: activity bar, sidebar, tab strip, status bar |
+| `--canvas` | `#262624` | `#faf9f5` | The page area |
+| `--surface` | `#2d2c2a` | `#ffffff` | Cards and grouped content |
+| `--surface-2` / `--surface-3` | `#363532` / `#42413d` | `#f0eee6` / `#e6e3d8` | Controls; hover and selected |
+| `--select` | warm white 7% | warm ink 5.5% | Hover on rows and list items |
+| `--text` / `--text-2` / `--text-3` | `#f5f4ef` / `#b7b5a9` / `#93918a` | `#1f1e1d` / `#5e5d59` / `#6f6d66` | Primary, secondary and tertiary text |
 | `--accent` / `--accent-ink` | apricot `#ffb56c` / `#ffc58e` | `#c4661c` / `#a3530f` | Focus, selection, links, the single primary action |
 | `--primary-bg` / `--primary-fg` | apricot / plum ink `#351331` | same | Primary buttons |
-| `--brand-tile` / `--brand-mark` | `#f2f2f3` / `#111111` | `#111111` / `#ffffff` | The RunFex mark, monochrome like the app icon (inverted in dark mode so it shows on the frame) |
+| `--brand-tile` / `--brand-mark` | `#f5f4ef` / `#111111` | `#1f1e1d` / `#ffffff` | The RunFex mark, monochrome like the app icon (inverted in dark mode so it shows on the frame) |
 | `--ok` `--warn` `--err` `--info`, each with a `-dim` | | | Status only, never decoration |
 | `--font` / `--display` / `--mono` | | | The system UI face, display face and monospace |
-| `--r-panel` 14, `--r` 12, `--r-sm` 8, `--r-xs` 6 | | | Radius by hierarchy |
+| `--serif` | | | Newsreader, bundled under `/vendor/fonts/newsreader/`: page titles, the greeting, dialog titles and the assistant's replies |
+| `--r-panel` 16, `--r` 14, `--r-sm` 9, `--r-xs` 6 | | | Radius by hierarchy |
 | `--ease`, `--dur` (180 ms) | | | The only transition timing |
 
 ## Rules
 
 1. **One accent, used rarely.** Apricot marks focus, the current selection and at most one primary button per view. Progress, charts and status use neutral or status colors, not the accent.
-2. **Fill, not lines.** Surfaces are told apart by fill. Use hairlines (`--border-sub`) only between rows of a list. No card borders and no gradients.
+2. **Fill and a hairline.** Surfaces are told apart by fill plus a 0.5 px `--border` edge (`--card-shadow`); never a 1 px box or a gradient. Rows of a list are split by `--border-sub`.
 3. **Sentence case.** No all-caps labels or letter-spaced eyebrows. Section labels are 11.5–12 px, weight 600, `--text-3`.
-4. **Three weights:** 400, 500 and 600. Don't use 700.
-5. **Type scale (px):** 11.5 meta · 12.5 secondary · 13 body · 14 card titles · 17 section · 22 page title · 28 hero. Display sizes use `--display` with negative tracking (`-0.02em`).
-6. **Fewer badges.** One status signal per row. Queued and idle are plain `--text-3` text, not pills. Don't stack a pill, a tag and an icon that say the same thing.
-7. **Motion only answers an action:** hover, press, open and expand, using `--dur` and `--ease`. No entrance animations or decorative pulses. `prefers-reduced-motion` turns transitions off.
-8. **Terminal moments use `--mono`:** the Assistant composer, command output and file paths. Nothing else.
-9. **Both themes, keyboard and contrast.** Check every change in dark and light. Text meets 4.5:1. Focus stays visible.
+4. **Three weights:** 400, 500 and 600. Don't use 700. Serif headings are 400.
+5. **Serif for voice, sans for work.** Headings and the assistant's own words use `--serif`; everything you type, every control, label and number uses `--font`.
+6. **Type scale (px):** 11.5 meta · 12.5 secondary · 13 body · 14 card titles · 16 replies · 27 page title · 34 greeting. Serif sizes track at `-0.01em`; sans display sizes at `-0.02em`.
+7. **Fewer badges.** One status signal per row. Queued and idle are plain `--text-3` text, not pills. Don't stack a pill, a tag and an icon that say the same thing.
+8. **Motion only answers an action:** hover, press, open and expand, using `--dur` and `--ease`. No entrance animations or decorative pulses. `prefers-reduced-motion` turns transitions off.
+9. **`--mono` is for machine text:** code, command output, tool actions and file paths. Nothing you type in the composer.
+10. **Both themes, keyboard and contrast.** Check every change in dark and light. Text meets 4.5:1. Focus stays visible.

@@ -203,7 +203,7 @@
 .si .si-name { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-2); }
 .si .si-main { display: block; padding: 28px 28px 26px; border-radius: var(--r-panel); background: var(--surface); box-shadow: var(--shadow-pop); }
 .si .si-form { width: 100%; gap: 14px; }
-.si .si-form h1 { font-family: var(--display); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; text-align: center; }
+.si .si-form h1 { font-family: var(--serif); font-size: 28px; font-weight: 400; letter-spacing: -0.01em; text-align: center; }
 .si .si-step { order: 0; margin-bottom: -10px; font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); text-align: center; }
 .si .si-lead { margin: -6px 0 2px; font-size: 13px; text-align: center; color: var(--text-2); }
 .si .si-field label { font-size: 12.5px; font-weight: 500; color: var(--text-2); }
@@ -259,7 +259,7 @@
 .overlay:not(.center) .panel { height: 100%; border-radius: var(--r-panel); }
 .overlay.center .panel { border: 0; border-radius: var(--r-panel); animation: sys-pop var(--dur) var(--ease); }
 .overlay .panel-head, .overlay.center .panel-head { padding: 16px 16px 12px 22px; border-bottom: 0; }
-.overlay .panel-head h2 { font-family: var(--display); font-size: 17px; font-weight: 600; letter-spacing: -0.015em; }
+.overlay .panel-head h2 { font-family: var(--serif); font-size: 20px; font-weight: 500; letter-spacing: -0.005em; }
 .overlay .panel-head .icon-btn { width: 28px; min-height: 28px; border-radius: 50%; color: var(--text-3); }
 .overlay .panel-head .icon-btn:hover { background: var(--select); color: var(--text); }
 .overlay .panel-body { padding: 4px 22px 22px; gap: 18px; }

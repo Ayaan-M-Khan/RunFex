@@ -11,7 +11,7 @@ import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, pa
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ICON = path.join(root, 'public', 'icon-512.png');
 // The window buttons' colors, matching the app's frame in each theme.
-const TITLE_BAR = { dark: { color: '#1a1a1c', symbolColor: '#a8a8af' }, light: { color: '#ececee', symbolColor: '#55555b' } };
+const TITLE_BAR = { dark: { color: '#1f1e1d', symbolColor: '#b7b5a9' }, light: { color: '#f0eee6', symbolColor: '#5e5d59' } };
 const TITLE_BAR_HEIGHT = 35;
 // The keys you can choose (Settings → Desktop app) to bring RunFex forward from any program, as Electron names them.
 const ACCELERATORS = { 'Ctrl+Alt+M': 'Control+Alt+M', 'Ctrl+Alt+Space': 'Control+Alt+Space', 'Ctrl+Shift+Space': 'Control+Shift+Space' };

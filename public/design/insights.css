@@ -48,7 +48,7 @@
 .page-dashboard .hero { padding: 26px 28px 24px; gap: 10px; background: var(--surface); }
 .page-dashboard .hero .hero-top { margin-bottom: 0; }
 .page-dashboard .hero .eyebrow { font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-3); }
-.page-dashboard .hero h2 { margin-top: 4px; font-family: var(--display); font-size: 28px; font-weight: 600; letter-spacing: -0.024em; line-height: 1.15; color: var(--text); }
+.page-dashboard .hero h2 { margin-top: 4px; font-family: var(--serif); font-size: 34px; font-weight: 400; letter-spacing: -0.015em; line-height: 1.15; color: var(--text); }
 .page-dashboard .hero .hero-note { font-size: 13px; color: var(--text-2); }
 .page-dashboard .hero .lineup-label { margin: 14px 0 2px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); }
 /* The AI team lineup reads as one quiet sentence: each step's role, then who does it. */
