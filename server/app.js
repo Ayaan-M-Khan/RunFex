@@ -89,6 +89,8 @@ export function createApp({ loopbackOnly = true } = {}) {
   app.use('/vendor/chart.js', express.static(path.join(root, 'node_modules/chart.js/dist'), { maxAge: '7d' }));
   // Fonts ship with the app, so opening it never contacts a font service (or tells one your IP address).
   app.use('/vendor/fonts/inter', express.static(path.join(root, 'node_modules/@fontsource-variable/inter/files'), { maxAge: '30d' }));
+  // Newsreader (SIL Open Font License 1.1): the serif for headings, served by the app itself like Inter.
+  app.use('/vendor/fonts/newsreader', express.static(path.join(root, 'node_modules/@fontsource-variable/newsreader/files'), { maxAge: '30d' }));
   app.use(express.static(path.join(root, 'public'), { index: 'index.html' }));
 
   app.use((err, req, res, _next) => {
