@@ -13,7 +13,7 @@
 .chat-bar .engine-pick { gap: 6px; padding-left: 8px; border: 0; border-radius: var(--r-sm); background: transparent; transition: background var(--dur) var(--ease); }
 .chat-bar .engine-pick:hover, .chat-bar .engine-pick:focus-within { background: var(--surface-2); }
 .chat-bar .engine-pick select.input { background-color: transparent; font-weight: 500; }
-.chat-bar #thread-pick { background-color: transparent; color: var(--text-2); }
+.chat-bar #thread-pick { background-color: transparent; border-color: transparent; color: var(--text-2); }
 .chat-bar #thread-pick:hover, .chat-bar #thread-pick:focus { background-color: var(--surface-2); color: var(--text); border-color: transparent; box-shadow: none; }
 .chat-bar .engine-pick select.input:focus { border-color: transparent; box-shadow: none; }
 .chat-bar .btn:not(.icon-btn) { background: transparent; color: var(--text-2); }
@@ -101,8 +101,11 @@ section.card.chat:has(.chat-empty) { justify-content: center; padding-bottom: 8v
 .wb-dock .dock-title svg { color: var(--text-3); }
 .wb-dock .dock-head .faint { font-size: 11.5px; }
 .wb-dock .dock-body { --col: 100%; --gutter: 24px; gap: 0; padding: 8px 0 0; }
-.wb-dock .chat-bar { padding: 0 8px 6px; }
-.wb-dock .chat-bar .engine-pick select { max-width: 132px; }
+/* Too narrow for one line: which AI and the conversation's actions first, then the conversation itself, full width. */
+.wb-dock .chat-bar { padding: 0 8px 6px; flex-wrap: wrap; row-gap: 2px; }
+.wb-dock .chat-bar .engine-pick { flex: 1 1 0; min-width: 0; }
+.wb-dock .chat-bar .engine-pick select { flex: 1 1 auto; min-width: 0; max-width: none; }
+.wb-dock .chat-bar #thread-pick { order: 1; flex: 1 1 100%; }
 .wb-dock .chat .msgs { padding: 14px 16px 20px; gap: 18px; }
 .wb-dock .chat .composer { margin: 0 12px 8px; }
 .wb-dock .chat .bubble { font-size: 13.5px; }
@@ -118,14 +121,14 @@ section.card.chat:has(.chat-empty) { justify-content: center; padding-bottom: 8v
 /* Filters: a macOS-style segmented control, with search on the same line. */
 .task-tools { gap: 10px; align-items: center; }
 .task-tools .chips { flex: 0 1 auto; gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-2); }
-.task-tools .chips .chip { padding: 4px 11px; border-radius: 7px; background: transparent; color: var(--text-2); font-size: 12.5px; }
+.task-tools .chips .chip { padding: 4px 11px; border-radius: 7px; background: transparent; box-shadow: none; color: var(--text-2); font-size: 12.5px; }
 .task-tools .chips .chip:hover { background: var(--select); color: var(--text); }
 .task-tools .chips .chip[aria-pressed="true"] { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); }
 :root[data-theme="light"] .task-tools .chips .chip[aria-pressed="true"] { background: var(--surface); }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .task-tools .chips .chip[aria-pressed="true"] { background: var(--surface); } }
-/* On porcelain the control and the search sit one step deeper, so they read against the canvas. */
-:root[data-theme="light"] .task-tools .chips, :root[data-theme="light"] .task-tools .task-search:not(:focus) { background-color: var(--surface-3); }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .task-tools .chips, :root:not([data-theme="dark"]) .task-tools .task-search:not(:focus) { background-color: var(--surface-3); } }
+/* On paper the filter control sits one step deeper so it reads against the page. The search is a plain field. */
+:root[data-theme="light"] .task-tools .chips { background-color: var(--surface-3); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .task-tools .chips { background-color: var(--surface-3); } }
 .task-tools .chips .chip .n { margin-left: 2px; font-size: 11.5px; }
 .task-tools .task-search { margin-left: auto; width: 240px; min-height: 30px; padding-left: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238b8b93' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5 14 14'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: 10px center; background-size: 13px 13px; }
 .task-tools .task-search::-webkit-search-cancel-button { cursor: pointer; }

@@ -31,6 +31,8 @@
   --primary-bg: #ffb56c;
   --primary-fg: #351331;
   --select: rgba(240, 236, 224, 0.07);
+  /* The selected item in the window frame (left bar, tree, pressed toolbar buttons): one step past hover. */
+  --chrome-on: #363532;
   --control: var(--surface-2); --control-hover: var(--surface-3);
   --ok: #5fd08f; --ok-dim: rgba(95, 208, 143, 0.13);
   --warn: #f2c45a; --warn-dim: rgba(242, 196, 90, 0.13);
@@ -65,7 +67,7 @@
     --accent: #c4661c; --accent-2: #c4661c; --accent-ink: #a3530f; --accent-dim: rgba(196, 102, 28, 0.11); --accent-grad: #ffb56c;
   --primary-bg: #ffb56c; --primary-fg: #351331; --control: #f0eee6; --control-hover: #e8e5db;
   --brand-tile: #1f1e1d; --brand-mark: #ffffff;
-    --select: rgba(31, 30, 29, 0.055);
+    --select: rgba(31, 30, 29, 0.055); --chrome-on: rgba(31, 30, 29, 0.085);
     --ok: #1d8a4c; --ok-dim: rgba(29, 138, 76, 0.1);
     --warn: #946200; --warn-dim: rgba(148, 98, 0, 0.1);
     --err: #d0352c; --err-dim: rgba(208, 53, 44, 0.09);
@@ -83,7 +85,7 @@
   --accent: #c4661c; --accent-2: #c4661c; --accent-ink: #a3530f; --accent-dim: rgba(196, 102, 28, 0.11); --accent-grad: #ffb56c;
   --primary-bg: #ffb56c; --primary-fg: #351331; --control: #f0eee6; --control-hover: #e8e5db;
   --brand-tile: #1f1e1d; --brand-mark: #ffffff;
-  --select: rgba(31, 30, 29, 0.055);
+  --select: rgba(31, 30, 29, 0.055); --chrome-on: rgba(31, 30, 29, 0.085);
   --ok: #1d8a4c; --ok-dim: rgba(29, 138, 76, 0.1);
   --warn: #946200; --warn-dim: rgba(148, 98, 0, 0.1);
   --err: #d0352c; --err-dim: rgba(208, 53, 44, 0.09);
@@ -123,7 +125,7 @@ a { color: var(--accent-ink); }
 .wb-logo { width: 30px; height: 30px; border-radius: 9px; background: var(--brand-tile); color: var(--brand-mark); margin-bottom: 12px; }
 .wb-act { width: 36px; height: 36px; border-radius: var(--r-sm); color: var(--text-3); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
 .wb-act:hover { color: var(--text); background: var(--select); }
-.wb-act[aria-current="page"] { color: var(--text); background: var(--surface-2); }
+.wb-act[aria-current="page"] { color: var(--text); background: var(--chrome-on); }
 .wb-act[aria-current="page"]::before { display: none; }
 .wb-act svg { width: 18px; height: 18px; }
 .wb-act .dot-badge { top: 2px; right: 1px; }
@@ -140,7 +142,7 @@ a { color: var(--accent-ink); }
 .wb-sec-n { color: var(--text-3); font-weight: 500; }
 .wb-tree a.nav-tool, .wb-item { height: 28px; padding: 0 10px 0 14px; border-radius: var(--r-xs); font-size: 13px; color: var(--text-2); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
 .wb-tree a.nav-tool:hover, .wb-item:hover { background: var(--select); color: var(--text); }
-.wb-tree a.nav-tool[aria-current="page"] { background: var(--surface-2); color: var(--text); }
+.wb-tree a.nav-tool[aria-current="page"] { background: var(--chrome-on); color: var(--text); }
 .wb-tree .logo.xs { width: 18px; height: 18px; border-radius: 5px; font-size: 8px; }
 .wb-item-meta { font-size: 11.5px; color: var(--text-3); }
 .wb-empty { padding: 4px 10px 8px 14px; }
@@ -157,7 +159,7 @@ a { color: var(--accent-ink); }
 .wb-tab { height: 28px; max-width: 220px; border-right: 0; border-radius: var(--r-sm); color: var(--text-3); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
 .wb-tab a { padding: 0 4px 0 12px; font-size: 12.5px; gap: 7px; }
 .wb-tab:hover { color: var(--text-2); background: var(--select); }
-.wb-tab.on { background: var(--surface-2); color: var(--text); }
+.wb-tab.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 0.5px var(--border-strong), 0 1px 2px rgba(0, 0, 0, 0.08); }
 .wb-tab.on::before { display: none; }
 .wb-tab.on::after { display: none; }
 .wb-tab-x { border-radius: 5px; }
@@ -169,7 +171,7 @@ a { color: var(--accent-ink); }
 .wb-search:hover { background: var(--surface-3); color: var(--text-2); border-color: transparent; }
 .wb-search kbd { background: transparent; box-shadow: none; color: var(--text-3); }
 .wb-bar .icon-btn { width: 30px; min-height: 30px; }
-.wb-bar .icon-btn[aria-pressed="true"] { background: var(--surface-2); }
+.wb-bar .icon-btn[aria-pressed="true"] { background: var(--chrome-on); }
 .wb-body .content { padding-top: 24px; }
 .wb-dock { background: var(--canvas); border-left: 1px solid var(--border-sub); }
 .dock-head { height: 44px; border-bottom: 1px solid var(--border-sub); }
