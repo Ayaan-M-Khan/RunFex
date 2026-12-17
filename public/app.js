@@ -2367,13 +2367,15 @@ function activityCard(days) {
     return `<span class="heat-cell h${level(n)}" style="grid-column:${2 + Math.floor(i / 7)};grid-row:${2 + (i % 7)}" role="img" aria-label="${esc(label)}" title="${esc(label)}"></span>`;
   }).join('');
   // Month names over the week a month starts in; weekday names down the side (every other one, to keep it light).
-  let month = '';
-  const heads = Array.from({ length: weeks }, (_, w) => {
+  // A month that shows for fewer than 3 weeks before the next one starts gets no name, so names never run together.
+  const starts = [];
+  for (let w = 0; w < weeks; w++) {
     const m = new Date(`${days[w * 7].day}T00:00:00Z`).toLocaleDateString([], { month: 'short', timeZone: 'UTC' });
-    const show = m !== month;
-    month = m;
-    return show ? `<span class="heat-month" style="grid-column:${2 + w};grid-row:1">${esc(m)}</span>` : '';
-  }).join('');
+    if (m !== starts.at(-1)?.m) starts.push({ w, m });
+  }
+  const heads = starts
+    .filter((s, i) => i === starts.length - 1 || starts[i + 1].w - s.w >= 3)
+    .map(({ w, m }) => `<span class="heat-month" style="grid-column:${2 + w};grid-row:1">${esc(m)}</span>`).join('');
   const side = [0, 2, 4, 6].map((r) => `<span class="heat-day" style="grid-row:${2 + r}">${esc(wd(days[r].day))}</span>`).join('');
   const active = days.filter((d) => d.completed + d.failed).length;
   const busiest = days.reduce((a, b) => (b.completed + b.failed > a.completed + a.failed ? b : a));

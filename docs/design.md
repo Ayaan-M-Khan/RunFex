@@ -34,6 +34,7 @@ Use the variables, never raw colors. The exception is a chart palette that is ch
 | `--primary-bg` / `--primary-fg` | apricot / plum ink `#351331` | same | Primary buttons |
 | `--brand-tile` / `--brand-mark` | `#f5f4ef` / `#111111` | `#1f1e1d` / `#ffffff` | The RunFex mark, monochrome like the app icon (inverted in dark mode so it shows on the frame) |
 | `--ok` `--warn` `--err` `--info`, each with a `-dim` | | | Status only, never decoration |
+| `--c1` … `--c6` | clay `#d6775a`, slate `#6a94da`, teal `#3fa785`, ochre `#c2952f`, rose `#e06c86`, violet `#8b8cee` | `#d4734f`, `#4a78c2`, `#2f9576`, `#b8861c`, `#c15d8a`, `#7867c9` | Chart series in this fixed order. Each set passes the color-blind, normal-vision and 3:1 contrast checks on its own theme's cards, so re-check any change |
 | `--font` / `--display` / `--mono` | | | The system UI face, display face and monospace |
 | `--serif` | | | Newsreader, bundled under `/vendor/fonts/newsreader/`: page titles, the greeting, dialog titles and the assistant's replies |
 | `--r-panel` 16, `--r` 14, `--r-sm` 9, `--r-xs` 6 | | | Radius by hierarchy |
@@ -47,7 +48,7 @@ Use the variables, never raw colors. The exception is a chart palette that is ch
 4. **Three weights:** 400, 500 and 600. Don't use 700. Serif headings are 400.
 5. **Serif for voice, sans for work.** Headings and the assistant's own words use `--serif`; everything you type, every control, label and number uses `--font`.
 6. **Type scale (px):** 11.5 meta · 12.5 secondary · 13 body · 14 card titles · 16 replies · 27 page title · 34 greeting. Serif sizes track at `-0.01em`; sans display sizes at `-0.02em`.
-7. **Fewer badges.** One status signal per row. Queued and idle are plain `--text-3` text, not pills. Don't stack a pill, a tag and an icon that say the same thing.
+7. **Fewer badges.** One status signal per row. Queued and idle are plain `--text-3` text, not pills. Don't stack a pill, a tag and an icon that say the same thing. Tags and chips are soft fills (`--select`) with no outline; outlines belong to buttons and fields.
 8. **Motion only answers an action:** hover, press, open and expand, using `--dur` and `--ease`. No entrance animations or decorative pulses. `prefers-reduced-motion` turns transitions off.
 9. **`--mono` is for machine text:** code, command output, tool actions and file paths. Nothing you type in the composer.
 10. **Both themes, keyboard and contrast.** Check every change in dark and light. Text meets 4.5:1. Focus stays visible.
