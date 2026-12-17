@@ -62,11 +62,11 @@ try {
       Install-Checked $fixtureInstaller '/S' -LearnDefault
       if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'The update fixture must be RunFex.' }
     } elseif ($Scenario -eq 'runfex-upgrade') {
-      $sourceVersion = '1.33.1'
+      $sourceVersion = '1.33.2'
       if ([version]$version -le [version]$sourceVersion) { throw 'The RunFex candidate must be newer than the source release.' }
-      $previous = Join-Path $root 'RunFex-Setup-1.33.1.exe'
-      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.33.1/RunFex-Setup-1.33.1.exe' -OutFile $previous
-      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne '5706620925ab0c1b5c36e8f5cf364a787746dfa71facec87bf8d79d689236eba') {
+      $previous = Join-Path $root 'RunFex-Setup-1.33.2.exe'
+      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.33.2/RunFex-Setup-1.33.2.exe' -OutFile $previous
+      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne 'c60baff24fbb09b9055202724c6fbd333e816a561c962b8c2ef050b858b910ef') {
         throw 'The previous RunFex installer hash does not match the recorded GitHub release.'
       }
       Install-Checked $previous '/S' -LearnDefault
