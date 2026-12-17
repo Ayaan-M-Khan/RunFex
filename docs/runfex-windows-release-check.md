@@ -36,7 +36,7 @@ pull requests and on pushes to `main`.
    waits for automatic relaunch and verifies sign-in, settings, a saved
    conversation, and both Windows shortcuts.
 
-7. The `runfex-upgrade` scenario installs the published RunFex v1.33.2 build
+7. The `runfex-upgrade` scenario installs the published RunFex v1.33.3 build
    and starts it in the tray before running the candidate installer. It checks
    automatic relaunch and confirms the existing install location, sign-in,
    setting, conversation, and shortcuts carry over.
