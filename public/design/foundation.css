@@ -41,6 +41,8 @@
   --glow-1: transparent; --glow-2: transparent;
   --shadow: none;
   --card-shadow: 0 0 0 0.5px var(--border);
+  /* Chart series: warm, muted hues in a fixed order, checked for colour-blind and normal-vision separation and 3:1 contrast on the cards (docs/design.md). */
+  --c1: #d6775a; --c2: #6a94da; --c3: #3fa785; --c4: #c2952f; --c5: #e06c86; --c6: #8b8cee;
   --shadow-pop: 0 0 0 0.5px rgba(240, 236, 224, 0.12), 0 24px 64px -16px rgba(0, 0, 0, 0.6);
   /* Small floating controls (zoom buttons, a minimap): a tight shadow, not a dialog's haze. */
   --shadow-float: 0 0 0 0.5px rgba(240, 236, 224, 0.12), 0 4px 16px -6px rgba(0, 0, 0, 0.5);
@@ -72,6 +74,7 @@
     --warn: #946200; --warn-dim: rgba(148, 98, 0, 0.1);
     --err: #d0352c; --err-dim: rgba(208, 53, 44, 0.09);
     --info: #1f6fd1; --info-dim: rgba(31, 111, 209, 0.09);
+    --c1: #d4734f; --c2: #4a78c2; --c3: #2f9576; --c4: #b8861c; --c5: #c15d8a; --c6: #7867c9;
     --card-shadow: 0 0 0 0.5px rgba(31, 30, 29, 0.1), 0 1px 3px rgba(31, 30, 29, 0.04);
     --shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 24px 64px -20px rgba(0, 0, 0, 0.25);
     --shadow-float: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 16px -6px rgba(0, 0, 0, 0.18);
@@ -90,6 +93,7 @@
   --warn: #946200; --warn-dim: rgba(148, 98, 0, 0.1);
   --err: #d0352c; --err-dim: rgba(208, 53, 44, 0.09);
   --info: #1f6fd1; --info-dim: rgba(31, 111, 209, 0.09);
+  --c1: #d4734f; --c2: #4a78c2; --c3: #2f9576; --c4: #b8861c; --c5: #c15d8a; --c6: #7867c9;
   --card-shadow: 0 0 0 0.5px rgba(31, 30, 29, 0.1), 0 1px 3px rgba(31, 30, 29, 0.04);
   --shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 24px 64px -20px rgba(0, 0, 0, 0.25);
   --shadow-float: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 16px -6px rgba(0, 0, 0, 0.18);
@@ -290,11 +294,13 @@ td { border-color: var(--border-sub); }
 .input:hover { background: var(--surface); border-color: var(--border-strong); }
 .input:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .seg { box-shadow: inset 0 0 0 0.5px var(--border); }
-.chip { box-shadow: inset 0 0 0 0.5px var(--border); background: transparent; }
-.chip:hover { background: var(--select); }
+/* Chips and tags are soft fills, not outlined boxes: the outline is kept for buttons and fields. */
+.chip { box-shadow: none; background: var(--select); }
+.chip:hover { background: var(--chrome-on); }
 .wb-search { background: var(--surface); box-shadow: inset 0 0 0 0.5px var(--border); }
 .wb-search:hover { background: var(--surface); box-shadow: inset 0 0 0 0.5px var(--border-strong); }
-.tag, .tag.accent { background: transparent; box-shadow: inset 0 0 0 0.5px var(--border-strong); }
+.tag { background: var(--select); box-shadow: none; border-radius: 999px; padding: 1px 8px; }
+.tag.accent { background: color-mix(in srgb, currentColor 12%, transparent); box-shadow: none; }
 
 /* ── Motion: off when the system asks for less. ── */
 @media (prefers-reduced-motion: reduce) {
