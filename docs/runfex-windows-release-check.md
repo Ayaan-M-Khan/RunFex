@@ -18,12 +18,13 @@ pull requests and on pushes to `main`.
 3. Upgrade [Meridian v1.33.0](https://github.com/Ayaan-M-Khan/RunFex/releases/tag/v1.33.0)
    at the default and a custom legacy location. Seed a sign-in session, a
    setting and a saved conversation. Confirm the installer relaunches RunFex,
-   the data stays in `%APPDATA%\Meridian`, and each RunFex shortcut opens the
+   the whole profile moves from `%APPDATA%\Meridian` to `%APPDATA%\RunFex`, and each RunFex shortcut opens the
    same signed-in installation.
 4. In the `upgrade-interrupted` scenario, start the update the way the app
    does, with the old version still running, and stop that installer part-way.
-   Confirm the profile database and browser session data are still in
-   `%APPDATA%\Meridian`, then retry with the same `/S --updated --force-run`
+   Confirm the profile database and browser session data are still together
+   in one folder (`%APPDATA%\Meridian`, or `%APPDATA%\RunFex` if the new
+   version already started and moved it), then retry with the same `/S --updated --force-run`
    flags and run the step 3 checks.
 5. Run `node scripts/verify-published-update.mjs` to exercise the RunFex updater
    against the latest public release. It verifies the canonical download URL,
@@ -34,7 +35,11 @@ pull requests and on pushes to `main`.
    candidate code and keeps it on its disposable worker. It uses the same
    update endpoints as Settings to install the latest public release. The check
    waits for automatic relaunch and verifies sign-in, settings, a saved
-   conversation, and both Windows shortcuts.
+   conversation, and both Windows shortcuts. The fixture moves its profile to
+   `%APPDATA%\RunFex`; while the latest public release is older than 1.33.5 it
+   only knows `%APPDATA%\Meridian`, so the check instead confirms that release
+   installed and started and that the moved profile is untouched. Full checks
+   resume once a release with the move is published.
 
 7. The `runfex-upgrade` scenario installs the published RunFex v1.33.3 build
    and starts it in the tray before running the candidate installer. It checks

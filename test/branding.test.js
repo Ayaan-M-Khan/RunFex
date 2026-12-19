@@ -32,14 +32,14 @@ test('manifest theme and icon dimensions match the entry page and PNG assets', (
   }
 });
 
-test('README retains the historical upgrade instructions and actual profile path', () => {
+test('README retains the historical upgrade instructions and gives the profile path, old and new', () => {
   const readme = read('README.md');
   assert.match(readme, /### Upgrading from Meridian/);
   assert.match(readme, /Meridian v1\.33\.0/);
   assert.ok(readme.includes('RunFex-Setup-1.33.1.exe'));
   assert.ok(readme.includes('**Do not uninstall first.**'));
-  assert.ok(readme.includes('%APPDATA%\\Meridian\\data'));
-  assert.ok(!readme.includes('%APPDATA%\\RunFex\\data'));
+  assert.ok(readme.includes('%APPDATA%\\RunFex\\data'));
+  assert.ok(readme.includes('%APPDATA%\\Meridian`'), 'says where earlier versions kept it');
 });
 
 test('the product, installer, shortcuts, window and web app are named RunFex', () => {
@@ -61,7 +61,8 @@ test('the identity existing installs update through stays unchanged', () => {
   assert.equal(pkg.build.win.executableName, 'Meridian', 'Meridian.exe: the updater and old pins open it');
   const main = read('electron/main.js');
   assert.match(main, /142f0647-14b0-5c03-a7de-b9cdb5cd6a52/, 'install and uninstall registry key');
-  assert.match(main, /path\.join\(appData, 'Meridian'\)/, 'the %APPDATA%\\Meridian profile stays the active one');
+  assert.match(main, /path\.join\(appData, 'Meridian'\)/, 'the %APPDATA%\\Meridian profile is still found, to be moved');
+  assert.match(main, /moveProfile\(legacy, current\)/, 'and moved whole to %APPDATA%\\RunFex');
 });
 
 /** Strings in shipped code: quoted and template literals, after comments are taken out. */

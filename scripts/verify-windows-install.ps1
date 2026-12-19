@@ -4,9 +4,14 @@ $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
   throw 'Use only a disposable GitHub-hosted Windows runner.'
 }
-$profilePath = Join-Path $env:APPDATA 'Meridian'
+# From 1.33.5 the profile lives under the RunFex name; earlier versions keep it under Meridian, which the new version
+# renames, whole, at its first start.
+$profilePath = Join-Path $env:APPDATA 'RunFex'
+$legacyProfile = Join-Path $env:APPDATA 'Meridian'
+$movedProfileSince = [version]'1.33.5'
+$transitional = $false
 $key = 'HKCU:\Software\142f0647-14b0-5c03-a7de-b9cdb5cd6a52'
-if ((Test-Path -LiteralPath $profilePath) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath (Join-Path $env:APPDATA 'RunFex'))) {
+if ((Test-Path -LiteralPath $profilePath) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $legacyProfile)) {
   throw 'Expected a clean runner with no app install or profile.'
 }
 $root = Join-Path $env:RUNNER_TEMP "runfex-$Scenario"
@@ -85,8 +90,10 @@ try {
     Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
     if (!(Wait-App $sourceVersion).setupRequired) { throw 'The source installation unexpectedly has an account.' }
     Stop-FixtureApp
-    $db = Join-Path $profilePath 'data\acc.db'
-    if (!(Test-Path -LiteralPath $db)) { throw 'Legacy profile database not found.' }
+    # The public-update fixture is built from the candidate code, so it has already moved its profile.
+    $sourceProfile = if ($Scenario -eq 'public-update') { $profilePath } else { $legacyProfile }
+    $db = Join-Path $sourceProfile 'data\acc.db'
+    if (!(Test-Path -LiteralPath $db)) { throw "Source profile database not found: $db" }
     $fixture = @'
 const { createHash } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
@@ -119,9 +126,12 @@ db.close();
       if ($first.HasExited) { Write-Host "First attempt already finished ($($first.ExitCode)); the retry still has to succeed." }
       else { taskkill /PID $first.Id /T /F | Out-Null; Write-Host 'Stopped the first installer attempt part-way.' }
       Stop-FixtureApp
-      foreach ($f in @($db, (Join-Path $profilePath 'Local Storage'))) {
-        if (!(Test-Path -LiteralPath $f)) { throw "An interrupted update removed profile data: $f" }
-      }
+      # The new version may already have started and moved the profile; either way it must be whole, in one folder.
+      $whole = @(@($legacyProfile, $profilePath) | Where-Object {
+        (Test-Path -LiteralPath (Join-Path $_ 'data\acc.db')) -and (Test-Path -LiteralPath (Join-Path $_ 'Local Storage'))
+      })
+      if ($whole.Count -ne 1) { throw 'An interrupted update removed or split the profile data.' }
+      Write-Host "After the interrupted attempt the profile is whole in $($whole[0])."
     }
     $headers = @{ Cookie = "acc_session=$token"; 'X-Acc-Request' = '1' }
     if ($Scenario -eq 'public-update') {
@@ -150,27 +160,40 @@ db.close();
       # The installer must relaunch without a separate manual app start.
       Install-Checked $candidate '/S --updated --force-run'
     }
+    # Until a release with the profile move is public, the public-update target only knows the Meridian folder, so it
+    # starts at first-run setup. Check it installed and started, and that the moved profile was left untouched.
+    $transitional = $Scenario -eq 'public-update' -and [version]$version -lt $movedProfileSince
+    if ($transitional) {
+      $status = Wait-App $version $headers
+      if (!$status.setupRequired) { throw "Public release $version unexpectedly found an account." }
+      foreach ($f in @('data\acc.db', 'Local Storage')) {
+        if (!(Test-Path -LiteralPath (Join-Path $profilePath $f))) { throw "The moved profile lost $f when $version was installed." }
+      }
+      Write-Host "Public release $version predates the RunFex profile folder: it installed and started, and the moved profile is intact."
+    }
+  }
+  if ($Scenario -ne 'fresh' -and !$transitional) {
     $user = (Wait-App $version $headers).user
     if ($user.username -ne 'runfex-ci-fixture') { throw 'The existing login session did not survive.' }
     $state = Invoke-RestMethod 'http://127.0.0.1:4317/api/state' -Headers $headers
     if ($state.settings.monthly_ceiling_usd -ne 123.45) { throw 'The existing settings did not survive.' }
     $threads = Invoke-RestMethod 'http://127.0.0.1:4317/api/assistant/threads' -Headers $headers
     if (-not ($threads | Where-Object { $_.title -eq 'RunFex CI saved conversation' })) { throw 'The saved conversation did not survive.' }
-    # Electron can create a bootstrap directory before main.js runs. Do not mistake
-    # crash reports or empty folders for a second persisted data/session profile.
-    $alternate = Join-Path $env:APPDATA 'RunFex'
-    if (Test-Path -LiteralPath $alternate) {
-      $paths = @(Get-ChildItem -LiteralPath $alternate -File -Recurse -Force |
-        ForEach-Object { [IO.Path]::GetRelativePath($alternate, $_.FullName) })
-      Write-Host ("Alternate startup files: " + ($paths -join ', '))
-      foreach ($relative in $paths) {
+    # The whole profile, browser session included, is now under the RunFex name, and none of it is left under Meridian.
+    foreach ($f in @('data\acc.db', 'Local Storage')) {
+      if (!(Test-Path -LiteralPath (Join-Path $profilePath $f))) { throw "The profile did not move to $profilePath ($f missing)." }
+    }
+    if (Test-Path -LiteralPath $legacyProfile) {
+      $left = @(Get-ChildItem -LiteralPath $legacyProfile -File -Recurse -Force |
+        ForEach-Object { [IO.Path]::GetRelativePath($legacyProfile, $_.FullName) })
+      Write-Host ("Files left under the Meridian name: " + ($left -join ', '))
+      foreach ($relative in $left) {
         if ($relative -match '(^|[\\/])(acc\.db(?:-wal|-shm)?|Cookies(?:-journal)?|Local Storage|Session Storage)([\\/]|$)') {
-          throw "Upgrade wrote user or browser-session data under the new name: $relative"
+          throw "User or browser-session data was left under the Meridian name: $relative"
         }
       }
     }
-    $legacySession = Join-Path $profilePath 'Local Storage'
-    if (!(Test-Path -LiteralPath $legacySession -PathType Container)) { throw 'Legacy Chromium session storage not found.' }
+    Write-Host "The profile moved whole to $profilePath."
   }
   if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'Executable metadata is not RunFex.' }
   $locations = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))
@@ -185,7 +208,7 @@ db.close();
     Stop-FixtureApp
     Start-Process -FilePath $link -WindowStyle Hidden | Out-Null
     $status = Wait-App $version $headers
-    if ($Scenario -eq 'fresh') {
+    if ($Scenario -eq 'fresh' -or $transitional) {
       if (!$status.setupRequired) { throw "First-run setup was missing after launching $link" }
     } elseif ($status.user.username -ne 'runfex-ci-fixture') {
       throw "The existing login session did not survive launching $link"
@@ -193,6 +216,8 @@ db.close();
     Write-Host "Verified RunFex launch and account state from $link"
   }
   if ($Scenario -eq 'fresh') {
+    if (!(Test-Path -LiteralPath (Join-Path $profilePath 'data\acc.db'))) { throw "A fresh install did not keep its profile in $profilePath." }
+    if (Test-Path -LiteralPath $legacyProfile) { throw 'A fresh install created a Meridian profile folder.' }
     node scripts/verify-published-update.mjs
     if ($LASTEXITCODE -ne 0) { throw 'The RunFex updater could not verify the published download.' }
   }
