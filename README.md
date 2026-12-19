@@ -72,7 +72,7 @@ installation. **Do not uninstall first.** The in-place upgrade keeps the
 existing profile, settings and sessions. The release notes list the checksum
 and explain what to do if a taskbar pin still shows the old name.
 
-The desktop app keeps its data in `%APPDATA%\Meridian\data`. It syncs, raises alerts, runs tasks and accepts task reports only while it's running. Its local server listens on port 4317, or a free port if 4317 is taken.
+The desktop app keeps its data in `%APPDATA%\RunFex\data`. Versions before 1.33.5 used `%APPDATA%\Meridian`; the first start of 1.33.5 or later renames that folder to `RunFex` in one step, keeping your data, sign-in and settings, or leaves it where it is if Windows won't allow the rename. It syncs, raises alerts, runs tasks and accepts task reports only while it's running. Its local server listens on port 4317, or a free port if 4317 is taken.
 
 - **The window** has no Windows title bar: the top row (tabs and explorer header) is the bar. Drag it to move the window, double-click to maximize; minimize, maximize and close are Windows' own buttons in the app's colors.
 - **Closing the window** quits the app, unless tasks are running: then it asks whether to keep them going in the background. **Settings → Desktop app** can keep it running in the system tray every time, and start it in the tray when you sign in to Windows.

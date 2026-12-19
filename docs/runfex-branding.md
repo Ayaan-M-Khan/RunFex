@@ -10,12 +10,13 @@ The two remaining Meridian references in public JavaScript are intentional:
 the legacy provider color key and the matcher that removes retry promises
 from old error messages. Keep them so historical data continues to work.
 
-README already documents `%APPDATA%\Meridian\data` correctly and preserves
-the one-time manual upgrade from Meridian v1.33.0 to RunFex v1.33.1. That
-guidance remains unchanged. `Meridian.exe`, the application and installer
-identities, profile paths, protocol formats and old repository aliases must
-remain compatible; see [the compatibility inventory](runfex-compatibility.md).
-Do not infer a new `%APPDATA%\RunFex` profile from the display-name change.
+README documents the profile folder and the one-time manual upgrade from
+Meridian v1.33.0 to RunFex v1.33.1. Since 1.33.5 the profile lives in
+`%APPDATA%\RunFex`: the app renames `%APPDATA%\Meridian` once, whole, at its
+first start (`electron/migrate.js` `moveProfile`), and keeps using the old
+folder if the rename can't happen. `Meridian.exe`, the application and
+installer identities, protocol formats and old repository aliases must remain
+compatible; see [the compatibility inventory](runfex-compatibility.md).
 
 The current `docs/screenshots/dashboard.png` was visually inspected and shows
 the RunFex name and mark. The earlier snapshot's screenshot showed Meridian;

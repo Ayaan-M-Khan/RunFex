@@ -3,7 +3,7 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { moveAppFolder } from './migrate.js';
+import { moveAppFolder, moveProfile } from './migrate.js';
 import { startInstaller, startInstalledCopy } from './launch.js';
 import { guardNavigation } from './navigation.js';
 import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from './identity.js';
@@ -100,23 +100,28 @@ function repairShortcuts() {
 }
 
 /**
- * Up to 1.1 the app was called "AI Command Center", and Electron names the data folder after the app. Move the old
- * folder (your account, data, sign-in and window settings) to the new name the first time Meridian starts. If it
- * can't be moved, keep using it where it is, so nothing is ever left behind.
+ * Up to 1.1 the app was called "AI Command Center", then Meridian, and Electron names the data folder after the app.
+ * Move the profile (your account, data, sign-in and window settings) to the RunFex name the first time this version
+ * starts: an AI Command Center folder first takes the Meridian name as before, then the whole Meridian folder becomes
+ * RunFex in one rename. If a move can't happen, keep using the folder where the profile is, so nothing is ever left
+ * behind or split.
  */
 function moveDataFromOldName() {
-  const legacy = path.join(app.getPath('appData'), 'AI Command Center');
-  // Keep the pre-rebrand profile location (including Electron session storage), even on fresh installs.
+  // Copies started with their own folders (tests, --user-data-dir) keep them.
   if (!app.isPackaged || !isNormalLaunch(launchContext)) return;
   const appData = app.getPath('appData');
   const configured = app.getPath('userData');
-  if (!samePath(configured, path.join(appData, app.getName()))) return;
-  const current = path.join(appData, 'Meridian');
-  const result = moveAppFolder(legacy, current);
+  const current = path.join(appData, app.getName());
+  if (!samePath(configured, current)) return;
+  const commandCenter = path.join(appData, 'AI Command Center');
+  const meridian = path.join(appData, 'Meridian');
+  const moved = fs.existsSync(path.join(current, 'data'));
+  const legacy = !moved && moveAppFolder(commandCenter, meridian) === 'keep-legacy' ? commandCenter : meridian;
+  const result = moveProfile(legacy, current);
   const profile = result === 'keep-legacy' ? legacy : current;
   fs.mkdirSync(profile, { recursive: true });
   app.setPath('userData', profile);
-  // Electron initializes its Chromium session path separately; keep cookies and localStorage in the same legacy profile.
+  // Electron initializes its Chromium session path separately; keep cookies and localStorage with the profile.
   app.setPath('sessionData', profile);
 }
 moveDataFromOldName();
