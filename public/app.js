@@ -2007,7 +2007,7 @@ const VIEWS = {
         <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a copy</button>
           ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
         ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">
-          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, and the backups and recovery points on this computer. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
+          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, the backups and recovery points on this computer, and separate copies with any changes you haven’t accepted. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
           <div class="form-row"><div class="field"><label for="er-pass">Your password</label><input class="input" id="er-pass" name="password" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="er-confirm">Type DELETE to confirm</label><input class="input" id="er-confirm" name="confirm" autocomplete="off" required pattern="DELETE" spellcheck="false"></div></div>
           <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
@@ -4856,7 +4856,7 @@ const FORMS = {
     forgetAll(); // the account is gone, and so is what this window remembered: who signed in, open projects, what you typed
     const next = r.setup_code ? `/?setup=${encodeURIComponent(r.setup_code)}` : '/';
     if (r.left?.length) { // said here, because the page after this one starts from nothing
-      form.innerHTML = `<div class="callout warn" role="alert"><b>Your backups are still there.</b> Everything else was erased, but another program was using the backups folder. Close it, then delete this folder yourself: ${esc(r.left.join(', '))}</div>
+      form.innerHTML = `<div class="callout warn" role="alert"><b>Some of your files are still there.</b> Everything else was erased, but another program was using ${r.left.length === 1 ? 'this folder' : 'these folders'}. Close it, then delete ${r.left.length === 1 ? 'it' : 'them'} yourself: ${esc(r.left.join(', '))}</div>
         <div class="form-actions"><a class="btn primary" href="${esc(next)}">Continue</a></div>`;
       return;
     }
