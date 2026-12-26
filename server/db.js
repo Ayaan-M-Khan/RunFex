@@ -216,6 +216,8 @@ addColumns('automations', [['blank_values', 'TEXT']]);
 //   task_changes: the file's checksum as the task left it, its exact earlier text (so Put back can restore it; dropped
 //   after 30 days or once put back), and when it was put back.
 addColumns('task_changes', [['after_hash', 'TEXT'], ['before_text', 'TEXT'], ['restored_at', 'TEXT']]);
+//   before_hash: the file's checksum before the task, so Put back can tell a moved file from one the task made.
+addColumns('task_changes', [['before_hash', 'TEXT']]);
 //   users: a linked Google account (its stable ID and email), two-step verification (encrypted secret, the last code
 //   step used so a code works once, hashes of unused recovery codes), and when the password last changed.
 //   sessions: when it started and was last used, the browser it's in, how you signed in, and "keep me signed in".
