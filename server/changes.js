@@ -62,7 +62,7 @@ const orderKey = (rel) => {
   return parts.map((p, i) => `${i === parts.length - 1 ? '0' : '1'}${p}`).join('\0');
 };
 
-const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
+export const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
 
 /** Reads a folder: every file's size and time, a checksum of its contents, and the text of text files. */
 export async function snapshot(root, limits = LIMITS) {
@@ -209,7 +209,7 @@ function editScript(a, b, maxD) {
 }
 
 /** The edits between two texts: equal lines at both ends are matched first, then the middle is diffed. */
-function edits(a, b, maxD) {
+export function edits(a, b, maxD) {
   let pre = 0;
   while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
   let suf = 0;
@@ -442,7 +442,7 @@ const parse = (s) => {
     return null;
   }
 };
-const samePath = (a, b) => (process.platform === 'win32' ? String(a).toLowerCase() === String(b).toLowerCase() : a === b);
+export const samePath = (a, b) => (process.platform === 'win32' ? String(a).toLowerCase() === String(b).toLowerCase() : a === b);
 
 /** Why a task's changes can't be put back right now, or null when they can. */
 function putBackBlocked(t, summary) {
@@ -460,7 +460,7 @@ function putBackBlocked(t, summary) {
 }
 
 /** The task's folder, as long as it's still the same real folder; else null. */
-function folderNow(summary) {
+export function folderNow(summary) {
   try {
     const root = fs.realpathSync.native(summary.folder);
     return samePath(root, summary.folder) && fs.statSync(root).isDirectory() ? root : null;
@@ -497,7 +497,7 @@ const isInside = (root, p) => {
 };
 
 /** A changed file's full path inside the folder, or null when its recorded path could lead anywhere else. */
-function target(root, rel) {
+export function target(root, rel) {
   if (typeof rel !== 'string' || !rel || rel.length > 1000 || /[\\\0:]/.test(rel)) return null;
   const parts = rel.split('/');
   if (parts.some((p) => !p || p === '.' || p === '..' || SKIP_DIRS.has(p) || DEVICE.test(p))) return null;
@@ -663,7 +663,7 @@ function madeFolders(summary, paths) {
   return mine.sort((a, b) => b.split('/').length - a.split('/').length);
 }
 
-const PROBLEMS = {
+export const PROBLEMS = {
   EEXIST: 'a file with this name is there again', EBUSY: 'it’s open in another program, or read-only', EPERM: 'it’s open in another program, or read-only',
   EACCES: 'RunFex isn’t allowed to change it', EROFS: 'its disk is read-only', ENOSPC: 'the disk is full',
 };

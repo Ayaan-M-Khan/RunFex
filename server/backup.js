@@ -19,6 +19,8 @@ import { backupStanding, packStanding, restoreStanding, taskStanding } from './s
 import { restoredThread } from './attachments.js';
 import { restoredOutcome } from './outcome.js';
 import { restoredSettings } from './settings-rules.js';
+import { backupReviews, restoreReviews } from './workspace-review.js';
+import { ISOLATION, cleanIsolation } from './workspaces.js';
 import { APP_VERSION } from './version.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
@@ -40,10 +42,11 @@ export function makeBackup(appVersion = null) {
     task_progress: db.prepare("SELECT p.* FROM task_progress p JOIN tasks t ON t.id = p.task_id WHERE t.kind IS NULL OR t.kind != 'session'").all(),
     // The list and diffs of changed files, without the earlier copies kept for Put back (large, and only for this computer).
     task_changes: db.prepare("SELECT c.task_id, c.path, c.change, c.added, c.removed, c.binary, c.diff, c.note, c.restored_at FROM task_changes c JOIN tasks t ON t.id = c.task_id WHERE t.kind IS NULL OR t.kind != 'session'").all(),
+    reviews: backupReviews(),
     ratings: db.prepare('SELECT * FROM ratings ORDER BY at').all(),
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
-    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, last_run_at, last_task_id, last_error, created_at FROM automations ORDER BY id').all(),
+    automations: db.prepare('SELECT id, name, prompt, mode, folder, isolation, schedule, enabled, then_id, blank_values, last_run_at, last_task_id, last_error, created_at FROM automations ORDER BY id').all(),
     automation_runs: db.prepare("SELECT ar.automation_id, ar.task_id, ar.due_at, ar.started_by FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE t.kind IS NULL OR t.kind != 'session' ORDER BY ar.automation_id, ar.task_id").all(),
     automation_log: db.prepare('SELECT automation_id, at, due_at, kind, reason FROM automation_log ORDER BY id').all(),
     standing: backupStanding(),
@@ -134,6 +137,8 @@ function restoredDetail(v, shown, kind) {
   if (out.previous) out.previous = { task_id: Number.isSafeInteger(out.previous.task_id) ? out.previous.task_id : null, name: String(out.previous.name ?? '').slice(0, 80) };
   for (const k of ['mode', 'folder', 'access', 'why', 'handoff']) if (out[k] != null && typeof out[k] !== 'string') out[k] = null;
   if (isNetworkPath(out.folder)) out.folder = null;
+  delete out.workspace; // a separate copy on this computer isn't this task's
+  if (out.isolation !== undefined && !Object.hasOwn(ISOLATION, out.isolation)) delete out.isolation;
   if (out.stages !== undefined || kind === 'team') {
     out.stages = (Array.isArray(out.stages) ? out.stages : []).filter((x) => x && typeof x === 'object' && typeof x.key === 'string')
       .map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([, y]) => typeof y === 'string' || typeof y === 'boolean')), status: STAGE_STATUSES.includes(x.status) ? x.status : 'skipped' }));
@@ -308,6 +313,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
     insertRows('task_progress', arr(b.task_progress, 'progress').filter((p) => taskIds.has(p.task_id)));
     // Never what Put back writes: a restored task's changes can be read, not put back.
     insertRows('task_changes', arr(b.task_changes, 'changes').filter((c) => c && taskIds.has(c.task_id)), ['after_hash', 'before_text']);
+    restoreReviews(arr(b.reviews, 'reviews'), new Set(db.prepare('SELECT id FROM tasks').all().map((t) => t.id)));
     insertRows('assistant_threads', arr(b.assistant_threads, 'conversations').filter((t) => t && typeof t === 'object').map((t) => restoredThread({ ...t, messages: restoredMessages(t.messages) })));
     restoreRatings(arr(b.ratings, 'ratings'), now);
     insertRows('notifications', arr(b.notifications, 'alerts'));
@@ -330,8 +336,15 @@ export function restoreBackup(b, { keep = [] } = {}) {
             folder = null;
           }
         }
-        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, blank_values, created_at) VALUES(?, ?, ?, ?, ?, 0, NULL, ?, ?)')
-          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, JSON.stringify(schedule), JSON.stringify(savedValues(a.blank_values, String(a.prompt).slice(0, 4000))), a.created_at ?? now);
+        // One that waited for your review never comes back as one that changes the folder directly without saying so.
+        let isolation = null;
+        try {
+          isolation = !folder ? null : cleanIsolation(a.isolation, { team: a.mode === 'team' });
+        } catch {
+          isolation = 'review';
+        }
+        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, isolation, schedule, enabled, next_run_at, blank_values, created_at) VALUES(?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)')
+          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, isolation, JSON.stringify(schedule), JSON.stringify(savedValues(a.blank_values, String(a.prompt).slice(0, 4000))), a.created_at ?? now);
         if (Number.isInteger(a.id)) newId.set(a.id, Number(lastInsertRowid));
         if (Number.isInteger(a.then_id)) chains.push([Number(lastInsertRowid), a.then_id]);
       } catch {

@@ -30,6 +30,8 @@ export function listEngines() {
       kind: 'cli',
       tools: a.engine.mcp !== false,
       git: Boolean(a.engine.gitAccess),
+      read_only: Boolean(a.engine.readOnly),
+      confined: Boolean(a.engine.confined),
       integration_id: i?.id ?? null,
       ready,
       reason: ready ? null : !i ? `Connect ${a.name} first.` : !i.enabled ? `${a.name} is turned off.`
@@ -37,7 +39,7 @@ export function listEngines() {
     };
   });
   const api = hasClaudeApi();
-  out.push({ id: 'claude-api', label: 'Claude API', via: 'your Claude API key', vendor: 'Anthropic', kind: 'api', tools: true, git: false, integration_id: null, ready: api, reason: api ? null : 'Add a Claude API key in Settings.' });
+  out.push({ id: 'claude-api', label: 'Claude API', via: 'your Claude API key', vendor: 'Anthropic', kind: 'api', tools: true, git: false, read_only: false, confined: false, integration_id: null, ready: api, reason: api ? null : 'Add a Claude API key in Settings.' });
   return out.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 }
 
@@ -46,7 +48,7 @@ export function listEngines() {
  * (router.js) when there's text to judge by, else the first that is ready. Throws a readable error.
  * A routed engine carries `route`: { category, label, why }.
  */
-export function chooseEngine(id, { text = null, needsTools = false, needsFiles = false, needsGit = false, exclude = [] } = {}) {
+export function chooseEngine(id, { text = null, needsTools = false, needsFiles = false, needsGit = false, exclude = [], isolation = null } = {}) {
   const want = id ?? getSettings().assistant_engine ?? 'auto';
   const list = listEngines();
   if (want !== 'auto') {
@@ -56,9 +58,12 @@ export function chooseEngine(id, { text = null, needsTools = false, needsFiles =
     return e;
   }
   if (text) {
-    const r = routeTask(text, { needsTools, needsFiles, needsGit, exclude });
+    // AIs that can't be kept to read only, or to a separate copy, aren't asked to be.
+    const left = needsFiles && isolation ? [...exclude, ...list.filter((e) => !(isolation === 'read' ? e.read_only : e.confined)).map((e) => e.id)] : exclude;
+    const r = routeTask(text, { needsTools, needsFiles, needsGit, exclude: left });
     if (r) return { ...r.engine, route: { category: r.category, label: r.label, why: r.why } };
     if (needsGit) throw new HttpError(400, 'Git work needs GitHub Copilot or Claude Code connected and signed in on this computer.');
+    if (needsFiles && isolation) throw new HttpError(400, isolation === 'read' ? 'Read only needs Claude Code, Codex or GitHub Copilot connected and signed in on this computer.' : 'Working in a separate copy needs Claude Code, Codex, Gemini CLI or GitHub Copilot connected and signed in on this computer.');
     if (needsFiles) throw new HttpError(400, 'Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini, GitHub Copilot or Cursor.');
   }
   const e = list.find((x) => x.ready);

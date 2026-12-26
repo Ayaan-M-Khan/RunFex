@@ -1,3 +1,4 @@
+import { listReviews, reviewOfTask } from './workspace-review.js';
 import { db, getSettings, getRaw } from './db.js';
 import { adapters } from './adapters/index.js';
 import { estimate, pastDurations, progressHistory } from './eta.js';
@@ -95,6 +96,8 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     resume: resume?.ok ? { command: resume.command } : null,
     resume_why: resume && !resume.ok ? resume.reason : null,
     access: detail?.access ?? null,
+    isolation: detail?.isolation ?? null, // how it may change its folder, when that isn't directly (workspaces.js)
+    review: detail?.isolation ? reviewOfTask(t.id) : null,
     handoff: detail?.handoff ?? null,
     route_why: detail?.why ?? null,
     changes: changeSummary(t.changes),
@@ -328,6 +331,7 @@ export function buildState(now = new Date()) {
     coming_up: comingUp(automations, { paused: Boolean(settings.automations_paused), now }),
     automations_paused: Boolean(settings.automations_paused),
     recent_folders: recentFolders(),
+    reviews: listReviews(), // changes waiting for you in separate copies (workspace-review.js)
     update: updateView(),
   };
 }

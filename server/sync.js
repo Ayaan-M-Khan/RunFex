@@ -9,6 +9,7 @@ import { runDueAutomations } from './automations.js';
 import { sendDueReminders, weeklyDigest } from './reminders.js';
 import { maybeCheckForUpdate } from './updates.js';
 import { maybePrune } from './privacy.js';
+import { tidyCopies } from './workspace-review.js';
 import { AdapterError, addDays, cleanCount, nowIso, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
 import { stillBlocked } from './blocked.js';
 import { parseTask, upsertTask } from './ingest.js';
@@ -214,6 +215,7 @@ async function tick() {
   } catch (err) {
     console.error('[acc] retention:', err);
   }
+  tidyCopies().catch((err) => console.error('[acc] workspaces:', err));
   maybeCheckForUpdate(getSettings());
   try {
     maybeLocalBackup(); // only with a schedule you chose; a failure is recorded and alerted there

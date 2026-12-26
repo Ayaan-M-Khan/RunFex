@@ -9,13 +9,14 @@ import { chooseEngine, listEngines } from './engine-list.js';
 import { classify } from './router.js';
 import { standingFor } from './standing.js';
 import { cleanFolder, teamLineup } from './team.js';
+import { GIT_WORK, isolationProblem } from './workspaces.js';
 import { isUpdateInstalling } from './update-state.js';
 
 const RUNS = 5;
 const ALLOWED = { name: 'x', prompt: 'x', mode: 'task', schedule: { every: 'manual' }, folder: null };
 
 /** Who would take it if it ran now, as startClaudeTask and startTeamTask choose. Throws the reason nobody can. */
-function whoWouldRun(mode, text, folder) {
+function whoWouldRun(mode, text, folder, isolation) {
   const one = (e, part = null) => ({ id: e.id, label: e.label, part, paid: e.kind === 'api' });
   if (mode === 'compare') {
     const ready = listEngines().filter((e) => e.ready).slice(0, 6);
@@ -23,15 +24,18 @@ function whoWouldRun(mode, text, folder) {
     return { engines: ready.map((e) => one(e)), why: null, access: 'none' };
   }
   if (mode === 'team') {
-    const l = teamLineup({ folder: Boolean(folder), text });
+    const l = teamLineup({ folder: Boolean(folder), text, isolation });
     if (!l) throw new Error(folder ? 'Working in a folder needs an AI app on this computer, connected and signed in.' : 'Connect at least one AI first: an app signed in with your account, or a Claude API key.');
     return { engines: ['planner', 'builder', 'reviewer', 'debugger'].map((k) => one(l[k], k)), why: null, access: folder ? 'edit' : 'none' };
   }
-  const git = Boolean(folder) && classify(text).category === 'git';
-  const e = chooseEngine(undefined, { text, needsTools: true, needsFiles: Boolean(folder), needsGit: git });
+  const git = Boolean(folder) && isolation !== 'read' && classify(text).category === 'git';
+  if (git && isolation) throw new Error(GIT_WORK);
+  const e = chooseEngine(undefined, { text, needsTools: true, needsFiles: Boolean(folder), needsGit: git, isolation });
+  const unsafe = folder ? isolationProblem(e, isolation) : null;
+  if (unsafe) throw new Error(`${unsafe} Choose another AI in Settings, or “Apply directly”.`);
   if (folder && e.kind !== 'cli') throw new Error('Working in a folder needs an AI app on this computer, not the Claude API.');
   if (git && !e.git) throw new Error(`${e.label} can’t be limited to git commands. Use Automatic, GitHub Copilot or Claude Code for git work.`);
-  return { engines: [one(e)], why: e.route?.why ?? 'Your choice under Settings.', access: !folder ? 'none' : git ? 'git' : 'edit' };
+  return { engines: [one(e)], why: e.route?.why ?? 'Your choice under Settings.', access: !folder ? 'none' : isolation === 'read' ? 'read' : git ? 'git' : 'edit' };
 }
 
 export function previewAutomation(input, now = new Date()) {
@@ -53,6 +57,7 @@ export function previewAutomation(input, now = new Date()) {
   const mode = check('mode', () => clean({ ...ALLOWED, mode: input.mode }).mode);
   const schedule = check('schedule', () => cleanSchedule(input.schedule));
   const folder = mode === 'compare' ? null : check('folder', () => cleanFolder(input.folder));
+  const isolation = folder ? check('isolation', () => clean({ ...ALLOWED, mode: mode ?? 'task', folder, isolation: input.isolation }).isolation) : null;
   if (prompt) {
     check('prompt', () => checkCanAsk(prompt, schedule ?? { every: 'manual' }, cur?.id ?? null));
     if (!findBlanks(prompt).length) check('prompt', () => fillBuiltIns(prompt, now));
@@ -74,12 +79,13 @@ export function previewAutomation(input, now = new Date()) {
     at = n.then_id;
   }
 
-  const who = prompt && mode ? check('ai', () => whoWouldRun(mode, prompt, folder)) : null;
+  const who = prompt && mode ? check('ai', () => whoWouldRun(mode, prompt, folder, isolation)) : null;
   if (db.prepare("SELECT enabled FROM integrations WHERE adapter = 'claude-assistant'").get()?.enabled === 0) problems.push({ field: 'ai', message: 'The built-in assistant tool is turned off on the AI Tools page.' });
   if (who?.engines.some((e) => e.paid)) warnings.push('This would use your Claude API key, which is billed per request.');
   const scheduled = schedule && schedule.every !== 'manual';
   if (scheduled && settings.automations_paused) warnings.push('Automations are paused, so none of these runs happens until you resume them.');
   if (cur && !cur.enabled && scheduled && !used) warnings.push('This automation is off. Turn it on for these runs to happen.');
+  if (chain.length && ['review', 'branch'].includes(isolation)) warnings.push(`“${chain[0].name}” starts as soon as a run completes, before you’ve reviewed its changes, so it won’t see them.`);
   if (chain.length && !chain[0].on) warnings.push(`“${chain[0].name}” is off, so it won’t run after this one.`);
   if (isUpdateInstalling()) warnings.push('RunFex is installing an update. Nothing starts until it’s done.');
 
@@ -89,7 +95,7 @@ export function previewAutomation(input, now = new Date()) {
     schedule_text: schedule ? describeSchedule(schedule) : null,
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
     mode_label: mode ? MODES[mode] : null, engines: who?.engines ?? [], why: who?.why ?? null,
-    folder, access: who?.access ?? null,
+    folder, isolation, access: who?.access ?? null,
     instructions: { general: Boolean(standing?.general), project: Boolean(standing?.project) },
     chain: chain.map((c) => c.name),
     ceiling: settings.monthly_ceiling_usd != null ? { usd: settings.monthly_ceiling_usd, pauses: Boolean(settings.pause_at_ceiling) } : null,

@@ -5,6 +5,7 @@ import { assertTaskStartAllowed } from './update-state.js';
  * the assistant's current engine (a signed-in CLI or the Claude API), recorded in tasks.runner.
  * The AI reports its own progress with the report_progress tool; the ETA watcher works from those reports.
  */
+import path from 'node:path';
 import { db, getSettings, notify } from './db.js';
 import { announce, notifyMine } from './ingest.js';
 import { recordProgress } from './eta.js';
@@ -17,8 +18,10 @@ import { engineHasTools, runCliEngine } from './engines.js';
 import { dashboardSnapshot } from './assistant.js';
 import { randomToken } from './crypto.js';
 import { cancelTeamTask, cleanFolder, previousAgain, previousContext, retryTeamTask, startTeamTask } from './team.js';
-import { forgetChanges, recordChanges, trackChanges } from './changes.js';
+import { forgetChanges, trackChanges } from './changes.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
+import { enterCopy, folderToHold, handTo, holdsReview, keepResults, neverRan } from './workspace-review.js';
+import { GIT_WORK, cleanIsolation, createWorkspace, getWorkspace, isUnresolved, isolationProblem, notFor, quickBranchCheck } from './workspaces.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
 import { CANCELLED, CLOSED, NOT_STARTED, throwIfStopped } from './outcome.js';
 import { HttpError, nowIso } from './util.js';
@@ -32,9 +35,11 @@ const queue = [];
 const CLI_NOTE = 'The only tools you have are this app’s functions (from the "acc" server). Don’t run commands, read or write files, or browse.';
 
 /** What a task in a folder may do there: change files, or run git and nothing else. */
-const FOLDER_NOTE = (access, folder) => (access === 'git'
+const FOLDER_NOTE = (access, folder, copyOf = null) => (access === 'read'
+  ? `You’re working in the folder ${folder}, read only: you may read its files and use this app’s functions. You can’t create, change or delete anything there, and don’t run commands that would. Give your answer in your reply; if something should be changed, say exactly what and where.`
+  : access === 'git'
   ? `You’re working in the git repository at ${folder}. You may read its files and run git commands there (status, diff, log, add, commit, pull, push, fetch, branch, switch, merge, stash, tag), and use this app’s functions. You’re already in the repository, so write plain “git status”, not “git -C folder status” or other options before the command: those are blocked. Don’t change files yourself and don’t run any other commands. Never force-push, skip hooks (--no-verify), delete remote branches, discard changes or rewrite history: git reset, git clean and force-pushes are blocked (unstage with git restore --staged). If a push is refused, stop and explain why instead of forcing it. Before committing, look at git status and git diff, and write a clear, specific commit message. If a pull, merge or push needs credentials, hits a conflict or fails, stop and explain what happened instead of working around it. End with what you ran and what changed.`
-  : `You’re working in the folder ${folder}. You may read, create and change files in it, and use this app’s functions. Don’t run commands that change, install, build or delete anything; if you read files through the shell, commands that only list or print files are fine. End with a short summary of what you changed, file by file.`);
+  : `You’re working in the folder ${folder}${copyOf ? `, a separate copy of the person’s folder “${copyOf}”. They review your changes before any of them reach the real one, so work only here. Links, installed packages, and files that may hold passwords weren’t copied; don’t recreate them. You can’t use git here` : ''}. You may read, create and change files in it, and use this app’s functions. Don’t run commands that change, install, build or delete anything; if you read files through the shell, commands that only list or print files are fine. End with a short summary of what you changed, file by file.`);
 
 const SYSTEM = `You are carrying out a background task for the person who uses RunFex, a dashboard that tracks their AI tools, spending and tasks. Nobody is watching live, so work through the task to the end without asking questions; if something is ambiguous, make a sensible choice and say what you assumed.
 
@@ -87,24 +92,33 @@ function setStatus(id, status, fields = {}) {
 }
 
 /** Creates the task and starts it, or queues it when two are already running. */
-export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null }) {
+export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null, isolation: wanted = null, includeChanges = true, workspace = null }) {
   assertTaskStartAllowed();
   // With a folder, git requests may run git there (GitHub Copilot or Claude Code), and other work may change files.
   const dir = cleanFolder(folder);
-  const git = Boolean(dir) && classify(`${name}\n${instructions}`).category === 'git';
+  // How it may change the folder (workspaces.js): directly, or in a separate copy you review first, or not at all.
+  const isolation = cleanIsolation(wanted, { folder: Boolean(dir) });
+  const git = Boolean(dir) && isolation !== 'read' && classify(`${name}\n${instructions}`).category === 'git';
+  if (git && isolation) throw new HttpError(400, GIT_WORK);
+  if (isolation === 'branch' && !workspace) quickBranchCheck(dir);
   // On Automatic, the task goes to the best AI for it. Fails early, with a readable message, when nothing is ready.
-  const engine = chooseEngine(engineId, { text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git });
+  const engine = chooseEngine(engineId, { text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git, isolation });
   if (dir && engine.kind !== 'cli') throw new HttpError(400, 'Working in a folder needs an AI app on this computer, not the Claude API.');
   if (git && !engine.git) throw new HttpError(400, `${engine.label} can’t be limited to git commands. Use Automatic, GitHub Copilot or Claude Code for git work.`);
-  const access = !dir ? 'none' : git ? 'git' : 'edit';
+  const unsafe = dir ? isolationProblem(engine, isolation) : null;
+  if (unsafe) throw new HttpError(400, `${unsafe} Choose another AI, or “Apply directly”.`);
+  const access = !dir ? 'none' : isolation === 'read' ? 'read' : git ? 'git' : 'edit';
   if (engine.route) logRoute('task', { engine, category: engine.route.category, why: engine.route.why }, name);
   const integ = assistantIntegration();
   if (!integ.enabled) throw new HttpError(409, 'The built-in assistant tool is turned off on the AI Tools page.');
   const now = nowIso();
+  const copy = isolation && isolation !== 'read' ? workspace ?? createWorkspace({ folder: dir, isolation, include: includeChanges, name }) : null;
   const detail = previous?.result || dir || engine.route
     ? JSON.stringify({
         ...(previous?.result ? { previous: { task_id: previous.task_id ?? null, name: String(previous.name ?? '').slice(0, 80), request: previous.request ?? null, result: previous.result } } : {}),
         ...(dir ? { folder: dir, access } : {}),
+        ...(isolation ? { isolation } : {}),
+        ...(copy ? { workspace: copy } : {}),
         ...(engine.route ? { routed: true, why: engine.route.why } : {}),
       })
     : null;
@@ -115,6 +129,7 @@ export function startClaudeTask({ name, instructions, engine: engineId, previous
     )
     .run(integ.id, `task-${randomToken(6)}`, name, instructions, engine.id, engine.route?.category ?? classify(`${name}\n${instructions}`).category, detail, now, now);
   const id = Number(lastInsertRowid);
+  if (copy) handTo(copy, id);
   announce(integ, id, taskRow(id));
   queue.push(id);
   pump();
@@ -123,9 +138,8 @@ export function startClaudeTask({ name, instructions, engine: engineId, previous
 
 const folderOfTask = (id) => {
   const t = taskRow(id);
-  return t ? readWork(t).folder : null;
+  return t ? folderToHold(readWork(t)) : null;
 };
-
 /**
  * Starts queued tasks while there's room. A task in a folder waits while other work (an assistant task or an AI team)
  * is running in that folder, and the others go ahead of it meanwhile. Each waiting task says why it waits.
@@ -136,8 +150,8 @@ function pump() {
     if (i < 0) break;
     const [id] = queue.splice(i, 1);
     // The folder is held for this run and freed when it ends, however it ends (even if the task was deleted meanwhile).
-    const hold = claimFolder(folderOfTask(id), id);
-    execute(id).catch((err) => console.error('[acc] task runner:', err)).finally(() => releaseFolder(hold));
+    const lock = { hold: claimFolder(folderOfTask(id), id) };
+    execute(id, lock).catch((err) => console.error('[acc] task runner:', err)).finally(() => releaseFolder(lock.hold));
   }
   for (const id of queue) {
     const holder = folderHolder(folderOfTask(id));
@@ -148,7 +162,7 @@ function pump() {
 }
 onFolderFree(pump);
 
-async function execute(id) {
+async function execute(id, lock) {
   const ctrl = new AbortController();
   active.set(id, ctrl);
   const task = setStatus(id, 'running', { started_at: nowIso(), progress: 0, step: 'Starting' });
@@ -169,22 +183,28 @@ async function execute(id) {
   if (task.runner && task.runner !== 'claude-api') {
     try {
       // In a folder, read it first, so the task's panel can list every file the run changes (changes.js).
-      if (work.folder) await trackChanges(id, work.folder);
+      let folder = work.folder;
+      if (work.workspace) {
+        db.prepare('UPDATE tasks SET step = ? WHERE id = ?').run('Preparing a separate copy', id);
+        folder = await enterCopy(work, id, lock, ctrl.signal);
+        db.prepare('UPDATE tasks SET step = ? WHERE id = ?').run('Starting', id);
+      } else if (work.folder) await trackChanges(id, work.folder);
       // An engine without the app's functions gets a snapshot of the dashboard and can't report progress itself.
       const hasTools = engineHasTools(task.runner);
       throwIfStopped(ctrl.signal); // cancelled while the folder was read
       const out = await runCliEngine(task.runner, {
-        system: `${system}\n\n${work.folder ? FOLDER_NOTE(work.access, work.folder) : hasTools ? CLI_NOTE : 'You can’t call this app’s functions here; a snapshot of the dashboard comes with the task. Don’t run commands or touch files.'}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`,
+        system: `${system}\n\n${work.folder ? FOLDER_NOTE(work.access, folder, work.workspace ? path.basename(work.folder) : null) : hasTools ? CLI_NOTE : 'You can’t call this app’s functions here; a snapshot of the dashboard comes with the task. Don’t run commands or touch files.'}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`,
         prompt: hasTools ? brief : `Dashboard snapshot (read-only):\n${dashboardSnapshot()}\n\n---\n\n${brief}`,
         tools,
         signal: ctrl.signal,
         timeoutMs: CLI_TIMEOUT_MS,
-        folder: work.folder,
+        folder,
         access: work.access ?? 'none',
+        confine: Boolean(work.workspace),
       });
       const finalText = out.text.trim();
       if (!finalText) throw new Error('The assistant finished without writing a result.');
-      await recordChanges(id);
+      await keepResults(id, work);
       setStatus(id, 'completed', { progress: 100, step: null, result: finalText.slice(0, 100_000), finished_at: nowIso(), error: null });
     } catch (err) {
       const stopped = isAbort(err) || ctrl.signal.aborted;
@@ -197,7 +217,7 @@ async function execute(id) {
         queue.unshift(id);
       } else {
         // A failed or cancelled run can still have changed files: they're listed too.
-        await recordChanges(id);
+        await keepResults(id, work);
         setStatus(id, 'failed', { step: null, finished_at: nowIso(), error: stopped ? CANCELLED : err.message, outcome: stopped ? 'cancelled' : null });
       }
     } finally {
@@ -272,6 +292,7 @@ export function cancelClaudeTask(id) {
   const q = queue.indexOf(id);
   if (q >= 0) {
     queue.splice(q, 1);
+    neverRan(readWork(t).workspace);
     setStatus(id, 'failed', { finished_at: nowIso(), step: null, error: CANCELLED, outcome: 'cancelled' });
     return { ok: true, task_id: id };
   }
@@ -288,7 +309,7 @@ export function retryClaudeTask(id, { engine, resume = false } = {}) {
   if (t.status === 'running' || t.status === 'queued') throw new ToolInputError(`“${t.name}” is still ${t.status}.`);
   let next;
   try {
-    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined });
+    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined, ...sameWay(readWork(t)) });
   } catch (err) {
     throw new ToolInputError(err.message);
   }
@@ -304,6 +325,7 @@ export function deleteTask(id) {
   if (!t) throw new HttpError(404, 'That task no longer exists.');
   if (t.kind === 'session') throw new HttpError(400, 'Sessions are read from the AI app’s own logs, so they’d come back. To stop listing them, turn them off in Privacy & data.');
   if (t.status === 'running' || t.status === 'queued' || active.has(t.id) || queue.includes(t.id)) throw new HttpError(409, `“${t.name}” is still ${t.status === 'queued' ? 'waiting to run' : 'running'}. Cancel it first.`);
+  if (holdsReview(t.id)) throw new HttpError(409, `Changes made by “${t.name}” still wait for your review. Accept, reject or discard them first.`);
   db.prepare('DELETE FROM tasks WHERE id = ?').run(t.id);
   return { ok: true };
 }
@@ -319,6 +341,9 @@ function readWork(t) {
   return { ...(d ?? {}), folder: d?.folder ?? null, access: d?.access ?? null };
 }
 
+/** For starting a task again: the way it may change its folder. */
+const sameWay = (work) => ({ isolation: work.isolation ?? null, includeChanges: work.workspace ? getWorkspace(work.workspace)?.data.include !== false : true });
+
 const save = (id, cols) => db.prepare(`UPDATE tasks SET ${Object.keys(cols).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...Object.values(cols), id);
 
 /**
@@ -329,7 +354,7 @@ function handOver(task, work, message) {
   if (!work.routed) return null;
   const tried = [...(work.tried ?? []), task.runner];
   if (tried.length > 2) return null;
-  const r = routeTask(`${task.name}\n${task.description}`, { needsTools: true, needsFiles: Boolean(work.folder), needsGit: work.access === 'git', exclude: tried });
+  const r = routeTask(`${task.name}\n${task.description}`, { needsTools: true, needsFiles: Boolean(work.folder), needsGit: work.access === 'git', exclude: [...tried, ...notFor(work.isolation)] });
   if (!r) return null;
   const was = listEngines().find((e) => e.id === task.runner)?.label ?? task.runner;
   const note = `${work.handoff ? `${work.handoff} ` : ''}${was} couldn’t take it (${String(message).slice(0, 160)}), so ${r.engine.label} took over.`;
@@ -345,6 +370,23 @@ function readPrevious(t) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Where a follow-up works. While its review is open it goes on in the same copy, so it sees what the earlier task did.
+ * Once everything is decided the folder itself has what you accepted, and a new copy starts from there.
+ */
+function followedCopy(t, work, text) {
+  if (!work.workspace) return {};
+  const ws = getWorkspace(work.workspace);
+  if (!isUnresolved(ws)) return {};
+  if (ws.task_id !== t.id) {
+    const now = db.prepare('SELECT name FROM tasks WHERE id = ?').get(ws.task_id);
+    throw new HttpError(409, `This review has moved on to “${now?.name ?? 'a later task'}”. Follow up there, so both work on the same copy.`);
+  }
+  if (ws.state !== 'open') throw new HttpError(409, 'Another task is working in this copy. Follow up when it finishes.');
+  if (classify(text).category === 'git') throw new HttpError(400, 'The changes from this task still wait for your review, so there’s nothing in your folder to commit yet. Accept them first, or use “Keep as a branch”.');
+  return { workspace: ws.id };
 }
 
 const RESULT_CONTEXT_LIMIT = 24_000;
@@ -383,9 +425,10 @@ export function followUpTask(id, text, { engine = null } = {}) {
     const next = startClaudeTask({ name, instructions: text.trim(), previous: { ...previous, name: `${t.name} (${own.engine_label}’s answer)`.slice(0, 80), result: mine }, engine });
     return { ok: true, task_id: next.id, status: next.status, kind: 'task', runner: next.runner };
   }
+  const way = { ...sameWay(readWork(t)), ...followedCopy(t, readWork(t), text) };
   const next = team
-    ? startTeamTask({ goal: text.trim(), folder: detail.folder ?? null, mode: detail.mode ?? 'team', name, previous })
-    : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same });
+    ? startTeamTask({ goal: text.trim(), folder: detail.folder ?? null, mode: detail.mode ?? 'team', name, previous, ...way })
+    : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same, ...way });
   return { ok: true, task_id: next.id, status: next.status, kind: team ? 'team' : 'task' };
 }
 
