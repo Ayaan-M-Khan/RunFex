@@ -41,6 +41,14 @@ export function visibleTo(engineId, state) {
   };
 }
 
+/** The folders of tasks this AI may not read, for looking further back than the dashboard (history.js). */
+export function hiddenFolders(engineId) {
+  const projects = engineId ? read().projects : [];
+  if (!projects.length) return [];
+  return db.prepare("SELECT DISTINCT CASE WHEN json_valid(detail) THEN json_extract(detail, '$.folder') END AS folder FROM tasks WHERE detail IS NOT NULL").all()
+    .map((r) => r.folder).filter((f) => typeof f === 'string' && f && projectFor(f, projects)?.engines.includes(engineId) === false);
+}
+
 // Alerts about one task carry its id in their key ("mine:<task>:<time>"): see ingest.js, alerts.js, reminders.js, team.js.
 const ABOUT_TASK = /^(?:mine|done|failed|remind|sched|stall|overdue|check-wait):(\d+):/;
 /** Whether an AI may read an alert: not when it's about a task in a project that doesn't allow that AI. */

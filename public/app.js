@@ -3,7 +3,7 @@ import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mou
 import { createMonths } from './features/months.js';
 import { createStatistics } from './features/statistics.js';
 import { createInstructions } from './features/instructions.js';
-import { endNote, reallyFailed, taskStatus } from './features/tasks.js';
+import { SEARCH_HELP, createTasks, doneSteps, endNote, leftChanges, markTerms, reallyFailed, recovery, taskStatus } from './features/tasks.js';
 import { chatExtras } from './features/chat.js';
 import { createAbout } from './features/about.js';
 import { billing, methodName } from './features/billing.js';
@@ -42,6 +42,7 @@ const sumOrNull = (xs) => (xs.some((v) => v != null) ? xs.reduce((a, v) => a + (
 const svg = (body, attrs = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"') =>
   `<svg viewBox="0 0 16 16" ${attrs} aria-hidden="true">${body}</svg>`;
 const ICON = {
+  sliders: svg('<path d="M2 4.5h7M13 4.5h1M2 11.5h1M7 11.5h7"/><circle cx="11" cy="4.5" r="1.8"/><circle cx="5" cy="11.5" r="1.8"/>'),
   copy: svg('<rect x="5" y="5" width="8.5" height="8.5" rx="1.6"/><path d="M11 5V3.6A1.1 1.1 0 0 0 9.9 2.5H3.6A1.1 1.1 0 0 0 2.5 3.6v6.3A1.1 1.1 0 0 0 3.6 11H5"/>'),
   tag: svg('<path d="M2.5 2.5h5.2l6 6-5.2 5.2-6-6z"/><circle cx="5.3" cy="5.3" r=".9"/>'),
   columns: svg('<rect x="1.5" y="2.5" width="13" height="11" rx="1.6"/><path d="M8 2.5v11"/>'),
@@ -139,7 +140,7 @@ const NOTIFY_LABELS = {
 const HUE = { Anthropic: 'clay', OpenAI: 'mint', Google: 'blue', GitHub: 'slate', Anysphere: 'slate', 'Perplexity AI': 'teal', 'Your own': 'violet', 'RunFex': 'brand', 'Meridian': 'brand' };
 const KIND_LABEL = { local: 'App on this computer', api: 'API key', manual: 'Tracked manually', builtin: 'Built in' };
 
-/** Task filters you can land on (taskGroups). */
+/** Task filters you can land on (TASK_LABELS). */
 const TASK_FILTERS = ['all', 'pinned', 'running', 'upcoming', 'completed', 'failed', 'stopped', 'team', 'sessions', 'torate', 'notgood'];
 const S = {
   user: null,
@@ -169,6 +170,7 @@ const S = {
 function setTaskFilter(f) {
   S.taskFilter = TASK_FILTERS.includes(f) ? f : 'all';
   if (S.taskFilter !== 'torate') S.rateKept = null;
+  S.tasksAt = 0;
   writeStore('acc-task-filter', S.taskFilter === 'all' ? null : S.taskFilter);
 }
 /** The projects you had open on Projects, kept between visits. null until you open or close one. */
@@ -763,6 +765,7 @@ async function load({ force = false } = {}) {
   if (keep && S.page === 'map') refreshMap();
   if (keep && S.page === 'settings') loadCloudSync(); // a background upload shows on the card
   if (force ? !(S.page === 'assistant' && keep && S.chat.streaming) : !(typing || keep)) renderPage();
+  else if (S.page === 'tasks') TASKS.sync(); // the list keeps up while you type in its search
   refreshOpenTask();
 }
 
@@ -945,7 +948,7 @@ function md(src) {
   return out.join('');
 }
 
-function taskRow(t, { compact = false } = {}) {
+function taskRow(t, { compact = false, terms = [], match = null } = {}) {
   const session = t.kind === 'session';
   const prog = t.status === 'running' && t.progress != null;
   const st = taskStatus(t);
@@ -955,12 +958,13 @@ function taskRow(t, { compact = false } = {}) {
   return `<button class="row task-row${compact ? ' compact' : ''}" data-action="open-task" data-id="${t.id}">
     ${statusIcon(t)}
     <div class="row-main">
-      <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)}</div>
+      <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${markTerms(t.name, terms, esc)}</div>
       <div class="row-sub">${esc(t.tool_name)}${kind ? ` · ${kind}` : ''} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}${tags}${ratedMark(t.rated)}</div>
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span>${compact ? '' : etaLine(t)}</div>` : ''}
       ${compact ? (session ? '' : etaLine(t)) : prog ? '' : etaLine(t)}
-      ${t.note && !compact ? `<div class="row-sub row-note">${ICON.note}<span class="ellipsis">${esc(t.note.split('\n')[0])}</span></div>` : ''}
-      ${t.status === 'failed' && t.outcome !== 'cancelled' && t.error && !compact ? `<div class="row-sub${t.outcome ? '' : ' err-text'}">${esc(t.error)}</div>` : ''}
+      ${match?.snippet ? `<div class="row-sub row-match"><span class="faint">${esc(match.where)}</span> ${markTerms(match.snippet, terms, esc)}</div>` : ''}
+      ${t.note && !compact && match?.where !== 'Your note' ? `<div class="row-sub row-note">${ICON.note}<span class="ellipsis">${esc(t.note.split('\n')[0])}</span></div>` : ''}
+      ${t.status === 'failed' && t.outcome !== 'cancelled' && t.error && !compact && match?.where !== 'Error' ? `<div class="row-sub${t.outcome ? '' : ' err-text'}">${esc(t.error)}</div>` : ''}
       ${!compact && S.page === 'tasks' && S.taskFilter === 'notgood' && t.rated?.down ? `<div class="row-sub row-why">${ICON.thumb}${t.rated.why?.length ? esc(t.rated.why.map((x) => RATE_REASONS[x] ?? x).join(' · ')) : 'No reason given'}</div>` : ''}
     </div>
     ${compact ? '' : pill(st.pill, st.label)}
@@ -1773,33 +1777,17 @@ const VIEWS = {
 
   tasks() {
     const d = S.data;
-    const { groups, labels } = taskGroups(d);
     const canRun = !d.demo && d.engine;
-    return `<div class="page-head"><div><h2>Tasks</h2><p>Tasks your AIs report, live sessions, and work you start here.</p></div>
+    return `<div class="page-head"><div><h2>Tasks</h2><p>Everything your AIs did, live sessions, and work you start here, back to your first task.</p></div>
       <div class="form-actions"><a class="btn${canRun ? ' ghost' : ''}" href="#automations">${ICON.repeat}Automations</a>${canRun ? `<button class="btn" data-action="new-claude-task">${ICON.spark}New assistant task</button><button class="btn primary" data-action="new-team-task">${ICON.team}New AI team task</button>` : ''}</div></div>
       <div class="task-tools">
-        <div class="chips" role="group" aria-label="Filter tasks">${Object.keys(groups).map((k) => `<button class="chip" data-action="task-filter" data-filter="${k}" aria-pressed="${S.taskFilter === k}">${labels[k]}${groups[k].length ? ` <span class="n num">${groups[k].length}</span>` : ''}</button>`).join('')}</div>
-        <input class="input task-search" id="task-search" type="search" placeholder="Search tasks" value="${esc(S.taskQuery ?? '')}" aria-label="Search tasks" autocomplete="off">
-        ${d.demo || !d.tasks.length ? '' : `<button class="btn ghost" data-action="task-select" aria-pressed="${Boolean(S.selecting)}">${ICON.check}${S.selecting ? 'Done selecting' : 'Select'}</button>`}
+        <div class="chips" id="task-chips" role="group" aria-label="Filter tasks">${taskChips()}</div>
+        <input class="input task-search" id="task-search" type="search" maxlength="200" placeholder="Search tasks" value="${esc(S.taskQuery ?? '')}" aria-label="Search tasks" autocomplete="off">
+        ${d.demo || !d.tasks.length ? '' : `<span id="task-filters">${TASKS.button()}</span><button class="btn ghost" data-action="task-select" aria-pressed="${Boolean(S.selecting)}">${ICON.check}${S.selecting ? 'Done selecting' : 'Select'}</button>`}
       </div>
-      ${(() => {
-        // One chip per tag whatever its case on each task ("alpha" and "Alpha" are the same tag), spelled as first seen.
-        const seen = new Map();
-        for (const g of d.tasks.flatMap((t) => t.tags ?? [])) if (!seen.has(g.toLowerCase())) seen.set(g.toLowerCase(), g);
-        const tags = [...seen.values()].sort((a, b) => a.localeCompare(b));
-        if (S.taskTag) S.taskTag = seen.get(S.taskTag.toLowerCase()) ?? null;
-        const reminders = d.tasks.filter((t) => t.remind_at).length;
-        if (!reminders) S.taskRemind = false;
-        if (!tags.length && !reminders) return '';
-        const n = S.taskTag ? d.tasks.filter((t) => hasTag(t, S.taskTag)).length : 0;
-        // With a tag picked: rename it, or take it off every task that has it.
-        const manage = !S.taskTag || d.demo ? ''
-          : S.tagEdit === 'rename' ? `<form class="tag-manage" data-form="tag-rename" data-tag="${esc(S.taskTag)}"><input class="input" name="to" value="${esc(S.taskTag)}" maxlength="24" required aria-label="New name for the tag ${esc(S.taskTag)}"><button class="btn small primary" type="submit">Rename</button><button class="btn small ghost" type="button" data-action="tag-manage" data-do="">Cancel</button><span class="err-text small" data-error></span></form>`
-          : S.tagEdit === 'remove' ? `<span class="tag-manage" role="group"><span class="small">Take “${esc(S.taskTag)}” off ${plural(n, 'task')}?</span><button class="btn small danger" data-action="tag-remove-all">Remove</button><button class="btn small ghost" data-action="tag-manage" data-do="">Keep</button></span>`
-          : `<span class="tag-manage"><button class="btn small ghost" data-action="tag-manage" data-do="rename">${ICON.pencil}Rename</button><button class="btn small ghost" data-action="tag-manage" data-do="remove">${ICON.trash}Remove from all</button></span>`;
-        return `<div class="tag-filter" role="group" aria-label="Show tasks with a tag or a reminder">${tags.length ? `<span class="faint small">${ICON.tag}Tags</span>${tags.map((g) => `<button class="chip small" data-action="task-tag-filter" data-tag="${esc(g)}" aria-pressed="${S.taskTag === g}">${esc(g)}</button>`).join('')}` : ''}${reminders ? `<button class="chip small remind-chip" data-action="task-remind-filter" aria-pressed="${Boolean(S.taskRemind)}">${ICON.bell}Reminders <span class="n num">${reminders}</span></button>` : ''}${manage}</div>`;
-      })()}
-      <section class="card" id="task-list">${taskListHtml(groups, labels)}</section>`;
+      <div class="task-more" id="task-more">${d.demo ? '' : TASKS.bar()}</div>
+      <div id="task-tags">${taskTagsHtml()}</div>
+      <section class="card" id="task-list">${taskListHtml()}</section>`;
   },
 
   projects() {
@@ -2216,25 +2204,48 @@ function markSettingsSection() {
 }
 const forgetJump = () => { jumpedTo = null; };
 
-function taskGroups(d) {
-  const groups = {
-    all: d.tasks,
-    pinned: d.tasks.filter((t) => t.pinned),
-    running: d.tasks.filter((t) => t.status === 'running'),
-    upcoming: d.tasks.filter((t) => t.status === 'queued' || t.status === 'scheduled'),
-    completed: d.tasks.filter((t) => t.status === 'completed' && t.kind !== 'session'),
-    failed: d.tasks.filter(reallyFailed),
-    stopped: d.tasks.filter((t) => t.outcome),
-    team: d.tasks.filter((t) => t.kind === 'team'),
-    sessions: d.tasks.filter((t) => t.kind === 'session'),
-    // What you rate here stays in the list until you leave it, so you can change your mind or say why.
-    torate: d.tasks.filter((t) => t.to_rate || (S.taskFilter === 'torate' && S.rateKept?.has(String(t.id)))),
-    notgood: d.tasks.filter((t) => t.rated?.down > 0),
+const TASK_LABELS = { all: 'All', pinned: 'Pinned', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', stopped: 'Stopped', team: 'AI team', sessions: 'Sessions', torate: 'To rate', notgood: 'Rated Not good' };
+
+/** The sample tasks in one of the filters. Your own come from the server (features/tasks.js). */
+function demoGroup(k) {
+  const has = {
+    all: () => true, pinned: (t) => t.pinned, running: (t) => t.status === 'running', upcoming: (t) => t.status === 'queued' || t.status === 'scheduled',
+    completed: (t) => t.status === 'completed' && t.kind !== 'session', failed: reallyFailed, stopped: (t) => t.outcome, team: (t) => t.kind === 'team',
+    sessions: (t) => t.kind === 'session', torate: (t) => t.to_rate, notgood: (t) => t.rated?.down > 0,
   };
-  const labels = { all: 'All', pinned: 'Pinned', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', stopped: 'Stopped', team: 'AI team', sessions: 'Sessions', torate: 'To rate', notgood: 'Rated Not good' };
-  // Shown only when there's something in it, except the one you're looking at.
-  for (const k of ['pinned', 'stopped', 'team', 'sessions', 'torate', 'notgood']) if (!groups[k].length && S.taskFilter !== k) delete groups[k];
-  return { groups, labels };
+  return S.data.tasks.filter(has[k] ?? has.all);
+}
+
+/** Tasks' filters, each with how many it has across everything RunFex keeps. */
+function taskChips() {
+  const counts = S.data.demo ? Object.fromEntries(Object.keys(TASK_LABELS).map((k) => [k, demoGroup(k).length])) : TASKS.counts();
+  return Object.entries(TASK_LABELS)
+    // Shown only when there's something in it, except the one you're looking at.
+    .filter(([k]) => S.taskFilter === k || !['pinned', 'stopped', 'team', 'sessions', 'torate', 'notgood'].includes(k) || counts?.[k])
+    .map(([k, label]) => `<button class="chip" data-action="task-filter" data-filter="${k}" aria-pressed="${S.taskFilter === k}">${label}${counts?.[k] ? ` <span class="n num">${counts[k].toLocaleString()}</span>` : ''}</button>`).join('');
+}
+
+/** Your tags and reminders, to list only what has one. */
+function taskTagsHtml() {
+  const d = S.data;
+  // One chip per tag whatever its case on each task ("alpha" and "Alpha" are the same tag).
+  const seen = new Map();
+  if (d.demo) for (const g of d.tasks.flatMap((t) => t.tags ?? [])) seen.set(g.toLowerCase(), { tag: seen.get(g.toLowerCase())?.tag ?? g, n: (seen.get(g.toLowerCase())?.n ?? 0) + 1 });
+  else for (const g of TASKS.choices()?.tags ?? []) seen.set(g.tag.toLowerCase(), g);
+  const reminders = d.demo ? d.tasks.filter((t) => t.remind_at).length : TASKS.counts()?.reminders ?? 0;
+  if (d.demo || TASKS.settled()) {
+    if (S.taskTag) S.taskTag = seen.get(S.taskTag.toLowerCase())?.tag ?? null;
+    if (!reminders) S.taskRemind = false;
+  }
+  const tags = [...seen.values()].map((x) => x.tag).sort((a, b) => a.localeCompare(b));
+  if (!tags.length && !reminders) return '';
+  const n = S.taskTag ? seen.get(S.taskTag.toLowerCase())?.n ?? 0 : 0;
+  // With a tag picked: rename it, or take it off every task that has it.
+  const manage = !S.taskTag || d.demo ? ''
+    : S.tagEdit === 'rename' ? `<form class="tag-manage" data-form="tag-rename" data-tag="${esc(S.taskTag)}"><input class="input" name="to" value="${esc(S.taskTag)}" maxlength="24" required aria-label="New name for the tag ${esc(S.taskTag)}"><button class="btn small primary" type="submit">Rename</button><button class="btn small ghost" type="button" data-action="tag-manage" data-do="">Cancel</button><span class="err-text small" data-error></span></form>`
+    : S.tagEdit === 'remove' ? `<span class="tag-manage" role="group"><span class="small">Take “${esc(S.taskTag)}” off ${plural(n, 'task')}?</span><button class="btn small danger" data-action="tag-remove-all">Remove</button><button class="btn small ghost" data-action="tag-manage" data-do="">Keep</button></span>`
+    : `<span class="tag-manage"><button class="btn small ghost" data-action="tag-manage" data-do="rename">${ICON.pencil}Rename</button><button class="btn small ghost" data-action="tag-manage" data-do="remove">${ICON.trash}Remove from all</button></span>`;
+  return `<div class="tag-filter" role="group" aria-label="Show tasks with a tag or a reminder">${tags.length ? `<span class="faint small">${ICON.tag}Tags</span>${tags.map((g) => `<button class="chip small" data-action="task-tag-filter" data-tag="${esc(g)}" aria-pressed="${S.taskTag === g}">${esc(g)}</button>`).join('')}` : ''}${reminders ? `<button class="chip small remind-chip" data-action="task-remind-filter" aria-pressed="${Boolean(S.taskRemind)}">${ICON.bell}Reminders <span class="n num">${reminders}</span></button>` : ''}${manage}</div>`;
 }
 
 // ── Projects (server/projects.js): folders your AI apps worked in, and resuming their sessions ──
@@ -2311,32 +2322,47 @@ function projectItem(i) {
 }
 
 /** The task list for the current filter and search, so typing in the search box only redraws the list. */
-function taskListHtml(groups, labels) {
+function taskListHtml() {
   const d = S.data;
-  const q = (S.taskQuery ?? '').trim().toLowerCase();
-  let list = groups[S.taskFilter] ?? groups.all;
-  const total = list.length;
-  // Searching also finds what you said was wrong ("too slow"), for tasks you rated Not good.
-  // Pinned work comes first, in its usual order.
-  list = [...list.filter((t) => t.pinned), ...list.filter((t) => !t.pinned)];
-  if (S.taskTag) list = list.filter((t) => hasTag(t, S.taskTag));
-  if (S.taskRemind) list = list.filter((t) => t.remind_at);
-  if (q) list = list.filter((t) => [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label, t.note, ...(t.tags ?? []), ...(t.rated?.why ?? []).map((x) => RATE_REASONS[x])].some((v) => v && String(v).toLowerCase().includes(q)));
-  const count = q && list.length ? `<p class="faint small search-count">${list.length} of ${plural(total, 'task')}</p>` : '';
+  const q = (S.taskQuery ?? '').trim();
+  let list;
+  let state = null;
+  if (d.demo) {
+    // The sample tasks are searched here, plainly.
+    const low = q.toLowerCase();
+    const all = demoGroup(S.taskFilter).filter((t) => (!S.taskTag || hasTag(t, S.taskTag)) && (!S.taskRemind || t.remind_at)
+      && (!q || [t.name, t.tool_name, t.description, t.step, t.error, t.runner_label, t.note, ...(t.tags ?? [])].some((v) => v && String(v).toLowerCase().includes(low))));
+    list = [...all.filter((t) => t.pinned), ...all.filter((t) => !t.pinned)];
+  } else {
+    state = TASKS.state();
+    list = TASKS.tasks();
+    if (!state.ready && !state.error) return '<div class="empty">Loading…</div>';
+  }
+  const terms = q ? state?.terms ?? [q] : [];
   // To rate: Good and Not good right in the list, so you can go down it without opening each task.
   const rateHere = S.taskFilter === 'torate' && !d.demo && !S.selecting;
   const sel = S.selecting && !d.demo;
   const row = (t) => {
-    if (sel) return `<div class="sel-line ${S.selected?.has(t.id) ? 'on' : ''}"><label class="sel-box"><input type="checkbox" data-select-task="${t.id}" ${S.selected?.has(t.id) ? 'checked' : ''} aria-label="Select ${esc(t.name)}"></label>${taskRow(t)}</div>`;
+    const html = taskRow(t, { terms, match: q && !d.demo ? TASKS.matchOf(t.id) : null });
+    if (sel) return `<div class="sel-line ${S.selected?.has(t.id) ? 'on' : ''}"><label class="sel-box"><input type="checkbox" data-select-task="${t.id}" ${S.selected?.has(t.id) ? 'checked' : ''} aria-label="Select ${esc(t.name)}"></label>${html}</div>`;
     const r = rateHere ? t.rate ?? S.rateKept?.get(String(t.id)) : null;
-    return r ? `<div class="notif-rated">${taskRow(t)}<div class="notif-rate">${rateRow(t.id, r.part, r.engine, r.engine_label, r.current)}</div></div>` : taskRow(t);
+    return r ? `<div class="notif-rated">${html}<div class="notif-rate">${rateRow(t.id, r.part, r.engine, r.engine_label, r.current)}</div></div>` : html;
   };
-  const top = `${sel ? selectBar(list) : ''}${S.taskFilter === 'failed' && !q ? failureInsights(list) : ''}`;
-  if (list.length) return `${top}${count}<div class="rows">${list.map(row).join('')}</div>`;
-  if (q) return emptyBlock('No matching tasks', `Nothing ${S.taskFilter === 'all' ? '' : `in ${labels[S.taskFilter]?.toLowerCase()} `}matches “${S.taskQuery.trim()}”.`);
+  const foot = d.demo ? '' : TASKS.foot();
+  if (list.length) {
+    const filtered = !d.demo && TASKS.filtered();
+    const n = state?.total != null ? plural(state.total, 'task') : state?.more ? `The first ${list.length} matches` : plural(list.length, 'match').replace(/matchs$/, 'matches');
+    const count = q || filtered ? `<p class="faint small search-count" role="status">${n}</p>` : '';
+    const top = `${sel ? selectBar(list) : ''}${S.taskFilter === 'failed' && !q ? failureInsights(list) : ''}`;
+    return `${top}${count}<div class="rows">${list.map(row).join('')}</div>${foot}`;
+  }
+  if (state?.error) return foot;
+  const label = TASK_LABELS[S.taskFilter].toLowerCase();
+  const clear = !d.demo && TASKS.filtered() ? '<button class="btn small" data-action="task-clear-all">Clear search and filters</button>' : '';
+  if (q || clear) return emptyBlock('No matching tasks', `Nothing${S.taskFilter === 'all' ? '' : ` in ${label}`} matches ${q ? `“${q}”${clear && TASKS.filtered(true) ? ' with these filters' : ''}` : 'these filters'}.`, clear);
   return d.tasks.length
     ? S.taskFilter === 'torate' ? emptyBlock('Nothing waiting for your rating', 'Every finished task here has your Good or Not good.')
-      : S.taskFilter === 'notgood' ? emptyBlock('Nothing rated Not good', 'Tasks you rate Not good, in any part, are listed here with what was wrong.') : emptyBlock(`No ${labels[S.taskFilter]?.toLowerCase() ?? ''} tasks`, 'Try another filter.')
+      : S.taskFilter === 'notgood' ? emptyBlock('Nothing rated Not good', 'Tasks you rate Not good, in any part, are listed here with what was wrong.') : emptyBlock(`No ${label} tasks`, 'Try another filter.')
     : emptyBlock('No tasks yet', 'Connect Claude Code, Codex, Gemini or GitHub Copilot to see their sessions, have your scripts report tasks, or start an assistant or AI team task.');
 }
 
@@ -2355,9 +2381,37 @@ const askedOf = (t) => String(t.description ?? '').replace(/\n\nFolder: [^\n]*$/
 /** Redraws the task list in place (search, selecting), keeping the rest of the page. */
 function refreshTaskList() {
   const box = $('#task-list');
-  if (!box || !S.data) return;
-  const { groups, labels } = taskGroups(S.data);
-  box.innerHTML = taskListHtml(groups, labels);
+  if (box && S.data) box.innerHTML = taskListHtml();
+}
+
+/**
+ * Redraws what the server's answer changes on Tasks, where it stands: the page keeps its place, the search box and
+ * whatever you're typing in are left alone, and keyboard focus stays on its control. `bar` also redraws More filters
+ * while focus is in it, after you changed one.
+ */
+function redrawTasks({ bar = false } = {}) {
+  if (S.page !== 'tasks' || !S.data || $('#content')?.dataset.page !== 'tasks') return;
+  const put = (sel, html, force = false) => {
+    const el = $(sel);
+    if (!el) return;
+    const a = document.activeElement;
+    const inside = el.contains(a) && a !== el;
+    if (inside && !force && a.matches('input:not([type="checkbox"]), select')) return;
+    const spot = inside ? focusSpot(el) : null;
+    el.innerHTML = html;
+    if (spot) (el.querySelectorAll(spot.sel)[spot.i] ?? el.querySelector(spot.sel))?.focus({ preventScroll: true });
+  };
+  const chips = $('#task-chips')?.scrollLeft ?? 0;
+  put('#task-tags', taskTagsHtml()); // first: a tag that's gone stops filtering
+  put('#task-chips', taskChips());
+  if ($('#task-chips')) $('#task-chips').scrollLeft = chips;
+  if (!S.data.demo) {
+    put('#task-filters', TASKS.button());
+    put('#task-more', TASKS.bar(), bar);
+  }
+  put('#task-list', taskListHtml());
+  const waiting = !S.data.demo && TASKS.state().waiting;
+  $('#task-list')?.setAttribute('aria-busy', String(waiting));
 }
 
 /**
@@ -2365,9 +2419,8 @@ function refreshTaskList() {
  * work that's still going, which can't be deleted here.
  */
 function selectBar(list) {
-  const ids = new Set(S.data.tasks.map((t) => t.id));
-  for (const id of S.selected) if (!ids.has(id)) S.selected.delete(id);
-  const picked = S.data.tasks.filter((t) => S.selected.has(t.id));
+  for (const id of S.selected) if (!taskOf(id)) S.selected.delete(id);
+  const picked = pickedTasks();
   const n = picked.length;
   const deletable = picked.filter((t) => t.controls.includes('delete')).length;
   const allShown = list.length && list.every((t) => S.selected.has(t.id));
@@ -2464,12 +2517,11 @@ function activityCard(days) {
 }
 
 /** Retention deletes old work as soon as it's set, so say how much first. Resolves true to go ahead. */
-function confirmRetention(days) {
-  const cutoff = Date.now() - days * 86_400_000;
-  const n = (S.data?.tasks ?? []).filter((t) => t.kind !== 'session' && ['completed', 'failed'].includes(t.status) && Date.parse(t.finished_at ?? t.updated_at) < cutoff).length;
+async function confirmRetention(days) {
+  const n = S.data?.demo ? 0 : await api(`/api/privacy/old-work?days=${days}`).then((r) => r.tasks, () => null);
   return new Promise((resolve) => {
     openPanel('Delete old finished work?', `<div class="form">
-      <p>Finished tasks and their results, conversations, alerts, activity and routing notes older than ${days === 365 ? 'a year' : `${days} days`} will be deleted now, then once a day. ${n ? `That includes ${plural(n, 'task')} now.` : 'Nothing is that old yet.'} Deleted work can’t be brought back, unless you saved a copy first.</p>
+      <p>Finished tasks and their results, conversations, alerts, activity and routing notes older than ${days === 365 ? 'a year' : `${days} days`} will be deleted now, then once a day. ${n == null ? '' : n ? `That includes ${plural(n, 'task')} now.` : 'No task is that old yet.'} Deleted work can’t be brought back, unless you saved a copy first.</p>
       <div class="form-actions"><button class="btn danger" data-retention="yes">Delete old work</button><button class="btn ghost" data-retention="no">Cancel</button></div></div>`, { center: true });
     const root = $('#modal-root');
     const done = (v) => {
@@ -2902,7 +2954,7 @@ function openPalette(prefix = '') {
     <div class="pal" role="dialog" aria-modal="true" aria-label="Search and commands">
       <div class="pal-input">${ICON.search}<input id="pal-q" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" placeholder="Search tasks, results, conversations and files, or type > for commands" value="${esc(prefix)}"></div>
       <ul class="pal-list" id="pal-list" role="listbox" aria-label="Results"></ul>
-      <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span><kbd>&gt;</kbd> commands</span></div>
+      <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span><kbd>&gt;</kbd> commands</span><button type="button" class="link pal-how" data-pal="how">Search tips</button></div>
     </div></div>`;
   renderPalette();
   searchInside();
@@ -2920,7 +2972,9 @@ function paletteResults() {
   let list = S.pal.items.filter((it) => (cmdOnly ? it.kind === 'cmd' : true));
   if (!q && !cmdOnly) list = [...list.filter((it) => it.kind === 'page'), ...list.filter((it) => it.kind === 'cmd')];
   // Only what matches, best first; on a tie, pages before tools before the rest.
-  const named = list
+  // With ai: or status: and the like, only what the server finds: names here would match the letters.
+  const operators = !cmdOnly && /(?:^|\s)(?:tag|ai|status|folder|file|is|before|after):\S/i.test(raw);
+  const named = (operators ? [] : list)
     .map((it) => ({ it, match: matchScore(it.label, q) }))
     .filter((x) => x.match > 0)
     .map((x) => ({ ...x, score: x.match + (x.it.kind === 'page' ? 2 : x.it.kind === 'tool' ? 1 : 0) }))
@@ -2936,32 +2990,20 @@ function paletteResults() {
 
 /** One match from inside: what it is, where in it the text was found, and a piece of the text around it. */
 function foundItem(f) {
-  const icon = { task: ICON.tasks, session: ICON.terminal, conversation: ICON.chat, file: ICON.file, automation: ICON.repeat }[f.kind] ?? ICON.search;
+  const icon = { task: ICON.tasks, session: ICON.terminal, conversation: ICON.chat, file: ICON.file, automation: ICON.repeat, 'automation-history': ICON.clock, project: ICON.folder, ai: ICON.team, standing: ICON.note }[f.kind] ?? ICON.search;
   const run = () => {
     if (f.kind === 'conversation') return openConversation(f.id);
-    if (f.kind === 'automation') {
+    if (f.kind === 'automation' || f.kind === 'automation-history') {
       const a = S.data.automations?.find((x) => x.id === f.id);
-      return a ? openAutomation(a) : toast('That automation no longer exists.', true);
+      return !a ? toast('That automation no longer exists.', true) : f.kind === 'automation' ? openAutomation(a) : openAutomationHistory(f.id);
     }
-    if (!S.data.tasks.some((x) => x.id === f.id)) return toast('That task is older than the ones the Tasks page lists, so it can’t open from here.', true);
+    if (f.kind === 'project') return showTasksWith({ folder: f.id });
+    if (f.kind === 'ai') return showTasksWith({ ai: f.id });
+    if (f.kind === 'standing') return f.id == null ? jumpToSetting('set-standing') : ACTIONS['standing-edit']({ dataset: { folder: f.id } });
+    if (f.kind === 'file') return openTaskFile(f.id, f.title);
     return openTask(f.id);
   };
   return { kind: 'found', label: f.title, hint: [f.where, f.sub].filter(Boolean).join(' · '), sub: f.snippet, icon, run };
-}
-
-/** `text` with each place `q` appears marked, safe to put in the page. */
-function markText(text, q) {
-  const s = String(text ?? '');
-  if (!q) return esc(s);
-  const lower = s.toLowerCase();
-  const needle = q.toLowerCase();
-  let out = '';
-  let at = 0;
-  for (let i = lower.indexOf(needle); i >= 0 && needle; i = lower.indexOf(needle, at)) {
-    out += `${esc(s.slice(at, i))}<mark>${esc(s.slice(i, i + needle.length))}</mark>`;
-    at = i + needle.length;
-  }
-  return out + esc(s.slice(at));
 }
 
 let searchTimer = 0;
@@ -2974,7 +3016,7 @@ function searchInside() {
     try {
       const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
       if (!S.pal || deepQuery(S.pal.q) !== q) return; // you've typed on since
-      S.pal.found = { q, results: r.results ?? [] };
+      S.pal.found = { q, results: r.results ?? [], terms: r.terms ?? [] };
       renderPalette();
     } catch {
       /* the name matches stay */
@@ -2988,11 +3030,12 @@ function renderPalette() {
   S.pal.results = paletteResults();
   S.pal.active = Math.min(S.pal.active, Math.max(0, S.pal.results.length - 1));
   const q = deepQuery(S.pal.q);
+  const terms = S.pal.found?.terms ?? [];
   const firstFound = S.pal.results.findIndex((it) => it.kind === 'found');
   list.innerHTML = S.pal.results.length
     ? S.pal.results.map((it, i) => `${i === firstFound ? '<li class="pal-group" role="presentation">Found inside</li>' : ''}<li id="pal-${i}" role="option" aria-selected="${i === S.pal.active}" class="pal-item ${i === S.pal.active ? 'on' : ''}${it.kind === 'found' ? ' found' : ''}" data-pal="pick" data-i="${i}">
         <span class="pal-ico">${it.icon}</span>${it.kind === 'found'
-          ? `<span class="pal-label min0"><span class="ellipsis block">${markText(it.label, q)}</span>${it.sub ? `<span class="pal-sub">${markText(it.sub, q)}</span>` : ''}</span>`
+          ? `<span class="pal-label min0"><span class="ellipsis block">${markTerms(it.label, terms, esc)}</span>${it.sub ? `<span class="pal-sub">${markTerms(it.sub, terms, esc)}</span>` : ''}</span>`
           : `<span class="pal-label">${esc(it.label)}</span>`}<span class="pal-hint">${esc(it.hint)}</span>${it.keys ? `<kbd>${esc(it.keys)}</kbd>` : ''}</li>`).join('')
     : `<li class="pal-none">${q.length >= 3 && !S.data?.demo && S.pal.found?.q !== q ? 'Searching…' : 'No matches. Type &gt; to see commands.'}</li>`;
   $('#pal-q')?.setAttribute('aria-activedescendant', S.pal.results.length ? `pal-${S.pal.active}` : '');
@@ -3550,12 +3593,26 @@ const months = createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortDa
 // Statistics over a period you choose (features/statistics.js).
 const statistics = createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, plural, dur, rel, emptyBlock, engineById, logo, focusSpot, saveFile, toast });
 
+// Every task, a page at a time, for Tasks; and any one task by its ID (features/tasks.js).
+const TASKS = createTasks({ S, api, esc, ICON, plural, redraw: () => redrawTasks() });
+const taskOf = (id) => TASKS.known(id);
+const pickedTasks = () => [...S.selected].map(taskOf).filter(Boolean);
+
+/** Tasks showing everything that has these filters, such as one project's or one AI's work. */
+function showTasksWith(filters) {
+  setTaskFilter('all');
+  Object.assign(S, { taskQuery: '', taskTag: null, taskRemind: false, taskMore: filters, taskFiltersOpen: true });
+  if (location.hash === '#tasks') renderPage();
+  else location.hash = '#tasks';
+}
+
 // Diagnostics (features/diagnostics.js).
 const diagnostics = createDiagnostics({ S, esc, ICON, api, toast, renderPage, rel, when, plural, logo });
 
 const AFTER = {
   diagnostics: () => void diagnostics.read(),
   tasks() {
+    TASKS.sync();
     // The filters scroll sideways when they don't fit: keep the chosen one in view.
     const on = $('.task-tools .chip[aria-pressed="true"]');
     const box = on?.parentElement;
@@ -3728,8 +3785,10 @@ const AFTER = {
 
 // ── Modals ───────────────────────────────────────────────────────────────
 function openPanel(title, body, { center = false, wide = false, focus = true } = {}) {
-  if (!$('#modal-root .panel')) S.returnFocus = document.activeElement;
-  $('#modal-root').innerHTML = `<div class="overlay ${center ? 'center' : ''}" data-action="overlay">
+  // One that's already open is redrawn in place, without sliding in again.
+  const open = Boolean($('#modal-root .panel'));
+  if (!open) S.returnFocus = document.activeElement;
+  $('#modal-root').innerHTML = `<div class="overlay ${center ? 'center' : ''} ${open ? 'still' : ''}" data-action="overlay">
     <div class="panel ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
       <div class="panel-head"><h2>${esc(title)}</h2><button class="btn icon-btn ghost" data-action="close" aria-label="Close">${ICON.close}</button></div>
       <div class="panel-body">${body}</div></div></div>`;
@@ -3748,9 +3807,11 @@ function closeModal() {
   S.openTask = null;
   changes.reset();
   S.confirmTaskDelete = null;
+  S.confirmRetry = null;
   // A rating changed in the panel: the list behind it shows it (To rate, the thumb in the row), focus back on the row.
   if (S.tasksStale) {
     S.tasksStale = false;
+    TASKS.stale();
     const id = back?.dataset?.id;
     renderPage();
     if (hadPanel && id) ($(`.row[data-action="open-task"][data-id="${id}"]`) ?? $('[data-action="task-filter"][aria-pressed="true"]'))?.focus({ preventScroll: true });
@@ -3758,11 +3819,14 @@ function closeModal() {
 }
 
 /** Keeps an open task panel current while the task changes, such as an AI team moving to its next stage. */
-function refreshOpenTask() {
+async function refreshOpenTask() {
   const o = S.openTask;
-  if (!o || !$('#modal-root .panel')) return;
-  const t = S.data?.tasks.find((x) => x.id === o.id);
-  if (!t) return;
+  if (!o || !$('#modal-root .panel') || !S.data) return;
+  const was = taskOf(o.id);
+  // One that isn't in the state is old: only work still going changes by itself.
+  const inState = S.data.tasks.some((x) => x.id === o.id);
+  const t = inState || !was || !['running', 'queued', 'scheduled'].includes(was.status) ? was : await TASKS.find(o.id).catch(() => null);
+  if (!t || S.openTask !== o) return;
   const sig = `${t.status}|${t.updated_at}|${t.progress}|${t.changes?.files ?? ''}`;
   if (sig !== o.sig) openTask(t.id, { refresh: true });
 }
@@ -3788,9 +3852,18 @@ function taskPrompt(t) {
   return `Look at task #${t.id} (“${t.name}” on ${t.tool_name}) and tell me ${what}.`;
 }
 
+let openTurn = 0;
 async function openTask(id, { refresh = false } = {}) {
-  const t = S.data.tasks.find((x) => x.id === Number(id));
-  if (!t) return;
+  const turn = ++openTurn;
+  let t;
+  try {
+    t = await TASKS.find(id);
+  } catch (err) {
+    if (!refresh) toast(err.message, true);
+    return;
+  }
+  // You've opened something else meanwhile, or closed the panel this would have redrawn.
+  if (!t || turn !== openTurn || (refresh && S.openTask?.id !== t.id)) return;
   const scroll = refresh ? $('#modal-root .panel-body')?.scrollTop ?? 0 : 0;
   const open = [...document.querySelectorAll('#modal-root .tl-out details[open]')].map((el) => el.closest('.tl-out').id);
   const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : '');
@@ -3809,6 +3882,8 @@ async function openTask(id, { refresh = false } = {}) {
       : `<span class="retry-with"><button class="btn" data-action="task-retry" data-id="${t.id}">Run again</button>
           <select class="input" id="retry-engine" aria-label="Which AI runs it again"><option value="">${esc(S.data.engine_choice === 'auto' ? 'Automatic picks the AI' : 'With the same AI')}</option>
           ${S.data.engines.filter((x) => x.ready && (!t.folder || x.kind === 'cli')).map((x) => `<option value="${x.id}">With ${esc(x.label)}${x.id === t.runner ? ' (this time too)' : ''}</option>`).join('')}</select></span>`;
+  // Work that didn't finish has these right under what happened, with what's left of it.
+  const recover = S.data.demo ? '' : recovery(t, { esc, ICON, plural, again, asking: S.confirmRetry?.id === t.id ? S.confirmRetry : null });
   // Reuse what you asked: change it before running it again, or keep it as a saved prompt (an automation you run).
   const reuse = !t.controls.includes('retry') || !t.description ? ''
     : `${t.team?.mode === 'compare' ? '' : `<button class="btn ghost" data-action="task-edit-again" data-id="${t.id}">${ICON.pencil}Edit and run again</button>`}
@@ -3826,14 +3901,14 @@ async function openTask(id, { refresh = false } = {}) {
       : `<p class="muted small">This is a ${esc(t.tool_name)} session on this computer, read from its logs. ${t.resume_why ? `${esc(t.resume_why)} ` : ''}Open ${esc(t.tool_name)} to continue it.</p>`
     : mine && !S.data.demo
       ? `<div class="form-actions">${t.controls.includes('cancel') ? `<button class="btn danger" data-action="task-cancel" data-id="${t.id}">Cancel task</button>` : t.stopping ? '<button class="btn" disabled>Stopping…</button>' : ''}
-        ${again}${reuse}${removing ? '' : del}</div>${removing ? del : ''}`
+        ${recover ? '' : again}${reuse}${removing ? '' : del}</div>${removing ? del : ''}`
       : `<p class="faint small">${esc(t.tool_name)} doesn’t offer task controls through this app. Stop or restart the task where it runs.</p>
         ${removing ? del : `<div class="form-actions">${del}</div>`}`;
   openPanel(t.name, `
     <div class="pill-row">${pill(st.pill, st.label)}${session ? '<span class="tag">Session</span>' : ''}${mine ? `<span class="tag accent">Run by ${esc(t.runner_label)}</span>` : ''}
       ${S.data.demo ? '' : `<button type="button" class="btn small ghost pin-btn" data-action="task-pin" data-id="${t.id}" aria-pressed="${Boolean(t.pinned)}" title="${t.pinned ? 'Pinned: listed first on Tasks and kept by the clean-up in Privacy & data' : 'Pin: list it first on Tasks and keep it'}">${ICON.pin}${t.pinned ? 'Pinned' : 'Pin'}</button><button type="button" class="btn small ghost" data-action="task-report" data-id="${t.id}" title="Save everything about this task as a Markdown file">${ICON.download}Save report</button>`}
-      ${t.follows ? `<span class="faint small">Follows up on ${S.data.tasks.some((x) => x.id === t.follows.id) ? `<button class="link" data-action="open-task" data-id="${t.follows.id}">${esc(t.follows.name)}</button>` : `“${esc(t.follows.name)}”`}</span>` : ''}</div>
-    ${endNote(t, { esc })}
+      ${t.follows ? `<span class="faint small">Follows up on ${S.data.demo && !taskOf(t.follows.id) ? `“${esc(t.follows.name)}”` : `<button class="link" data-action="open-task" data-id="${t.follows.id}">${esc(t.follows.name)}</button>`}</span>` : ''}</div>
+    ${endNote(t, { esc })}${recover}
     ${t.step && t.status === 'running' ? `<p class="now-step"><span class="faint">Now:</span> ${esc(t.step)}</p>` : ''}
     ${t.step && t.status === 'queued' ? `<p class="now-step faint">${esc(t.step)}</p>` : ''}
     ${t.progress != null && t.status !== 'completed' ? `<div class="meter flat"><div class="meter-top"><span class="muted">Progress</span><b>${Math.round(t.progress)}%</b></div>${bar(t.progress, t.stalled ? 'err' : 'info')}</div>` : ''}
@@ -4255,7 +4330,7 @@ function tagSection(t) {
   const tags = t.tags ?? [];
   const chips = tags.map((g) => `<span class="tag-chip">${ICON.tag}${esc(g)}${S.data.demo ? '' : `<button type="button" class="tag-x" data-action="tag-remove" data-id="${t.id}" data-tag="${esc(g)}" aria-label="Remove the tag ${esc(g)}">×</button>`}</span>`).join('');
   if (S.data.demo) return tags.length ? `<div class="section"><h4>Tags</h4><div class="tag-list">${chips}</div></div>` : '';
-  const known = [...new Set(S.data.tasks.flatMap((x) => x.tags ?? []))].filter((g) => !tags.includes(g)).slice(0, 30);
+  const known = [...new Set([...(TASKS.choices()?.tags ?? []).map((g) => g.tag), ...S.data.tasks.flatMap((x) => x.tags ?? [])])].filter((g) => !tags.includes(g)).slice(0, 30);
   const add = tags.length >= 5 ? '<span class="faint small">Up to 5 tags.</span>'
     : `<form class="tag-add" data-form="task-tag" data-id="${t.id}"><input class="input" name="tag" maxlength="24" placeholder="Add a tag" aria-label="Add a tag" list="tag-known" autocomplete="off" required><datalist id="tag-known">${known.map((g) => `<option value="${esc(g)}">`).join('')}</datalist><button class="btn small" type="submit">Add</button></form>`;
   const remind = t.remind_at
@@ -4296,7 +4371,7 @@ function remindTime(choice, now = new Date()) {
 function nextToRate(fromId) {
   if (S.data?.demo) return null;
   const at = (t) => Date.parse(t.finished_at ?? t.updated_at) || 0;
-  return (S.data?.tasks ?? []).filter((t) => t.to_rate && String(t.id) !== String(fromId)).sort((a, b) => at(b) - at(a))[0] ?? null;
+  return [...new Map([...TASKS.tasks(), ...(S.data?.tasks ?? [])].map((t) => [t.id, taskOf(t.id) ?? t])).values()].filter((t) => t.to_rate && String(t.id) !== String(fromId)).sort((a, b) => at(b) - at(a))[0] ?? null;
 }
 function nextToRateBtn(fromId) {
   const n = nextToRate(fromId);
@@ -4322,7 +4397,7 @@ function noteTaskRated(id, ratings) {
     const r = a.last_task?.rate;
     if (String(a.last_task?.id) !== String(id) || !r || !a.run_ratings) continue;
     // Before this rating: how the whole task was rated (any part), as Tasks has it, or else its main part.
-    const was = S.data.tasks?.find((x) => String(x.id) === String(id));
+    const was = taskOf(id);
     const before = a.last_task.bucket ?? (was ? bucket(was.rated ?? {}) : bucket({ up: r.current?.value > 0, down: r.current?.value < 0 }));
     if (before === now) continue;
     a.run_ratings[before] = Math.max(0, a.run_ratings[before] - 1);
@@ -4339,7 +4414,7 @@ function noteTaskRated(id, ratings) {
   // change your mind or say why; its counts catch up when it next reloads (every 30 seconds while open).
   (S.ratedHere ??= new Set()).add(String(id));
   for (const p of S.projects?.projects ?? []) for (const i of p.items) if (String(i.task_id) === String(id)) same(i.rate);
-  const t = S.data?.tasks?.find((x) => String(x.id) === String(id));
+  const t = taskOf(id);
   if (!t) return;
   // Tasks → To rate keeps the row and its rating after you rate it (the server stops sending it once rated).
   const kept = t.rate ?? S.rateKept?.get(String(id));
@@ -4806,7 +4881,7 @@ const FORMS = {
     renderChat();
   },
   async 'task-tag'(fd, form) {
-    const t = S.data.tasks.find((x) => String(x.id) === form.dataset.id);
+    const t = taskOf(form.dataset.id);
     if (!t) return;
     const r = await api(`/api/tasks/${t.id}/tags`, { method: 'PUT', body: { tags: [...(t.tags ?? []), fd.tag] } });
     t.tags = r.tags;
@@ -4824,7 +4899,7 @@ const FORMS = {
   },
   async 'sel-tag'(fd) {
     // Adds a tag to every selected task (one that already has 5 keeps its tags and is counted).
-    const picked = S.data.tasks.filter((t) => S.selected.has(t.id));
+    const picked = pickedTasks();
     let done = 0;
     let full = 0;
     for (const t of picked) {
@@ -5092,7 +5167,7 @@ const ACTIONS = {
     openAutomation({ ...rest, name: `${a.name} (copy)`.slice(0, 80), schedule: { ...a.schedule } });
   },
   async 'sel-compare'() {
-    const [a, b] = S.data.tasks.filter((t) => S.selected.has(t.id));
+    const [a, b] = pickedTasks();
     if (a && b) await openCompare(a, b);
   },
   'alerts-csv'() {
@@ -5112,10 +5187,10 @@ const ACTIONS = {
     toast('Saved the comparison as a Markdown file');
   },
   'tag-go'(el) {
-    S.taskTag = el.dataset.tag;
-    S.taskFilter = 'all';
+    const tag = el.dataset.tag;
     S.tagEdit = null;
-    location.hash = '#tasks';
+    showTasksWith(null);
+    S.taskTag = tag;
   },
   'activity-csv'() {
     const rows = [['Day (UTC)', 'Finished', 'Failed'], ...(S.stats?.activity ?? []).map((d) => [d.day, d.completed, d.failed])];
@@ -5130,11 +5205,8 @@ const ACTIONS = {
     $('[data-action="task-select"]')?.focus();
   },
   'sel-all'() {
-    const { groups } = taskGroups(S.data);
-    const list = groups[S.taskFilter] ?? groups.all;
-    const q = (S.taskQuery ?? '').trim();
-    // Only what's shown: with a search, the rows that match it.
-    const shown = q ? [...document.querySelectorAll('#task-list [data-select-task]')].map((x) => Number(x.dataset.selectTask)) : list.map((t) => t.id);
+    // Only what's shown: the rows loaded so far, for this search and these filters.
+    const shown = [...document.querySelectorAll('#task-list [data-select-task]')].map((x) => Number(x.dataset.selectTask));
     const all = shown.length && shown.every((id) => S.selected.has(id));
     for (const id of shown) all ? S.selected.delete(id) : S.selected.add(id);
     refreshTaskList();
@@ -5160,7 +5232,7 @@ const ACTIONS = {
     $('[data-action="sel-delete-ask"]')?.focus();
   },
   async 'sel-delete'(el) {
-    const picked = S.data.tasks.filter((t) => S.selected.has(t.id) && t.controls.includes('delete'));
+    const picked = pickedTasks().filter((t) => t.controls.includes('delete'));
     el.disabled = true;
     let done = 0;
     for (const t of picked) {
@@ -5168,6 +5240,7 @@ const ACTIONS = {
         await api(`/api/tasks/${t.id}`, { method: 'DELETE' });
         done++;
         S.selected.delete(t.id);
+        TASKS.forget(t.id);
       } catch { /* counted below */ }
     }
     S.selDelete = false;
@@ -5193,18 +5266,18 @@ const ACTIONS = {
     $(`[data-action="skip-run"][data-id="${a.id}"]`)?.focus();
   },
   'task-edit-again'(el) {
-    const t = S.data.tasks.find((x) => x.id === Number(el.dataset.id));
+    const t = taskOf(el.dataset.id);
     if (!t) return;
     if (t.team) openTeamTask({ goal: askedOf(t), folder: t.folder ?? '' });
     else openNewTask({ name: t.name, instructions: askedOf(t), folder: t.folder ?? '' });
   },
   'task-to-automation'(el) {
-    const t = S.data.tasks.find((x) => x.id === Number(el.dataset.id));
+    const t = taskOf(el.dataset.id);
     if (!t) return;
     openAutomation({ name: t.name.slice(0, 80), prompt: askedOf(t), mode: t.team ? (t.team.mode === 'compare' ? 'compare' : 'team') : 'task', folder: t.folder ?? null, schedule: { every: 'manual' } });
   },
   'ask-task'(el) {
-    const t = S.data.tasks.find((x) => x.id === Number(el.dataset.id));
+    const t = taskOf(el.dataset.id);
     closeModal();
     if (t) askAssistant(taskPrompt(t));
   },
@@ -5664,8 +5737,10 @@ const ACTIONS = {
     openTask(el.dataset.id, { refresh: true });
   },
   async 'task-retry'(el) {
+    const t = taskOf(el.dataset.id);
+    const engine = (el.dataset.sure ? S.confirmRetry?.engine : $('#retry-engine')?.value) || null;
+    if (!el.dataset.sure && t && leftChanges(t)) return askRetry(t, { engine });
     el.disabled = true;
-    const engine = $('#retry-engine')?.value || null;
     const r = await api(`/api/tasks/${el.dataset.id}/retry`, { method: 'POST', body: engine ? { engine } : {} });
     const who = r.runner && S.data.engines.find((x) => x.id === r.runner)?.label;
     toast(r.status === 'queued' ? 'Queued to run again. It starts when a running task finishes.' : `Started again${who ? ` with ${who}` : ''}`);
@@ -5880,7 +5955,7 @@ const ACTIONS = {
   },
   /** Task panel: saves the whole task as a Markdown report. */
   async 'task-report'(el) {
-    const t = S.data.tasks.find((x) => String(x.id) === el.dataset.id);
+    const t = taskOf(el.dataset.id);
     if (!t) return;
     el.disabled = true;
     try {
@@ -5895,7 +5970,7 @@ const ACTIONS = {
   },
   /** Task panel: pins or unpins the task. */
   async 'tag-remove'(el) {
-    const t = S.data.tasks.find((x) => String(x.id) === el.dataset.id);
+    const t = taskOf(el.dataset.id);
     if (!t) return;
     const r = await api(`/api/tasks/${t.id}/tags`, { method: 'PUT', body: { tags: (t.tags ?? []).filter((g) => g !== el.dataset.tag) } });
     t.tags = r.tags;
@@ -5904,7 +5979,7 @@ const ACTIONS = {
     ($('#modal-root .tag-x') ?? $('#modal-root .tag-add input'))?.focus();
   },
   async 'task-remind'(el) {
-    const t = S.data.tasks.find((x) => String(x.id) === el.dataset.id);
+    const t = taskOf(el.dataset.id);
     if (!t) return;
     const at = el.dataset.when === 'none' ? null : remindTime(el.dataset.when);
     const r = await api(`/api/tasks/${t.id}/remind`, { method: 'PUT', body: { at: at ? at.toISOString() : null } });
@@ -5915,7 +5990,7 @@ const ACTIONS = {
     $('#modal-root #remind-pick, #modal-root [data-action="task-remind"]')?.focus();
   },
   async 'task-pin'(el) {
-    const t = S.data.tasks.find((x) => String(x.id) === el.dataset.id);
+    const t = taskOf(el.dataset.id);
     if (!t) return;
     el.disabled = true;
     try {
@@ -5933,7 +6008,7 @@ const ACTIONS = {
   /** Task panel: saves your note (empty removes it). */
   async 'save-note'(el) {
     const box = $('#task-note');
-    const t = S.data.tasks.find((x) => String(x.id) === el.dataset.id);
+    const t = taskOf(el.dataset.id);
     if (!box || !t) return;
     el.disabled = true;
     try {
@@ -5978,6 +6053,8 @@ const ACTIONS = {
   },
   /** An AI team that stopped partway: a new attempt that keeps the steps it finished and starts where it stopped. */
   async 'task-resume'(el) {
+    const t = taskOf(el.dataset.id);
+    if (!el.dataset.sure && t && leftChanges(t, { resume: true })) return askRetry(t, { resume: true });
     el.disabled = true;
     const r = await api(`/api/tasks/${el.dataset.id}/retry`, { method: 'POST', body: { resume: true } });
     toast(r.kept?.length ? `Picking up where it stopped, keeping ${r.kept.join(' and ')}` : 'Started again from the beginning');
@@ -5985,9 +6062,60 @@ const ACTIONS = {
     await load({ force: true });
     if (r.task_id) openTask(r.task_id);
   },
-  'task-delete'(el) {
+  async 'task-retry-cancel'(el) {
+    S.confirmRetry = null;
+    await openTask(el.dataset.id, { refresh: true });
+    $('.recover .btn')?.focus();
+  },
+  /** What an attempt that didn't finish left behind: its result, or the last step or answer that finished. */
+  'task-partial'(el) {
+    const t = taskOf(el.dataset.id);
+    const last = doneSteps(t ?? {}).at(-1);
+    const at = $('#task-result') ?? (last && document.getElementById(`tl-out-${last.key}`));
+    if (!at) return;
+    const box = at.querySelector('details');
+    if (box) box.open = true;
+    showInPanel(box?.querySelector('summary') ?? at);
+  },
+  'task-review-files': () => showInPanel($('#modal-root .section.changes')),
+  async 'task-copy-prompt'(el) {
+    const t = taskOf(el.dataset.id);
+    if (!t) return;
+    try {
+      await navigator.clipboard.writeText(askedOf(t));
+      toast('Copied what you asked');
+    } catch {
+      toast('Couldn’t copy. Select the text below and press Ctrl+C.', true);
+    }
+  },
+  'task-filters'() {
+    S.taskFiltersOpen = !S.taskFiltersOpen;
+    renderPage();
+    $('[data-action="task-filters"]')?.focus();
+  },
+  'task-filters-clear'() {
+    TASKS.clearFilters();
+    renderPage();
+    $('[data-action="task-filters"]')?.focus();
+  },
+  'task-clear-all'() {
+    TASKS.clearFilters();
+    Object.assign(S, { taskQuery: '', taskTag: null, taskRemind: false });
+    renderPage();
+    $('#task-search')?.focus();
+  },
+  async 'tasks-more'() {
+    const seen = document.querySelectorAll('#task-list .task-row').length;
+    await TASKS.showMore();
+    document.querySelectorAll('#task-list .task-row')[seen]?.focus({ preventScroll: true });
+  },
+  'tasks-retry'() {
+    TASKS.stale();
+    TASKS.sync();
+  },
+  async 'task-delete'(el) {
     S.confirmTaskDelete = Number(el.dataset.id);
-    openTask(el.dataset.id, { refresh: true });
+    await openTask(el.dataset.id, { refresh: true });
     $('#modal-root .del-confirm .btn.danger')?.focus();
   },
   'cancel-task-delete'() {
@@ -5999,6 +6127,7 @@ const ACTIONS = {
     el.disabled = true;
     await api(`/api/tasks/${el.dataset.id}`, { method: 'DELETE' });
     S.confirmTaskDelete = null;
+    TASKS.forget(el.dataset.id);
     closeModal();
     toast('Task deleted');
     await load({ force: true });
@@ -6190,6 +6319,7 @@ Object.assign(FORMS, localBackups.forms);
 /** After everything was replaced with a backup: nothing read earlier is kept, and the page is drawn again. */
 async function afterRestore(r) {
   localBackups.changed();
+  TASKS.reset();
   S.local = null;
   S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
   toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
@@ -6197,11 +6327,38 @@ async function afterRestore(r) {
   renderPage();
 }
 
+/** Before running again on top of what an attempt may have changed: the panel asks (features/tasks.js recovery). */
+async function askRetry(t, how) {
+  S.confirmRetry = { id: t.id, ...how };
+  await openTask(t.id, { refresh: true });
+  $('.recover-ask .btn')?.focus();
+}
+
+/** Brings a part of the open task's panel into view, with focus there. */
+function showInPanel(el) {
+  if (!el) return;
+  el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  if (!el.matches('summary, button, a, input')) el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+}
+
+/** A task's panel at one of the files it changed, open. */
+async function openTaskFile(id, file) {
+  await openTask(id);
+  const box = changes.reveal(id, file);
+  if (box) showInPanel(box.querySelector('summary'));
+}
+
 async function onClick(e) {
   const pal = e.target.closest('[data-pal]');
   if (pal) {
     if (pal.dataset.pal === 'pick') return runPalette(Number(pal.dataset.i));
     if (pal.dataset.pal === 'overlay' && e.target === pal) return closePalette();
+    if (pal.dataset.pal === 'how') {
+      closePalette({ restore: false });
+      return openPanel('Search tips', `<p>Search finds tasks, what you asked and what came back, notes, tags, errors, conversations, files tasks changed and the lines in them, automations and why they didn’t run, projects, AIs and standing instructions. It takes ${SEARCH_HELP}.</p>
+        <p class="muted small">Words can be in any order and in different places of the same thing. Several filters narrow it together. <code>tag:</code>, <code>ai:</code>, <code>status:</code>, <code>folder:</code> and <code>is:</code> find only tasks, <code>file:</code> also the changed files. The search box on Tasks takes the same.</p>`, { center: true });
+    }
   }
   if (e.button === 1) return;
   const el = e.target.closest('[data-action]');
@@ -6220,6 +6377,12 @@ async function onChange(e) {
   const el = e.target;
   const act = el.dataset.actionChange;
   if (el.dataset.selectTask != null) return toggleSelected(Number(el.dataset.selectTask));
+  if (el.dataset.taskMore) {
+    TASKS.setFilter(el.dataset.taskMore, el.value);
+    // A date being typed keeps its place in the field; anything else can change which fields there are.
+    redrawTasks({ bar: el.type !== 'date' });
+    return TASKS.sync();
+  }
   if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
   if (act === 'toggle-demo') return toggleDemo();
   if (sending.change(el)) return;
@@ -6427,11 +6590,13 @@ async function onChange(e) {
 
 // ── Boot ─────────────────────────────────────────────────────────────────
 let wired = false;
+let taskTyping = 0; // the wait after a key before Tasks searches
 async function boot() {
   syncTitleBar();
   if (!wired) {
     wired = true;
     window.addEventListener('hashchange', () => {
+      if (S.page === 'tasks') S.tasksAt = $('#content')?.scrollTop ?? 0;
       Object.assign(S, routeFromHash());
       S.confirmRemove = null;
       S.confirmAuto = null;
@@ -6445,7 +6610,8 @@ async function boot() {
       closeModal();
       updateChrome();
       renderPage();
-      $('#content')?.scrollTo(0, 0);
+      // Tasks opens where you left it; every other page at its top.
+      $('#content')?.scrollTo(0, S.page === 'tasks' ? S.tasksAt ?? 0 : 0);
     });
     document.addEventListener('click', onClick);
     window.addEventListener('resize', fitTabs);
@@ -6497,8 +6663,9 @@ async function boot() {
       else if (e.target.dataset?.route) routing.typed(e.target);
       else if (e.target.id === 'task-search') {
         S.taskQuery = e.target.value;
-        const { groups, labels } = taskGroups(S.data);
-        $('#task-list').innerHTML = taskListHtml(groups, labels);
+        clearTimeout(taskTyping);
+        if (S.data.demo) refreshTaskList();
+        else taskTyping = setTimeout(() => TASKS.sync(), 180);
       } else if (e.target.id === 'project-search') {
         S.projectQuery = e.target.value;
         $('#project-list').innerHTML = projectListHtml();

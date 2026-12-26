@@ -6,13 +6,14 @@
  */
 import { db, getSettings, setRaw } from './db.js';
 import { buildState } from './state.js';
+import { listHistory, taskById } from './history.js';
 import { buildFacts } from './summary.js';
 import { syncIntegration } from './sync.js';
 import { evaluateAlerts } from './alerts.js';
 import { cancelClaudeTask, retryClaudeTask, startClaudeTask } from './runner.js';
 import { startTeamTask } from './team.js';
 import { listEngines } from './engine-list.js';
-import { mayRead, visibleTo } from './disclosure.js';
+import { hiddenFolders, mayRead, visibleTo } from './disclosure.js';
 import { read as sendingRules } from './sending.js';
 
 export class ToolInputError extends Error {}
@@ -105,10 +106,9 @@ export const READ_TOOLS = [
     run(input, engine) {
       const status = input.status ?? 'all';
       if (!TASK_FILTERS.includes(status)) throw new ToolInputError(`status must be one of ${TASK_FILTERS.join(', ')}.`);
-      const limit = Math.min(100, Math.max(1, Number(input.limit) || 30));
-      const match = { all: () => true, upcoming: (t) => t.status === 'queued' || t.status === 'scheduled' }[status] ?? ((t) => t.status === status && !t.outcome);
-      const tasks = stateFor(engine).tasks.filter(match);
-      return { total: tasks.length, tasks: tasks.slice(0, limit).map(taskBrief) };
+      const limit = Math.min(100, Math.max(1, Math.floor(Number(input.limit)) || 30));
+      const { tasks, pinned, total } = listHistory({ group: status, limit }, { notIn: hiddenFolders(engine) });
+      return { total, tasks: [...pinned, ...tasks].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, limit).map(taskBrief) };
     },
   },
   {
@@ -118,7 +118,8 @@ export const READ_TOOLS = [
     label: (i) => `Opened task #${i.task_id}`,
     run(input, engine) {
       const taskId = id(input.task_id, 'task_id');
-      const t = stateFor(engine).tasks.find((x) => x.id === taskId);
+      const found = taskById(taskId);
+      const t = found?.folder && hiddenFolders(engine).includes(found.folder) ? null : found;
       if (!t) throw new ToolInputError(`There is no task with id ${taskId}.`);
       const row = db.prepare('SELECT description, result FROM tasks WHERE id = ?').get(taskId);
       const history = db.prepare('SELECT at, progress FROM task_progress WHERE task_id = ? ORDER BY at DESC LIMIT 20').all(taskId).reverse();

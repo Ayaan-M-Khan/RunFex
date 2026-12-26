@@ -26,7 +26,22 @@ Measured again on 2026-12-26 after the Statistics period, backups and history wo
 What made the difference:
 
 - **Results aren't read for lists.** A result can be 100,000 characters. The dashboard only asks whether there is one.
-- **Four indexes** on `tasks`: live tasks, finished tasks by time (with the columns Statistics counts by), each tool's latest task, and pinned tasks. For a database of 100,000 tasks they take 6 MB and are made once, in under a second, on the first start after the update. Later starts open it in about 20 ms.
+- **Four indexes** on `tasks`: live tasks, finished tasks by time (with the columns Statistics counts by), each tool's latest task, and pinned tasks. Three more serve the Tasks page (below). For a database of 100,000 tasks the first four take 6 MB and are made once, in under a second, on the first start after the update. Later starts open it in about 20 ms.
 - **An automation's runs to rate** are worked out once per finished run instead of on every refresh.
 
 SQLite reads a row's columns in order, so a column stored after `result` or `detail` is slow to reach in a table scan. Count by columns an index holds.
+
+## Task history and search
+
+The Tasks page reads its list a page at a time (`server/history.js`), and Ctrl+P searches everything (`server/search.js`). Measured the same day over 25,000 tasks with 5 KB results, one in five an AI team task with 12 KB of steps, 12,500 changed files with 3 KB diffs and 500 conversations of 20 KB (about 230 MB of text):
+
+| What | 1,000 tasks | 25,000 tasks |
+|---|---|---|
+| First page of Tasks with every filter's count | 12 ms | 26 ms |
+| Newest or oldest first | 5 ms | 17 ms |
+| Longest first | 5 ms | 126 ms |
+| Tasks search, a word nothing has (reads everything) | 3 ms | 76 ms |
+| Tasks search, a common word | 4 ms | 5 ms |
+| Ctrl+P, a word nothing has | 7 ms | 107 ms |
+
+So search stays a plain read through the rows (`LIKE`). A full-text index (FTS5) answered faster, but over 100,000 tasks it took 18 seconds to build and tripled the database's size, and it would have to be kept in step with every change and deletion. Changed lines are searched in the latest 1,000 tasks that changed files.

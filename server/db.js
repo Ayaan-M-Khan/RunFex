@@ -344,11 +344,16 @@ if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'outcom
 // SQLite uses idx_tasks_live only for a query that repeats its condition word for word (LIVE in state.js). A full index
 // on status would be chosen for finished work too, where reading by date is much faster. idx_tasks_finished also holds
 // what Statistics counts by, because those columns come after a task's result, which is slow to read past.
+// idx_tasks_groups is for the Tasks page's counts (history.js), idx_tasks_name for earlier runs of a running task (state.js),
+// and idx_tasks_began for the Tasks page's Newest and Oldest orders.
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_tasks_live ON tasks(status, updated_at) WHERE status IN ('running', 'queued', 'scheduled');
 CREATE INDEX IF NOT EXISTS idx_tasks_finished ON tasks(finished_at, status, runner, kind, started_at, outcome);
 CREATE INDEX IF NOT EXISTS idx_tasks_tool ON tasks(integration_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_pinned ON tasks(updated_at) WHERE pinned = 1;
+CREATE INDEX IF NOT EXISTS idx_tasks_groups ON tasks(outcome, status, kind, pinned);
+CREATE INDEX IF NOT EXISTS idx_tasks_name ON tasks(name, integration_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_began ON tasks(COALESCE(started_at, created_at), id);
 `);
 
 // Last, so a start that failed partway keeps a copy again next time.

@@ -1,3 +1,4 @@
+import { historyChoices, historyCounts, listHistory, taskById } from './history.js';
 import { once } from './once.js';
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters, catalog } from './adapters/index.js';
@@ -41,7 +42,7 @@ import { automationTimeline } from './automation-timeline.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
-import { DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
+import { countOldTasks, DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
 import { confirmPassword, issueSetupCode } from './auth.js';
 import { renameTag } from './tags.js';
 
@@ -345,6 +346,8 @@ export function apiRoutes(app) {
 
   // ── Your data ──
   app.get('/api/privacy', (req, res) => res.json({ ...dataInventory(), flows: DATA_FLOWS, retention_choices: RETENTION_CHOICES, settings: getSettings().privacy, desktop_app: Boolean(globalThis.accDesktop) }));
+  // How many finished tasks a clean-up choice would delete now, for its question.
+  app.get('/api/privacy/old-work', (req, res) => res.json({ tasks: countOldTasks(Number(req.query.days)) }));
   app.post('/api/privacy/open-folder', async (req, res) => {
     if (typeof globalThis.accOpenDataFolder !== 'function') throw new HttpError(501, 'Open the folder from your file manager.');
     await globalThis.accOpenDataFolder();
@@ -554,6 +557,13 @@ export function apiRoutes(app) {
     if (!n) throw new HttpError(404, 'That task no longer exists.');
     res.json({ ok: true, remind_at: iso });
   });
+  /**
+   * All your tasks, a page at a time (history.js): group, status, q, ai, tool, folder, tag, rated, automation, changed, remind,
+   * from, to, sort, limit, cursor. With `about=1`, also how many each group has and what there is to filter by.
+   */
+  app.get('/api/tasks', (req, res) => {
+    res.json({ ...listHistory(req.query), ...(req.query.about === '1' ? { counts: historyCounts(), choices: historyChoices() } : {}) });
+  });
   app.get('/api/tasks/:id', (req, res) => {
     const t = db.prepare('SELECT id, description, result, detail, runner, status, category, standing FROM tasks WHERE id = ?').get(Number(req.params.id));
     if (!t) throw new HttpError(404, 'That task no longer exists.');
@@ -564,7 +574,7 @@ export function apiRoutes(app) {
     } catch {
       detail = null;
     }
-    res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
+    res.json({ id: t.id, task: taskById(t.id), description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
   });
   /**
    * Good (1), Not good (-1) or clear (0) for one AI's part of a task: its result, an Ask all answer, or in an AI team

@@ -121,6 +121,38 @@ export function countedOnce(enabled) {
 }
 
 /**
+ * Tasks as the UI shows them, with your ratings: for the state below and for the pages of older ones (history.js).
+ * `result` in a row may be just whether there is one.
+ */
+export function viewTasks(tasks, now = new Date(), adapterOf = new Map(db.prepare('SELECT id, adapter FROM integrations').all().map((i) => [i.id, i.adapter]))) {
+  const live = tasks.filter((t) => t.status === 'running' && t.kind !== 'session');
+  const history = progressHistory(live.map((t) => t.id));
+  // How long earlier runs of the live ones took, wherever those runs are in the history.
+  const past = db.prepare(`SELECT integration_id, name, status, started_at, finished_at FROM tasks INDEXED BY idx_tasks_name
+    WHERE name = ? AND integration_id = ? AND status = 'completed' AND kind IS NOT 'session' ORDER BY updated_at DESC LIMIT 5`);
+  const durations = pastDurations([...new Map(live.map((t) => [`${t.integration_id}|${t.name}`, t])).values()].flatMap((t) => past.all(t.name, t.integration_id)));
+  // How you rated each task here (any part of it), with the reasons you gave for a Not good, and whether a finished
+  // one is still waiting for a rating.
+  const ratedBy = new Map(db.prepare(`SELECT task_id, SUM(value > 0) AS up, SUM(value < 0) AS down,
+      GROUP_CONCAT(DISTINCT CASE WHEN value < 0 THEN reason END) AS why FROM ratings
+    WHERE task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id`).all(JSON.stringify(tasks.map((t) => t.id)))
+    .map((r) => {
+      const why = String(r.why ?? '').split(',').filter((x) => isRateReason(x));
+      return [r.task_id, why.length ? { up: r.up, down: r.down, why } : { up: r.up, down: r.down }];
+    }));
+  return tasks.map((t) => {
+    const v = taskViewOf(t, history, durations, adapterOf, now);
+    if (v.runner) {
+      v.rated = ratedBy.get(t.id) ?? null;
+      v.to_rate = !v.rated && t.status === 'completed' && rateable(t).length > 0;
+      // Tasks → To rate asks about the same part the Alerts page and automation cards do.
+      if (v.to_rate) v.rate = finishedRate(t, { unrated: true });
+    }
+    return v;
+  });
+}
+
+/**
  * The tasks the UI lists: the latest, plus older ones that are live or pinned, so neither history nor a long queue hides
  * them. Each kind has its own limit, so hundreds of running tasks can't push out what you pinned. Totals never come
  * from this list. A result can be 100,000 characters and isn't shown here, so only whether there is one is read.
@@ -173,8 +205,6 @@ export function buildState(now = new Date()) {
       return t ? { ...n, task_id: t.id, rate: finishedRate(t) } : n;
     });
 
-  const history = progressHistory(tasks.filter((t) => t.status === 'running' && t.kind !== 'session').map((t) => t.id));
-  const durations = pastDurations(tasks.filter((t) => t.kind !== 'session'));
   const adapterOf = new Map(ints.map((i) => [i.id, i.adapter]));
 
   const activity = toolActivity();
@@ -282,24 +312,7 @@ export function buildState(now = new Date()) {
     models.set(r.model, m);
   }
 
-  // How you rated each task here (any part of it), with the reasons you gave for a Not good, and whether a finished
-  // one is still waiting for a rating.
-  const ratedBy = new Map(db.prepare(`SELECT task_id, SUM(value > 0) AS up, SUM(value < 0) AS down,
-      GROUP_CONCAT(DISTINCT CASE WHEN value < 0 THEN reason END) AS why FROM ratings WHERE task_id IS NOT NULL GROUP BY task_id`).all()
-    .map((r) => {
-      const why = String(r.why ?? '').split(',').filter((x) => isRateReason(x));
-      return [r.task_id, why.length ? { up: r.up, down: r.down, why } : { up: r.up, down: r.down }];
-    }));
-  const taskView = tasks.map((t) => {
-    const v = taskViewOf(t, history, durations, adapterOf, now);
-    if (v.runner) {
-      v.rated = ratedBy.get(t.id) ?? null;
-      v.to_rate = !v.rated && t.status === 'completed' && rateable(t).length > 0;
-      // Tasks → To rate asks about the same part the Alerts page and automation cards do.
-      if (v.to_rate) v.rate = finishedRate(t, { unrated: true });
-    }
-    return v;
-  });
+  const taskView = viewTasks(tasks, now, adapterOf);
 
   const upcoming = taskView
     .filter((t) => (t.status === 'scheduled' || t.status === 'queued') && enabledIds.has(t.integration_id))

@@ -273,6 +273,20 @@ export function createChanges(h) {
     },
   };
 
+  /** Opens one file's diff in the panel, whatever the list was filtered to, and returns its row; null when it's not listed. */
+  function reveal(id, path) {
+    if (cur?.id !== Number(id)) return null;
+    const i = cur.list.findIndex((f) => f.path === path);
+    if (i < 0) return null;
+    view.q = '';
+    view.kind = 'all';
+    view.open.add(path);
+    const q = document.querySelector('.section.changes [data-chg-q]');
+    if (q) q.value = '';
+    paint({ reopen: true });
+    return document.querySelector(`.section.changes [data-chg="${i}"]`);
+  }
+
   /** When the panel closes. */
   function reset() {
     cur = null;
@@ -281,5 +295,5 @@ export function createChanges(h) {
     report = null;
   }
 
-  return { section, missing, diffHtml, actions, reset };
+  return { section, missing, diffHtml, actions, reset, reveal };
 }
