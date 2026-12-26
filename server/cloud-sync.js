@@ -12,6 +12,10 @@
  *   runner keeps the newest five copies and one a day for the week before.
  * - A failure that may pass by itself (no connection, a busy runner) is tried again after 5, 15, 30, then 60 minutes,
  *   and only raises an alert once it has lasted an hour. One that needs you (a revoked key, say) alerts at once.
+ * - A change that hasn't gone up yet is remembered across restarts (pending_since), so one made just before the app
+ *   closed, or during an upload that failed, goes up a few minutes after the next start.
+ * - Several computers can share one runner. Each keeps its own data: nothing is merged, and restoring a copy replaces
+ *   what's on that computer. If the others' copies push this one's out, it's sent again within a day.
  *
  * The runner's backup storage sits next to its feed and takes the same access key:
  *   PUT    …/api/meridian/backups      {format, version, device, app_version, created_at, sha256, data} → 201 details
@@ -28,7 +32,7 @@ import { promisify } from 'node:util';
 import { db, getRaw, setRaw, addEvent, notify } from './db.js';
 import { encrypt, decrypt, sha256 } from './crypto.js';
 import { parseConnection } from './adapters/cloud-runner.js';
-import { makeBackup, restoreBackup } from './backup.js';
+import { makeBackup, previewBackup, restoreBackup } from './backup.js';
 import { APP_VERSION } from './version.js';
 import { AdapterError, HttpError, nowIso, utcDay } from './util.js';
 import { readLimitedText, ResponseTooLargeError } from './http-limits.js';
@@ -51,6 +55,8 @@ const MAX_COPY = 16 * 1024 * 1024; // what the runner stores at most
 const MAX_REPLY = 24 * 1024 * 1024; // a copy in base64, with its details
 const MAX_UNPACKED = 256 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
+const CHECK_CLOUD_MS = 24 * 60 * 60_000; // how often an unchanged computer checks its copy is still there
+const NEAR_LIMIT = 0.8; // the share of MAX_COPY from which the card warns
 const ID = /^[A-Za-z0-9_-]{1,200}$/;
 
 // ── Encryption ──
@@ -119,7 +125,7 @@ export function runnerRow() {
  */
 export function runnerEndpoint(name) {
   const row = runnerRow();
-  if (!row) throw new HttpError(409, 'Connect your Cloud Runner first: Connect a tool, then Cloud Runner (AI Studio).');
+  if (!row) throw needs(new HttpError(409, 'Connect your Cloud Runner first: Connect a tool, then Cloud Runner (AI Studio).'), CONNECT);
   let conn;
   try {
     conn = parseConnection(decrypt(row.secret_enc, row.id));
@@ -139,9 +145,15 @@ const REPUBLISH = 'Your runner doesn’t store backups yet. Open it in Google AI
 
 /** An error that may pass by itself, so it's tried again soon rather than in an hour. */
 const passing = (err) => Object.assign(err, { transient: true });
+/** An error only you can fix, with the one thing to do about it (the card shows it). */
+const needs = (err, action) => Object.assign(err, { action });
+const TOO_LARGE = () => needs(new HttpError(413, 'Your data is too large for the runner to keep (over 16 MB once compressed).'),
+  'Keep finished work for less time (Privacy & data), or delete large tasks and conversations. Until then, make a backup on this computer in Settings → Backup.');
+const SIGN_IN = 'Sign in to your runner again on this card.';
+const CONNECT = 'Connect your Cloud Runner again: Connect a tool, then Cloud Runner (AI Studio).';
 
 /** One request to the runner's backup storage. Errors say what to do; the key never appears in them. */
-async function call(conn, method, path = '', body) {
+async function call(conn, method, path = '', body, signal = null) {
   let res;
   try {
     res = await fetch(conn.base + path, {
@@ -149,14 +161,14 @@ async function call(conn, method, path = '', body) {
       headers: { Authorization: `Bearer ${conn.key}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       redirect: 'error', // the key only ever goes to the address you gave
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
     throw passing(new HttpError(424, `Couldn’t reach the runner at ${conn.host}. Check that it’s published, then try again.`));
   }
-  if (res.status === 401 || res.status === 403) throw new HttpError(424, 'The runner refused the access key. Sign in to it again with Google here, or add a new key on the Cloud Runner tool’s page.');
+  if (res.status === 401 || res.status === 403) throw needs(new HttpError(424, 'The runner refused the access key. Sign in to it again with Google here, or add a new key on the Cloud Runner tool’s page.'), SIGN_IN);
   if (res.status === 404) throw path ? new HttpError(404, 'That backup is no longer in the cloud.') : new HttpError(424, REPUBLISH);
-  if (res.status === 413) throw new HttpError(424, 'Your data is too large for the runner to keep (over 16 MB once compressed).');
+  if (res.status === 413) throw Object.assign(TOO_LARGE(), { status: 424 });
   if (res.status === 429) throw passing(new HttpError(424, 'The runner is limiting requests right now. RunFex tries again shortly.'));
   if (res.status >= 500) throw passing(new HttpError(424, `The runner returned an error (${res.status}). RunFex tries again shortly.`));
   if (!res.ok) throw new HttpError(424, `The runner returned an error (${res.status}). Try again later.`);
@@ -192,20 +204,28 @@ function cleanDetails(b) {
 
 // ── Backing up ──
 
-let inFlight = null;
+let inFlight = null; // the upload running now: { key (which setup it's for), ctrl, promise }
+let following = null; // one more upload, asked for while that one runs
 let lastCheck = 0; // when the hourly check last ran, including ones that found nothing new
 let firstChangeAt = 0; // the first change you made here since the last check, and the latest one (0: none)
 let lastChangeAt = 0;
 
+/** Whether cloud sync is still set up as it was then: not turned off, or set up again with another passphrase. */
+const stillSet = (then) => isOn() && config().key_enc === then?.key_enc;
+
 /** Saves what a run found, unless sync was turned off or set up again while it ran. */
 function record(started, patch) {
-  const now = config();
-  if (!isOn(now) || now.enabled_at !== started.enabled_at) return;
-  setRaw(CONFIG, { ...now, ...patch });
+  if (stillSet(started)) setRaw(CONFIG, { ...config(), ...patch });
+}
+
+/** Stops the upload running now: it was for a setup that's gone. */
+function stopUpload() {
+  inFlight?.ctrl.abort();
+  firstChangeAt = lastChangeAt = 0;
 }
 
 // What changed, not when it was made: an unchanged app isn't uploaded again.
-const hashOf = (backup) => sha256(JSON.stringify({ ...backup, exported_at: null }));
+export const hashOf = (backup) => sha256(JSON.stringify({ ...backup, exported_at: null }));
 
 /** Whether this computer has anything the newest copy in the cloud doesn't. */
 export function hasChanges(cfg = config()) {
@@ -218,18 +238,47 @@ export function hasChanges(cfg = config()) {
  */
 export function noteChange(now = Date.now()) {
   if (!isOn()) return;
-  if (!firstChangeAt) firstChangeAt = now;
+  if (!firstChangeAt) {
+    firstChangeAt = now;
+    keepPending(now);
+  }
   lastChangeAt = now;
 }
 
-async function upload(cfg, { force }) {
+/** Remembers, across a restart too, that something here isn't in the cloud yet. */
+function keepPending(at = Date.now()) {
+  const cfg = config();
+  if (isOn(cfg) && !cfg.pending_since) setRaw(CONFIG, { ...cfg, pending_since: new Date(at).toISOString() });
+}
+
+/** When the first change that hasn't gone up was made (0: none noted). */
+const pendingSince = (cfg) => firstChangeAt || Date.parse(cfg?.pending_since ?? '') || 0;
+
+/**
+ * Whether the newest copy from this computer is gone from the cloud: other computers' copies pushed it out, or it was
+ * deleted from one of them. Looked up at most once a day. When it can't be looked up, the copy counts as there.
+ */
+async function copyIsGone(conn, cfg, signal) {
+  if (!cfg.last_backup_id || Date.now() - (Date.parse(cfg.checked_at ?? '') || 0) < CHECK_CLOUD_MS) return false;
+  let list;
+  try {
+    list = (await call(conn, 'GET', '', undefined, signal))?.backups;
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(list)) return false;
+  record(cfg, { checked_at: nowIso() });
+  return !list.some((b) => b?.id === cfg.last_backup_id || b?.device === cfg.device);
+}
+
+async function upload(cfg, { force, signal }) {
   const conn = connection();
   const backup = makeBackup(APP_VERSION);
   const hash = hashOf(backup);
-  if (!force && hash === cfg.last_hash) return { uploaded: false };
+  if (!force && hash === cfg.last_hash && !(await copyIsGone(conn, cfg, signal))) return { uploaded: false };
   const key = Buffer.from(decrypt(cfg.key_enc, KEY_AAD), 'base64');
   const copy = seal(await gzip(Buffer.from(JSON.stringify(backup))), key, Buffer.from(cfg.salt, 'base64'), cfg.kdf);
-  if (copy.length > MAX_COPY) throw new HttpError(413, 'Your data is too large for the runner to keep (over 16 MB once compressed).');
+  if (copy.length > MAX_COPY) throw TOO_LARGE();
   const out = await call(conn, 'PUT', '', {
     format: 'meridian-backup',
     version: 1,
@@ -238,47 +287,83 @@ async function upload(cfg, { force }) {
     created_at: backup.exported_at,
     sha256: sha256(copy),
     data: copy.toString('base64'),
-  });
-  return { uploaded: true, hash, id: cleanDetails(out)?.id ?? null };
+  }, signal);
+  return { uploaded: true, hash, id: cleanDetails(out)?.id ?? null, size: copy.length };
 }
 
-async function run({ force }) {
+async function run({ force, signal }) {
   const started = config();
   if (!isOn(started)) throw new HttpError(409, 'Cloud sync is off.');
   const at = nowIso();
+  const since = [firstChangeAt, lastChangeAt];
   firstChangeAt = lastChangeAt = 0; // this run takes every change so far; later ones start the clock again
   try {
-    const out = await upload(started, { force });
-    record(started, { last_attempt_at: at, last_error: null, retry: false, fails: 0, failing_since: null, alerted: false, ...(out.uploaded ? { last_upload_at: nowIso(), last_hash: out.hash, last_backup_id: out.id } : {}) });
+    const out = await upload(started, { force, signal });
+    record(started, {
+      last_attempt_at: at, last_error: null, last_action: null, retry: false, fails: 0, failing_since: null, alerted: false,
+      pending_since: firstChangeAt ? new Date(firstChangeAt).toISOString() : null,
+      ...(out.uploaded ? { last_upload_at: nowIso(), last_hash: out.hash, last_backup_id: out.id, last_size: out.size, checked_at: nowIso() } : {}),
+    });
     if (started.last_error && started.alerted) addEvent(null, 'connection', 'Cloud sync is backing up again');
     return out;
   } catch (err) {
+    // Turned off or set up again meanwhile: not a failure to report, and the changes belong to the new setup.
+    if (!stillSet(started)) throw new HttpError(409, 'Cloud sync was turned off or set up again, so this copy was stopped.');
+    // What this run would have sent still waits.
+    if (since[0]) [firstChangeAt, lastChangeAt] = [since[0], Math.max(since[1], lastChangeAt)];
     const message = err instanceof HttpError ? err.message : `Cloud sync failed: ${err.message}`;
     if (!(err instanceof HttpError)) console.error('[acc] cloud sync:', err);
     const failingSince = started.last_error ? started.failing_since ?? started.last_attempt_at ?? at : at;
     // One that may pass by itself is tried again soon and only alerts once it has lasted an hour; one that needs you
     // (a revoked key, an old runner) alerts at once.
     const alert = !err.transient || Date.parse(at) - Date.parse(failingSince) >= ALERT_AFTER_MS;
-    record(started, { last_attempt_at: at, last_error: message, retry: Boolean(err.transient), fails: (started.last_error ? started.fails ?? 1 : 0) + 1, failing_since: failingSince, alerted: Boolean(started.alerted && started.last_error) || alert });
+    record(started, {
+      last_attempt_at: at, last_error: message, last_action: err.action ?? null, retry: Boolean(err.transient), fails: (started.last_error ? started.fails ?? 1 : 0) + 1,
+      failing_since: failingSince, alerted: Boolean(started.alerted && started.last_error) || alert, pending_since: started.pending_since ?? at,
+    });
     if (alert && !(started.last_error && started.alerted)) addEvent(null, 'connection', `Cloud sync couldn’t back up: ${message}`);
     if (alert) notify({ kind: 'connection', severity: 'err', title: 'Cloud sync couldn’t back up', body: message, dedupe: `cloud-sync:${utcDay()}` });
     throw err;
   }
 }
 
-/** Backs up now. force uploads even if nothing changed since the last copy. */
+function start({ force }) {
+  const ctrl = new AbortController();
+  const entry = { key: config()?.key_enc, ctrl };
+  inFlight = entry;
+  entry.promise = run({ force, signal: ctrl.signal }).finally(() => {
+    if (inFlight === entry) inFlight = null;
+  });
+  return entry.promise;
+}
+
+/**
+ * Backs up now. force uploads even if nothing changed since the last copy. While an upload is running, that one is the
+ * answer, unless it can't be: it's for an earlier setup, or you asked for a copy (force) and changed something after it
+ * read your data. Then one more follows it, shared by everyone who asks meanwhile.
+ */
 export function backUpNow({ force = false } = {}) {
-  if (!inFlight) inFlight = run({ force }).finally(() => (inFlight = null));
-  return inFlight;
+  if (!inFlight) return start({ force });
+  const { key, promise } = inFlight;
+  if (!force && key === config()?.key_enc) return promise;
+  following ??= promise.catch(() => null).then((r) => {
+    following = null;
+    if (inFlight) return inFlight.promise;
+    if (r?.uploaded && key === config()?.key_enc && !hasChanges()) return r;
+    return start({ force: true });
+  });
+  return following;
 }
 
 /** When the next check is due: soon after a change you made, sooner after a failure that may pass, else hourly. */
-function nextCheckAt(cfg) {
-  const last = Math.max(lastCheck, Date.parse(cfg.last_attempt_at ?? '') || 0);
+function nextCheckAt(cfg, now = null) {
+  let last = Math.max(lastCheck, Date.parse(cfg.last_attempt_at ?? '') || 0);
+  if (now != null && last > now + 60_000) last = 0; // the computer's clock was set back: don't wait for it to catch up
   if (cfg.last_error && cfg.retry) return last + RETRY_MINUTES[Math.min(Math.max(cfg.fails ?? 1, 1), RETRY_MINUTES.length) - 1] * 60_000 - 5_000;
   const hourly = last + EVERY_MINUTES * 60_000 - 5_000;
-  if (!firstChangeAt || cfg.last_error) return hourly; // a failure that needs you isn't helped by trying sooner
-  const settled = Math.min(lastChangeAt + SOON.quietMs, firstChangeAt + SOON.maxMs);
+  const first = pendingSince(cfg);
+  if (!first || cfg.last_error) return hourly; // a failure that needs you isn't helped by trying sooner
+  const settled = Math.min((lastChangeAt || first) + SOON.quietMs, first + SOON.maxMs);
   return Math.min(hourly, Math.max(settled, last + SOON.gapMs));
 }
 
@@ -289,40 +374,73 @@ function nextCheckAt(cfg) {
 export function maybeCloudSync(now = Date.now()) {
   const cfg = config();
   if (inFlight || !isOn(cfg)) return null;
-  if (now < nextCheckAt(cfg)) return null;
+  if (now < nextCheckAt(cfg, now)) return null;
   lastCheck = now;
   return backUpNow().catch(() => null);
 }
 
 /**
  * Before the app quits or installs an update: uploads a copy if something changed since the last one, waiting at most
- * `ms` for it. Never throws. Returns 'off', 'unchanged', 'uploaded', 'failed' or 'timeout'.
+ * `ms` in all. Never throws. Returns 'off', 'unchanged', 'uploaded', 'failed' or 'timeout'. After the last two, the
+ * change is remembered and goes up soon after the next start.
  */
 export async function backUpBeforeExit({ ms = 6000 } = {}) {
   let timer;
+  const deadline = Date.now() + ms;
   try {
-    const cfg = config();
-    if (!isOn(cfg)) return 'off';
-    // An upload already in progress captured its snapshot before Quit. Wait for it,
-    // then check for edits made since. Both waits share the original exit deadline.
+    if (!isOn()) return 'off';
     const timeout = new Promise((resolve) => {
       timer = setTimeout(() => resolve('timeout'), ms);
     });
-    const wait = (run) => Promise.race([run.then((r) => r.uploaded ? 'uploaded' : 'unchanged'), timeout]);
+    const wait = (run) => Promise.race([run.then((r) => (r.uploaded ? 'uploaded' : 'unchanged'), () => 'failed'), timeout]);
     let result = 'unchanged';
-    if (inFlight) {
-      result = await wait(inFlight);
-      if (result === 'timeout') return result;
-      const current = config();
-      if (!isOn(current) || current.enabled_at !== cfg.enabled_at) return 'off';
-    }
-    if (!hasChanges()) return result;
-    return await wait(backUpNow());
-  } catch {
+    // An upload already running read your data before you quit: wait for it, then look for changes made since. If it
+    // failed, or was for an earlier setup, there's still one try left in the same few seconds.
+    while (inFlight && result !== 'timeout') result = await wait(inFlight.promise);
+    if (!isOn()) return 'off';
+    if (result !== 'timeout' && hasChanges()) result = Date.now() < deadline ? await wait(backUpNow()) : 'timeout';
+    if (!isOn()) return 'off';
+    if (result === 'timeout' || result === 'failed') keepPending();
+    return result;
+  } catch (err) {
+    console.error('[acc] cloud sync before exit:', err.message);
     return 'failed';
   } finally {
     clearTimeout(timer);
   }
+}
+
+let compared = null; // the last full comparison: { writes, hash, changes }
+/** hasChanges for the card, comparing again only after something was written to the database. */
+function hasChangesCached(cfg) {
+  const writes = db.prepare('SELECT total_changes() AS n').get().n;
+  if (compared?.writes !== writes || compared.hash !== cfg.last_hash) compared = { writes, hash: cfg.last_hash, changes: hasChanges(cfg) };
+  return compared.changes;
+}
+
+/**
+ * How cloud sync stands, for the card: state is off, running, needs_you, retrying, pending or ok. `changes` compares
+ * everything here with the last copy, so it's never "all backed up" when something isn't. `action` is what you need to
+ * do, or null when nothing is.
+ */
+function cloudStatus(cfg) {
+  if (!isOn(cfg)) return { state: 'off' };
+  const failed = Boolean(cfg.last_error);
+  const changes = hasChangesCached(cfg);
+  const size = cfg.last_size ?? null;
+  return {
+    state: inFlight ? 'running' : failed ? (cfg.retry ? 'retrying' : 'needs_you') : changes || pendingSince(cfg) ? 'pending' : 'ok',
+    running: Boolean(inFlight),
+    failed,
+    changes,
+    last_success_at: cfg.last_upload_at ?? null,
+    last_attempt_at: cfg.last_attempt_at ?? null,
+    next_at: new Date(Math.max(Date.now(), nextCheckAt(cfg))).toISOString(),
+    action: failed && !cfg.retry ? cfg.last_action ?? 'Fix the problem above, then press Back up now.' : null,
+    size,
+    max_size: MAX_COPY,
+    near_limit: size != null && size >= MAX_COPY * NEAR_LIMIT,
+  };
 }
 
 /**
@@ -356,9 +474,10 @@ export function cloudSyncView() {
     last_error: on ? cfg.last_error ?? null : null,
     retrying: on && Boolean(cfg.last_error && cfg.retry), // a failure that may pass by itself, tried again at next_at
     alerted: on && Boolean(cfg.last_error && cfg.alerted), // failing long enough (or badly enough) that you were told
-    pending: on && firstChangeAt > 0, // a change you made is waiting to go up
+    pending: on && pendingSince(cfg) > 0, // a change you made is waiting to go up
     next_at: on ? new Date(Math.max(Date.now(), nextCheckAt(cfg))).toISOString() : null,
     busy: Boolean(inFlight),
+    status: cloudStatus(cfg),
     every_minutes: EVERY_MINUTES,
     min_passphrase: MIN_PASSPHRASE,
   };
@@ -371,7 +490,7 @@ export function cloudSyncBrief() {
   return {
     enabled: true,
     busy: Boolean(inFlight),
-    pending: firstChangeAt > 0,
+    pending: pendingSince(cfg) > 0,
     last_upload_at: cfg.last_upload_at ?? null,
     next_at: new Date(Math.max(Date.now(), nextCheckAt(cfg))).toISOString(),
     error: cfg.last_error ? { retrying: Boolean(cfg.retry), needs_you: !cfg.retry, signin: /refused the access key/.test(cfg.last_error), alerted: Boolean(cfg.alerted) } : null,
@@ -379,7 +498,7 @@ export function cloudSyncBrief() {
 }
 
 function keyConfig(device, salt, kdf, key) {
-  return { device, salt: salt.toString('base64'), kdf, key_enc: encrypt(key.toString('base64'), KEY_AAD), enabled_at: nowIso(), last_upload_at: null, last_hash: null, last_attempt_at: null, last_error: null };
+  return { device, salt: salt.toString('base64'), kdf, key_enc: encrypt(key.toString('base64'), KEY_AAD), enabled_at: nowIso(), last_upload_at: null, last_hash: null, last_attempt_at: null, last_error: null, pending_since: null };
 }
 
 export const MISMATCH = 'This passphrase doesn’t open the copies already in your Cloud Runner';
@@ -431,7 +550,9 @@ export async function enableCloudSync({ passphrase, device, newPassphrase = fals
     }
   }
   const salt = crypto.randomBytes(16);
-  setRaw(CONFIG, keyConfig(name, salt, KDF, await deriveKey(passphrase, salt, KDF)));
+  const next = keyConfig(name, salt, KDF, await deriveKey(passphrase, salt, KDF));
+  setRaw(CONFIG, next);
+  stopUpload();
   addEvent(null, 'connection', 'Cloud sync turned on');
   try {
     await backUpNow({ force: true });
@@ -445,6 +566,7 @@ export async function enableCloudSync({ passphrase, device, newPassphrase = fals
 export function disableCloudSync() {
   if (config()) {
     setRaw(CONFIG, undefined);
+    stopUpload();
     addEvent(null, 'connection', 'Cloud sync turned off');
   }
   return cloudSyncView();
@@ -457,8 +579,10 @@ export async function listCloudBackups() {
   return r.backups.slice(0, 50).map(cleanDetails).filter(Boolean).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''));
 }
 
-/** Deletes every copy in the cloud. With sync still on, the next hourly check uploads a new one. */
+/** Deletes every copy in the cloud. With sync still on, the next check uploads a new one. */
 export async function deleteCloudBackups() {
+  // One going up now would land after the rest were deleted.
+  while (inFlight) await inFlight.promise.catch(() => {});
   const r = await call(connection(), 'DELETE');
   const n = Number.isSafeInteger(r?.deleted) ? r.deleted : null;
   const cfg = config();
@@ -482,11 +606,8 @@ export function keepThroughRestore() {
   return row ? [kept(row)].filter(Boolean) : [];
 }
 
-/**
- * Replaces everything here with a copy from the cloud, like restoring a backup file, keeping the Cloud Runner
- * connection. keepSyncing turns sync on (or keeps it on) with the copy's passphrase.
- */
-export async function restoreFromCloud({ id, passphrase, keepSyncing = true } = {}) {
+/** Fetches a copy, checks it arrived whole and opens it with its passphrase. */
+async function openCopy({ id, passphrase }) {
   if (typeof id !== 'string' || !ID.test(id)) throw new HttpError(400, 'Choose a backup to restore.');
   checkPassphrase(passphrase);
   const conn = connection();
@@ -508,10 +629,28 @@ export async function restoreFromCloud({ id, passphrase, keepSyncing = true } = 
   } catch {
     throw new HttpError(400, 'That backup can’t be read.');
   }
+  return { backup, conn, salt, kdf, key, device: str(r.device, 80) };
+}
+
+/** What restoring a copy would bring and replace, without changing anything. */
+export async function previewFromCloud({ id, passphrase } = {}) {
+  const { backup, device } = await openCopy({ id, passphrase });
+  return { ...previewBackup(backup), from: device };
+}
+
+/**
+ * Replaces everything here with a copy from the cloud, like restoring a backup file, keeping the Cloud Runner
+ * connection. keepSyncing turns sync on (or keeps it on) with the copy's passphrase. beforeReplace runs once the copy is
+ * open and checked, just before anything here is replaced, and can refuse by throwing.
+ */
+export async function restoreFromCloud({ id, passphrase, keepSyncing = true, beforeReplace = () => {} } = {}) {
+  const { backup, conn, salt, kdf, key, device } = await openCopy({ id, passphrase });
+  await beforeReplace(backup);
   const counts = restoreBackup(backup, { keep: [kept(conn.row)].filter(Boolean) });
   if (keepSyncing) {
     const prev = config();
     setRaw(CONFIG, keyConfig(isOn(prev) ? prev.device : defaultDevice(), salt, kdf, key));
+    stopUpload();
   }
-  return { ...counts, from: str(r.device, 80) };
+  return { ...counts, from: device };
 }

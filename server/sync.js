@@ -13,6 +13,7 @@ import { AdapterError, addDays, cleanCount, nowIso, startOfUtcDay, startOfUtcMon
 import { stillBlocked } from './blocked.js';
 import { parseTask, upsertTask } from './ingest.js';
 import { maybeCloudSync } from './cloud-sync.js';
+import { maybeLocalBackup } from './local-backups.js';
 import { maybeSendStats } from './cloud-stats.js';
 
 /**
@@ -197,6 +198,11 @@ async function tick() {
     console.error('[acc] retention:', err);
   }
   maybeCheckForUpdate(getSettings());
+  try {
+    maybeLocalBackup(); // only with a schedule you chose; a failure is recorded and alerted there
+  } catch (err) {
+    console.error('[acc] local backup:', err);
+  }
   try {
     maybeCloudSync(); // runs on its own; failures are recorded and alerted there
   } catch (err) {

@@ -4,6 +4,7 @@ import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
 import { createChanges } from './features/changes.js';
+import { createBackups } from './features/backups.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -2032,7 +2033,7 @@ const VIEWS = {
         <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a copy</button>
           ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
         ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">
-          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations and settings. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
+          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, and the backups and recovery points on this computer. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
           <div class="form-row"><div class="field"><label for="er-pass">Your password</label><input class="input" id="er-pass" name="password" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="er-confirm">Type DELETE to confirm</label><input class="input" id="er-confirm" name="confirm" autocomplete="off" required pattern="DELETE" spellcheck="false"></div></div>
           <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
@@ -2174,6 +2175,7 @@ const VIEWS = {
           <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a backup</button>
             <label class="btn ${d.demo ? 'disabled' : ''}">${ICON.folder}Restore from a backup…<input type="file" accept="application/json,.json" data-action-change="backup-file" hidden ${dis}></label></div>
           <div id="restore-confirm"></div>
+          ${localBackups.block(d)}
         </section>
 
         ${cloudSyncCard(d)}
@@ -2555,7 +2557,7 @@ function syncStanding(c) {
   if (err?.signin) return { tone: 'warn', text: 'Cloud sync: sign in again' };
   if (err && (!err.retrying || err.alerted)) return { tone: 'warn', text: 'Cloud sync needs attention' };
   if (err) return { tone: 'retry', text: `Backup: trying again ${dueIn(c.next_at)}` };
-  if (c.pending) return { tone: 'pending', text: `Changes back up ${dueIn(c.next_at)}` };
+  if (c.pending || c.status?.changes) return { tone: 'pending', text: `Changes back up ${dueIn(c.next_at)}` };
   if (c.last_upload_at) return { tone: 'ok', text: `Backed up ${rel(c.last_upload_at)}` };
   return { tone: 'pending', text: 'First backup soon' };
 }
@@ -2572,10 +2574,27 @@ function syncNow(c, st) {
     ? ['<span class="spin"></span>', 'Backing up now…', `Encrypting and uploading a copy from ${dev}.`]
     : st.tone === 'ok'
       ? [ICON.check, `Backed up ${esc(rel(c.last_upload_at))}`, `From ${dev}. Your next change goes up a couple of minutes after you make it.`]
-      : c.pending
+      : c.pending || c.last_upload_at
         ? [ICON.clock, `Your changes go up ${esc(dueIn(c.next_at))}`, `${c.last_upload_at ? `${last} ` : ''}RunFex waits a moment, so a burst of changes goes up as one copy.`]
         : [ICON.clock, `The first copy goes up ${esc(dueIn(c.next_at))}`, `From ${dev}.`];
   return `<div class="sync-now tone-${st.tone}" role="status">${icon}<div><b>${head}</b><span>${sub}</span></div></div>`;
+}
+
+/** The facts behind the status: last copy, last try, what's waiting, what happens next and what you need to do. */
+function syncFacts(c) {
+  const s = c.status;
+  if (!s || s.state === 'off') return '';
+  const time = (iso) => (iso ? `${esc(rel(iso))} <span class="faint">(${esc(when(iso))})</span>` : 'Never');
+  const facts = [
+    ['Last successful copy', time(s.last_success_at)],
+    ['Last try', `${time(s.last_attempt_at)}${s.last_attempt_at ? (s.failed ? ', it failed' : ', it worked') : ''}`],
+    ['Not backed up yet', s.running ? 'Checking…' : s.changes ? 'Changes since the last copy' : 'Nothing'],
+    [s.failed ? 'Tries again' : 'Next check', s.running ? 'Running now' : esc(dueIn(s.next_at))],
+    ['Size', s.size == null ? 'Not known yet' : `${esc(fmtBytes(s.size))} of ${esc(fmtBytes(s.max_size))} at most`],
+    ['What you need to do', s.action ? esc(s.action) : 'Nothing'],
+  ];
+  return `<dl class="sync-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    ${s.near_limit ? '<div class="callout warn small">This copy is close to the most your runner keeps. Keep finished work for less time in Privacy &amp; data, or delete large tasks and conversations.</div>' : ''}`;
 }
 
 /** Usage stats on the runner's Overview page (server/cloud-stats.js): on or off, and how the last send went. */
@@ -2611,7 +2630,7 @@ function cloudSyncCard(d) {
   // A refused key (revoked in the runner, say) is fixed by signing in again, which makes a new one.
   const refused = [c.connection.error, c.enabled ? c.last_error : null].some((e) => e && REFUSED_KEY.test(e));
   if (refused) status = `<div class="callout warn small">Your runner no longer accepts this computer’s access key, so nothing can back up. Sign in again to connect.</div>${runnerLinkBlock(c, d, { again: true })}`;
-  else if (c.enabled) status = syncNow(c, st);
+  else if (c.enabled) status = `${syncNow(c, st)}${syncFacts(c)}`;
   else if (S.cloudBackups?.length) {
     // Just connected on a new computer: say what's there, so the next step is plain.
     const from = [...new Set(S.cloudBackups.map((b) => b.device).filter(Boolean))].slice(0, 3);
@@ -2633,7 +2652,7 @@ function cloudSyncCard(d) {
     ${S.cloudSetupOpen && !c.enabled ? cloudSetupForm(c) : `<div class="form-actions">${actions}</div>`}
     ${S.cloudBackups ? cloudBackupsList(d) : ''}
     ${cloudStatsBlock(c, d)}
-    <p class="fine">Changes go up a couple of minutes after you make them, anything else once an hour, and a last copy when RunFex quits or updates. It uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key, so there’s nothing else to paste. The runner keeps the newest five copies, and one a day for the week before.</p>`);
+    <p class="fine">Changes go up a couple of minutes after you make them, anything else once an hour, and a last copy when RunFex quits or updates. It uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key, so there’s nothing else to paste. The runner keeps the newest five copies, and one a day for the week before, from all your computers together. Each computer keeps its own data: copies are never merged.</p>`);
 }
 
 /** Signing in to your runner with Google instead of pasting a key (server/cloud-link.js), or the wait while you allow it. */
@@ -2757,7 +2776,8 @@ function cloudRestoreForm(b) {
       <div class="field"><label for="cr-password">Your RunFex password</label><input class="input" id="cr-password" name="password" type="password" autocomplete="current-password" required></div>
     </div>
     <label class="switch"><span><span class="switch-label">Keep backing up this computer</span><span class="faint small">With the same passphrase, so your computers share one set of copies.</span></span><input type="checkbox" name="keep_syncing" checked></label>
-    <div class="form-actions"><button class="btn danger" type="submit">Replace with this copy</button><button class="btn ghost" type="button" data-action="cloud-restore-cancel">Cancel</button></div>
+    <div data-preview></div>
+    <div class="form-actions"><button class="btn danger" type="submit">Replace with this copy</button><button class="btn" type="button" data-action="cloud-preview">See what’s inside</button><button class="btn ghost" type="button" data-action="cloud-restore-cancel">Cancel</button></div>
     <div class="error-text" data-error></div>
   </form>`;
 }
@@ -4736,11 +4756,7 @@ const FORMS = {
     S.cloudSyncAt = Date.now();
     S.cloudRestoreId = null;
     S.cloudBackups = null;
-    S.local = null;
-    S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
-    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
-    await load({ force: true });
-    renderPage();
+    await afterRestore(r);
   },
   async erase(fd) {
     if (fd.confirm !== 'DELETE') throw new Error('Type DELETE, in capitals, to confirm.');
@@ -5277,11 +5293,7 @@ const ACTIONS = {
       throw err;
     }
     S.pendingRestore = null;
-    S.local = null;
-    S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
-    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${standing.restoredNote(r)}`);
-    await load({ force: true });
-    renderPage();
+    await afterRestore(r);
   },
   'cancel-restore'() {
     S.pendingRestore = null;
@@ -6154,6 +6166,20 @@ Object.assign(FORMS, standing.forms);
 // What a task changed in its folder, and Put back (features/changes.js).
 const changes = createChanges({ S, esc, ICON, api, toast, load, plural, fmtNum, rel, when, openTask });
 Object.assign(ACTIONS, changes.actions);
+// Backups on this computer, and the preview before a restore (features/backups.js).
+const localBackups = createBackups({ S, esc, ICON, api, toast, plural, rel, when, fmtBytes, dueIn, restored: afterRestore });
+Object.assign(ACTIONS, localBackups.actions);
+Object.assign(FORMS, localBackups.forms);
+
+/** After everything was replaced with a backup: nothing read earlier is kept, and the page is drawn again. */
+async function afterRestore(r) {
+  localBackups.changed();
+  S.local = null;
+  S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
+  toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
+  await load({ force: true });
+  renderPage();
+}
 
 async function onClick(e) {
   const pal = e.target.closest('[data-pal]');
@@ -6241,9 +6267,11 @@ async function onChange(e) {
         <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
         It has ${plural(b.integrations?.length ?? 0, 'tool')}, ${plural(b.tasks?.length ?? 0, 'task')} and ${plural(b.assistant_threads?.length ?? 0, 'conversation')}.
         They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
+        <div data-preview></div>
         ${standing.restoreNote(b.standing)}
         <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
         <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
+      localBackups.previewFile($('#restore-confirm [data-preview]'), b);
     } catch (err) {
       toast(err instanceof SyntaxError ? 'That file isn’t valid JSON.' : err.message, true);
     }
