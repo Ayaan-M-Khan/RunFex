@@ -1,4 +1,4 @@
-// Times the dashboard and Statistics over made-up tasks: node scripts/measure-dashboard.mjs 1000 100000
+// Times the dashboard, Statistics and its files over made-up tasks: node scripts/measure-dashboard.mjs 1000 100000
 // It works in its own temporary folder and deletes it. Results: docs/performance.md.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +23,7 @@ if (!process.env.MEASURE) {
   const { db, tx } = await import('../server/db.js');
   const { buildState } = await import('../server/state.js');
   const { buildStats } = await import('../server/stats.js');
+  const { buildPeriod, historyCsv } = await import('../server/period.js');
   const { listAutomations } = await import('../server/automations.js');
   const now = Date.now();
   const iso = (ms) => new Date(ms).toISOString();
@@ -61,6 +62,6 @@ if (!process.env.MEASURE) {
     return `${xs.sort((a, b) => a - b)[2].toFixed(1)} ms`;
   };
   const s = buildState();
-  console.log(`${n.toLocaleString('en-US')} tasks: dashboard ${median(buildState)}, statistics ${median(() => buildStats())}, automations ${median(listAutomations)}; ${s.tasks.length} listed, ${Math.round(JSON.stringify(s).length / 1024)} KB`);
+  console.log(`${n.toLocaleString('en-US')} tasks: dashboard ${median(buildState)}, statistics ${median(() => buildStats())}, automations ${median(listAutomations)}, over time ${[30, 365].map((days) => `${median(() => buildPeriod({ days, project: null }))} (${days} days)`).join(' and ')}, task history file ${median(() => historyCsv({ days: 365, project: null }))}; ${s.tasks.length} listed, ${Math.round(JSON.stringify(s).length / 1024)} KB`);
   db.close();
 }

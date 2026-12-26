@@ -197,3 +197,32 @@ test('the demo’s figures agree with each other, on any day', () => {
     }
   }
 });
+
+test('over the web: signed in only, tables and files answer, and a wrong choice is explained', async () => {
+  const { startServer } = await import('../server/app.js');
+  const srv = await startServer({ port: 0 });
+  try {
+    let cookie = '';
+    const get = (url) => fetch(`http://127.0.0.1:${srv.port}${url}`, { headers: { 'x-acc-request': '1', cookie } });
+    for (const url of ['/api/stats/period', '/api/stats/period/csv?by=ais', '/api/stats/history/csv', '/api/demo/stats/period']) assert.equal((await get(url)).status, 401, url);
+    const made = await fetch(`http://127.0.0.1:${srv.port}/api/auth/setup`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-acc-request': '1' }, body: JSON.stringify({ username: 'owner', password: 'Correct-Horse-Battery-42', setupCode: srv.setupCode }) });
+    assert.equal(made.status, 200);
+    cookie = made.headers.get('set-cookie').split(';')[0];
+    const real = await (await get('/api/stats/period?days=7')).json();
+    assert.deepEqual([real.days, real.demo], [7, undefined]);
+    assert.equal((await (await get('/api/demo/stats/period?days=90')).json()).demo, true);
+    for (const [url, name] of [...VIEWS.map((v) => [`/api/stats/period/csv?days=365&by=${v}`, `RunFex-statistics-${v}-`]), ['/api/stats/history/csv?days=365', 'RunFex-tasks-']]) {
+      const r = await get(url);
+      assert.equal(r.status, 200, url);
+      assert.match(r.headers.get('content-type'), /^text\/csv/);
+      assert.ok(r.headers.get('content-disposition').includes(`filename="${name}`), url);
+    }
+    for (const url of ['/api/stats/period?days=31', '/api/stats/period/csv?by=constructor', '/api/stats/period?project=a&project=b', '/api/stats/history/csv?days=x']) {
+      const r = await get(url);
+      assert.equal(r.status, 400, url);
+      assert.match((await r.json()).error, /^Choose/);
+    }
+  } finally {
+    srv.close();
+  }
+});

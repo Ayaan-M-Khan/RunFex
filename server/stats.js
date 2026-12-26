@@ -155,6 +155,17 @@ export function ratingsCard() {
   };
 }
 
+/** What a task of several AIs kept: whether it was an AI team or Ask all, and its steps. */
+export function teamDetail(detail) {
+  let d = null;
+  try {
+    d = JSON.parse(detail ?? 'null');
+  } catch {
+    // unreadable: it still counts as a run, without its steps
+  }
+  return { mode: d?.mode === 'compare' ? 'compare' : 'team', stages: Array.isArray(d?.stages) ? d.stages.filter((s) => s && typeof s === 'object') : [] };
+}
+
 /** Your Good and Not good ratings of each AI's work from `since` up to `before` (UTC days). */
 export const ratingTotals = (since, before = '9999-12-31') => db.prepare('SELECT engine, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? AND at < ? GROUP BY engine')
   .all(`${since}T00:00:00.000Z`, `${before}T00:00:00.000Z`);
@@ -183,14 +194,9 @@ export function performanceOf(tasks, ratings) {
     }
     teamRuns += 1;
     if (t.status === 'completed') teamDurations.push(runMs(t));
-    let d = null;
-    try {
-      d = JSON.parse(t.detail ?? 'null');
-    } catch {
-      d = null;
-    }
-    const builder = d?.stages?.find((s) => s.key === 'build')?.engine;
-    for (const s of d?.stages ?? []) {
+    const stages = t.stages ?? teamDetail(t.detail).stages;
+    const builder = stages.find((s) => s.key === 'build')?.engine;
+    for (const s of stages) {
       if (s.status !== 'done' && s.status !== 'failed') continue;
       if (s.kept) continue; // done in an earlier attempt, which counted it
       if (s.role === 'check') continue; // the check step is RunFex running your command, not an AI

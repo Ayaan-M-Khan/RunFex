@@ -11,7 +11,7 @@ import { db, getSettings } from './db.js';
 import { adapters } from './adapters/index.js';
 import { CATEGORIES, ROUTES_KEPT } from './router.js';
 import { demoSource } from './demo-period.js';
-import { ENGINE_LABEL, ENGINE_VENDOR, csvCell, performanceOf, ratingTotals } from './stats.js';
+import { ENGINE_LABEL, ENGINE_VENDOR, csvCell, performanceOf, ratingTotals, teamDetail } from './stats.js';
 import { counting, enabledTools, firstDays, usageBetween } from './usage.js';
 import { HttpError, addDays, mean, median, rowTokens, runMs, startOfUtcDay, storedTags, sumField, sumNullable, utcDay, wasCancelled } from './util.js';
 
@@ -156,15 +156,8 @@ export function buildPeriod({ days, project }, now = new Date(), source = live) 
   const rated = new Map(source.taskRatings().map((r) => [r.id, r]));
   const ratings = (list) => ({ rated_good: list.filter((t) => rated.get(t.id)?.up && !rated.get(t.id).down).length, rated_poor: list.filter((t) => rated.get(t.id)?.down).length });
 
-  const stagesOf = (t) => {
-    try {
-      const d = JSON.parse(t.detail ?? 'null');
-      return { mode: d?.mode === 'compare' ? 'compare' : 'team', stages: Array.isArray(d?.stages) ? d.stages : [] };
-    } catch {
-      return { mode: 'team', stages: [] };
-    }
-  };
-  const teamwork = tasks.filter((t) => t.runner === 'team').map((t) => ({ ...t, ...stagesOf(t) }));
+  const teamwork = tasks.filter((t) => t.runner === 'team');
+  for (const t of teamwork) Object.assign(t, teamDetail(t.detail)); // read once, for this and for each AI's record
   const teams = [...groupBy(teamwork, (t) => t.mode)].map(([mode, list]) => {
     const first = list.map((t) => t.stages.find((s) => s.key === 'review' && s.verdict && !s.kept)).filter(Boolean);
     const broke = groupBy(list.filter((t) => t.status === 'failed' && !wasCancelled(t)).map((t) => t.stages.find((s) => s.status === 'failed')).filter(Boolean), (s) => String(s.label ?? s.key));
