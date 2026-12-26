@@ -17,7 +17,7 @@ process.env.CODEX_HOME = path.join(tmp, 'codex');
 process.env.FAKE_CLAUDE_LOG = path.join(tmp, 'claude-calls.log');
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 
-const { db, getRaw, setRaw } = await import('../server/db.js');
+const { db, getRaw, getSettings, setRaw } = await import('../server/db.js');
 const { claudeCode, codex } = await import('../server/adapters/local.js');
 const { readFeed } = await import('../server/adapters/cloud-runner.js');
 const { claudeClient, setClaudeClientForTests } = await import('../server/claude.js');
@@ -25,13 +25,15 @@ const { runCliEngine } = await import('../server/engines.js');
 const { listEngines, chooseEngine } = await import('../server/engine-list.js');
 const { startServer } = await import('../server/app.js');
 const { nearestProject } = await import('../server/folders.js');
-const { COMPANIES, ENGINE_IDS, LOCAL_ONLY, LOCAL_ONLY_STOPPED, companyOf, refusal } = await import('../server/sending.js');
+const { COMPANIES, ENGINE_IDS, LOCAL_ONLY, LOCAL_ONLY_STOPPED, companyOf, cutSignal, refusal, stoppedByYou } = await import('../server/sending.js');
 const { demoDisclosure, disclosureView, projectEngines, saveDisclosure, saveProjectEngines, visibleTo } = await import('../server/disclosure.js');
 const { cancelClaudeTask, followUpTask, retryClaudeTask, startClaudeTask } = await import('../server/runner.js');
 const { setTeamTestHooks, startTeamTask, teamLineup } = await import('../server/team.js');
 const { createAutomation, runAutomation, runDueAutomations } = await import('../server/automations.js');
 const { createThread, dashboardSnapshot, sendMessage, threadView } = await import('../server/assistant.js');
-const { refreshSummary } = await import('../server/summary.js');
+const { ACTION_TOOLS } = await import('../server/assistant-tools.js');
+const { restoredSettings } = await import('../server/settings-rules.js');
+const { maybeRefreshSummary, refreshSummary } = await import('../server/summary.js');
 const { syncIntegration } = await import('../server/sync.js');
 const { runnerEndpoint, maybeCloudSync } = await import('../server/cloud-sync.js');
 const { maybeSendStats } = await import('../server/cloud-stats.js');
@@ -482,3 +484,102 @@ function refusalWithout(fn) {
     setRaw('disclosure', raw);
   }
 }
+
+test('the summary waits for the notice on an existing install too, while your automations keep running', async () => {
+  setRaw('disclosure', null); // from before the notice existed
+  assert.deepEqual([disclosureView().seen, disclosureView().new_install], [false, false]);
+  await nothingSent(async () => {
+    const s = await refreshSummary();
+    assert.deepEqual([s.source, s.error], ['rules', undefined]);
+    await maybeRefreshSummary();
+  });
+  const a = createAutomation({ name: 'Mine', prompt: 'Report', mode: 'task', schedule: { every: 'hour', at: '00:30' } });
+  db.prepare('UPDATE automations SET next_run_at = ? WHERE id = ?').run(new Date(Date.now() - 60_000).toISOString(), a.id);
+  runDueAutomations();
+  const task = db.prepare('SELECT last_task_id AS id FROM automations WHERE id = ?').get(a.id).id;
+  assert.ok(task, 'it ran without waiting for the notice');
+  await done(task);
+  db.prepare('DELETE FROM automations').run();
+  // OK on the notice starts it, unless you turned it off there.
+  const settings = getRaw('settings') ?? {};
+  try {
+    setRaw('settings', { ...settings, summary_mode: 'rules' });
+    await nothingSent(async () => {
+      await call('PUT', '/api/disclosure', { seen: true });
+      assert.equal((await refreshSummary()).source, 'rules');
+    });
+    // A backup can turn the AI summary off, not on.
+    assert.equal(restoredSettings(getSettings(), { summary_mode: 'ai' }).summary_mode, 'rules');
+    assert.equal(restoredSettings({ ...getSettings(), summary_mode: 'ai' }, { summary_mode: 'rules' }).summary_mode, 'rules');
+  } finally {
+    setRaw('settings', settings);
+  }
+  assert.equal((await refreshSummary()).source, 'ai');
+});
+
+test('a damaged saved value never lets more out, and the app still opens', () => {
+  setRaw('disclosure', { seen_at: now, allowed: 'all' });
+  for (const id of ENGINE_IDS) assert.ok(refusal(id), id);
+  setRaw('disclosure', { seen_at: now, allowed: ['codex', 'made-up', 7], projects: [null, { folder: 5 }, { engines: ['codex'] }, { folder: site, engines: 'codex' }, { folder: other, engines: ['codex', 'x'] }], local_only: 0 });
+  assert.equal(refusal('codex'), null);
+  assert.ok(refusal('claude-code'));
+  assert.ok(refusal('codex', site), 'a project list that can’t be read allows nobody');
+  assert.equal(refusal('codex', other), null);
+  assert.ok(buildState().generated_at);
+  setRaw('disclosure', { local_only: 'true' });
+  assert.equal(refusal('codex'), LOCAL_ONLY);
+  setRaw('disclosure', 'junk');
+  assert.equal(refusal('codex'), null);
+});
+
+/** The restores above left the tools to be connected again. */
+const reconnect = () => db.prepare("UPDATE integrations SET status = 'ok', enabled = 1, last_error = NULL WHERE adapter IN ('claude-code', 'codex')").run();
+
+test('"Stay with the same company" also holds for a retry, a follow-up and a task the chat starts', async () => {
+  const start = ACTION_TOOLS.find((t) => t.name === 'start_claude_task');
+  reconnect();
+  only('claude-api');
+  const t = startClaudeTask({ name: 'Mine', instructions: 'Write a haiku' });
+  await done(t.id);
+  saveDisclosure({ allowed: ['codex'], same_company: true });
+  await nothingSent(async () => {
+    for (const f of [() => retryClaudeTask(t.id), () => followUpTask(t.id, 'Now write tests for it'), () => start.run({ name: 'X', instructions: 'y' }, 'claude-api')]) {
+      assert.throws(f, /has gone to Anthropic/);
+    }
+  });
+  saveDisclosure({ allowed: ['claude-code', 'codex'] });
+  assert.equal(row(followUpTask(t.id, 'Debug this crash').task_id).runner, 'claude-code', 'the same company’s other AI may');
+  assert.equal(retryClaudeTask(t.id, { engine: 'codex' }).runner, 'codex', 'you can still choose another');
+  assert.equal(startClaudeTask({ name: 'New', instructions: 'Debug this crash', engine: 'codex' }).runner, 'codex');
+});
+
+test('an AI in the chat can’t start several AIs for you when you chose to be asked', () => {
+  reconnect();
+  const tool = (n) => ACTION_TOOLS.find((t) => t.name === n);
+  const before = db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n;
+  const { lastInsertRowid } = db.prepare("INSERT INTO tasks(integration_id, external_id, name, status, runner, kind, detail, created_at, updated_at) VALUES(?, 'team-x', 'T', 'failed', 'team', 'team', '{}', ?, ?)").run(db.prepare("SELECT id FROM integrations WHERE adapter = 'claude-assistant'").get().id, now, now);
+  saveDisclosure({ confirm_many: true });
+  for (const mode of ['team', 'compare']) assert.throws(() => tool('start_team_task').run({ goal: 'Build', mode }), /chose to be asked/);
+  assert.throws(() => tool('retry_claude_task').run({ task_id: Number(lastInsertRowid) }), /chose to be asked/);
+  db.prepare('DELETE FROM tasks WHERE id = ?').run(lastInsertRowid);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, before);
+});
+
+test('Ask all and AI teams stopped by local-only mode say so, aren’t handed on, and don’t count against an automation', async () => {
+  const ready = (id) => ({ id, label: COMPANIES[id].label, ready: true, kind: 'cli' });
+  const ran = [];
+  setTeamTestHooks({ engines: [ready('claude-code'), ready('codex')], runStage: (engine) => (ran.push(engine), new Promise((_, no) => { cutSignal().addEventListener('abort', () => no(new Error(LOCAL_ONLY_STOPPED))); })) });
+  const alerts = () => db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE title LIKE '%Pick one%'").get().n;
+  for (const mode of ['compare', 'team']) {
+    ran.length = 0;
+    const t = startTeamTask({ goal: 'Pick one', mode });
+    await waitFor(() => ran.length === (mode === 'team' ? 1 : 2));
+    saveDisclosure({ local_only: true });
+    saveDisclosure({ local_only: false }); // on and straight off again: what was stopped still isn't sent elsewhere
+    const end = await done(t.id);
+    assert.equal(end.status, 'failed');
+    assert.ok(stoppedByYou(end.error), end.error);
+    assert.equal(ran.length, mode === 'team' ? 1 : 2);
+  }
+  assert.equal(alerts(), 0, 'you did it, so there’s no alert');
+});

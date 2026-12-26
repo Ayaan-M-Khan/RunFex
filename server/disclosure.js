@@ -107,12 +107,15 @@ export function projectEngines(folder) {
 }
 
 // ── The notice about what's sent ──
-/** Called when the account is made: a new install, so the daily summary isn't written by an AI until you've seen what's sent. */
+/** Called when the account is made: a new install, so the notice comes with your first request. */
 export const noteNewInstall = () => write({ new_install: true, seen_at: null });
-/** Whether something nobody asked for just now (the daily summary) may go to an AI. */
+/**
+ * Whether something nobody asked for (the daily summary) may go to an AI: only once you've said OK to the notice, on a
+ * new install and on one from before the notice alike. Automations don't wait for it: you set those up yourself.
+ */
 export const mayAct = () => {
   const s = read();
-  return !s.local_only && !(s.new_install && !s.seen_at);
+  return !s.local_only && Boolean(s.seen_at);
 };
 
 // ── Automations ──

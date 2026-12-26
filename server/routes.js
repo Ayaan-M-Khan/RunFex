@@ -309,7 +309,7 @@ export function apiRoutes(app) {
   app.put('/api/disclosure', (req, res) => {
     const view = saveDisclosure(req.body);
     // The summary changes hands at once: built by rules in local-only mode, and by an AI once that's allowed.
-    if ('local_only' in req.body || 'allowed' in req.body) refreshSummary().catch((err) => console.error('[acc] summary:', err));
+    if (['local_only', 'allowed', 'seen'].some((k) => k in req.body)) refreshSummary().catch((err) => console.error('[acc] summary:', err));
     res.json(view);
   });
   app.put('/api/disclosure/project', (req, res) => res.json(saveProjectEngines(req.body?.folder, req.body?.engines)));

@@ -13,6 +13,7 @@ import { cancelClaudeTask, retryClaudeTask, startClaudeTask } from './runner.js'
 import { startTeamTask } from './team.js';
 import { listEngines } from './engine-list.js';
 import { mayRead, visibleTo } from './disclosure.js';
+import { read as sendingRules } from './sending.js';
 
 export class ToolInputError extends Error {}
 
@@ -159,6 +160,13 @@ export const READ_TOOLS = [
   },
 ];
 
+/** With "Ask before sending to several AIs" on, an AI can't start that by itself: the question is on the page (features/disclosure.js). */
+function askedFirst() {
+  if (sendingRules().confirm_many && listEngines().filter((e) => e.ready).length > 1) {
+    throw new ToolInputError('The person chose to be asked before something goes to several AIs, and you can’t ask for them here. Suggest starting it from the Overview or the Tasks page, where RunFex asks.');
+  }
+}
+
 export const ACTION_TOOLS = [
   {
     name: 'set_tool_budget',
@@ -224,10 +232,10 @@ export const ACTION_TOOLS = [
       folder: { type: 'string', description: 'Optional. The full path of the folder or git repository to work in, exactly as the person gave it.' },
     }, ['name', 'instructions']),
     label: (i) => `Started task “${String(i.name ?? '').slice(0, 80)}”`,
-    run(input) {
+    run(input, engine) {
       let t;
       try {
-        t = startClaudeTask({ name: text(input.name, 'name', 80), instructions: text(input.instructions, 'instructions', 2000), folder: typeof input.folder === 'string' && input.folder.trim() ? input.folder.trim() : null });
+        t = startClaudeTask({ from: engine, name: text(input.name, 'name', 80), instructions: text(input.instructions, 'instructions', 2000), folder: typeof input.folder === 'string' && input.folder.trim() ? input.folder.trim() : null });
       } catch (err) {
         throw new ToolInputError(err.message);
       }
@@ -244,6 +252,7 @@ export const ACTION_TOOLS = [
     }, ['goal']),
     label: (i) => `${i.mode === 'compare' ? 'Asked all AIs' : 'Started an AI team task'}: “${String(i.goal ?? '').split('\n')[0].slice(0, 70)}”`,
     run(input) {
+      askedFirst();
       let t;
       try {
         t = startTeamTask({ goal: text(input.goal, 'goal', 4000), mode: input.mode === 'compare' ? 'compare' : 'team' });
@@ -265,14 +274,20 @@ export const ACTION_TOOLS = [
     description: 'Run a finished or failed background task of the assistant again with the same instructions.',
     input_schema: obj({ task_id: { type: 'integer' } }, ['task_id']),
     label: (i) => `Restarted task #${i.task_id}`,
-    run: (input) => retryClaudeTask(id(input.task_id, 'task_id')),
+    run(input) {
+      const taskId = id(input.task_id, 'task_id');
+      if (db.prepare('SELECT runner FROM tasks WHERE id = ?').get(taskId)?.runner === 'team') askedFirst();
+      return retryClaudeTask(taskId);
+    },
   },
 ];
 
 export const definition = ({ name, description, input_schema }) => ({ name, description, input_schema });
 
-/** Runs one tool call and returns a tool_result block plus what the UI shows. */
-/** `engine`: the AI that asked, which isn't shown the work of projects that don't allow it (disclosure.js). */
+/**
+ * Runs one tool call and returns a tool_result block plus what the UI shows. `engine`: the AI that asked, which isn't
+ * shown the work of projects that don't allow it (disclosure.js).
+ */
 export async function runTool(tools, block, { engine = null } = {}) {
   const tool = tools.find((t) => t.name === block.name);
   const input = block.input && typeof block.input === 'object' ? block.input : {};

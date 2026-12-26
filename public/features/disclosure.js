@@ -20,18 +20,23 @@ export function createDisclosure(h) {
   const readyIds = () => (S.data?.engines ?? []).filter((e) => e.ready).map((e) => e.id);
   const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
+  /** ", now part of …", for a company that belongs to another. */
+  const owner = (ids, c) => {
+    const id = ids.find((x) => company(x) === c && companies()[x]?.owner);
+    return id ? `, ${companies()[id].owner}` : '';
+  };
   /** "Anthropic (Claude Code), OpenAI (Codex) and Google (Gemini CLI)": each company once, with its AIs. */
   function names(ids) {
     const by = new Map();
     for (const id of uniq(ids)) by.set(company(id), [...(by.get(company(id)) ?? []), label(id)]);
-    return inWords([...by].map(([c, ais]) => `${c} (${ais.join(', ')})`));
+    return inWords([...by].map(([c, ais]) => `${c} (${ais.join(', ')}${owner(ids, c)})`));
   }
   /** Where a company passes it on, for the AIs that do. */
   const alsoNote = (ids) => uniq(ids).filter((id) => companies()[id]?.also).map((id) => ` ${label(id)} passes it to ${companies()[id].also}.`).join('');
 
   // ── Dialogs ──
-  /** A question in its own window over the page, so a form open underneath keeps what you typed. Resolves to the button's value, or '' when closed. */
-  function ask(title, body, buttons) {
+  /** A question in its own window over the page, so a form open underneath keeps what you typed. Resolves to the button's value, or '' when closed. `read` gets the window as it closes. */
+  function ask(title, body, buttons, read = () => {}) {
     return new Promise((resolve) => {
       const box = document.createElement('dialog');
       box.className = 'send-dialog';
@@ -40,6 +45,7 @@ export function createDisclosure(h) {
         <div class="form-actions">${buttons.map(([value, text, kind], i) => `<button class="btn ${kind ?? ''}" value="${value}" ${i ? '' : 'autofocus'}>${esc(text)}</button>`).join('')}</div></form>`;
       box.addEventListener('keydown', (e) => e.stopPropagation()); // Escape closes this, not the panel underneath
       box.addEventListener('close', () => {
+        read(box);
         box.remove();
         resolve(box.returnValue);
       });
@@ -59,20 +65,34 @@ export function createDisclosure(h) {
   };
 
   let open = null;
-  /** The notice, once. `first`: something is about to be sent, so it can be called off. Resolves to whether to go on. */
+  /**
+   * The notice, once. `first`: something is about to be sent, so it can be called off. Only OK
+   * counts as having seen it: closing it, or going to Settings first, shows it again next time. Resolves to whether to go on.
+   */
   function notice(first) {
     open ??= (async () => {
       const ids = readyIds();
       const to = ids.length ? ids : Object.keys(companies());
+      const was = S.data.settings?.summary_mode !== 'rules';
+      const autos = S.data.automations.filter((a) => a.enabled && a.schedule?.every !== 'manual').length;
+      let summary = was;
       const pick = await ask(first ? 'Before your first request to an AI' : 'What leaves this computer', `
         <p>RunFex runs on this computer, but the AIs don’t. What you send one goes to the company behind it, under your own account with that company:</p>
-        <ul>${uniq(to.map(company)).map((c) => `<li><b>${esc(c)}</b> · ${esc(to.filter((id) => company(id) === c).map(label).join(', '))}</li>`).join('')}</ul>
+        <ul>${uniq(to.map(company)).map((c) => `<li><b>${esc(c)}</b> · ${esc(to.filter((id) => company(id) === c).map(label).join(', ') + owner(to, c))}</li>`).join('')}</ul>
         ${alsoNote(to) ? `<p class="muted small">${esc(alsoNote(to).trim())}</p>` : ''}
         <p>That includes what you type, the files you attach, the earlier messages in the same chat, your standing instructions, and dashboard data the AI looks up, such as task names and usage. An AI working in a folder can read the files there.</p>
-        <p>The daily summary and scheduled automations send things too, without asking each time.</p>
+        <label class="switch"><span><span class="switch-label">Write the daily summary with AI</span><span class="faint small">Every few hours, by itself, it sends an AI your tools’ names, status and errors, task names, spending and budgets. Off, or until you press ${first ? 'Continue' : 'OK'}, it’s built on this computer.</span></span><input type="checkbox" name="summary" ${was ? 'checked' : ''}></label>
+        <p>${autos ? `Your ${autos === 1 ? 'scheduled automation' : `${autos} scheduled automations`} ${autos === 1 ? 'keeps' : 'keep'} running as you set ${autos === 1 ? 'it' : 'them'} up, and ${autos === 1 ? 'sends' : 'send'} things without asking each time. You can pause ${autos === 1 ? 'it' : 'them'} on the Automations page.` : 'Automations you schedule send things too, without asking each time.'}</p>
         <p class="muted small">In Settings you can choose which AIs are allowed, for everything or for one project, or turn on local-only mode so nothing goes to an AI.</p>`,
-      first ? [['ok', 'Continue', 'primary'], ['settings', 'Open settings'], ['', 'Cancel', 'ghost']] : [['ok', 'OK', 'primary'], ['settings', 'Open settings']]);
-      if (!first || pick) await save({ seen: true });
+      first ? [['ok', 'Continue', 'primary'], ['settings', 'Open settings'], ['', 'Cancel', 'ghost']] : [['ok', 'OK', 'primary'], ['settings', 'Open settings']], (box) => (summary = box.querySelector('[name="summary"]').checked));
+      if (pick === 'ok') {
+        // Before the notice counts as seen, so no summary goes out if you turned it off here.
+        if (summary !== was) {
+          await h.api('/api/settings', { method: 'PUT', body: { summary_mode: summary ? 'ai' : 'rules' } });
+          if (S.data.settings) S.data.settings.summary_mode = summary ? 'ai' : 'rules';
+        }
+        await save({ seen: true });
+      }
       if (pick === 'settings') goSettings();
       return pick === 'ok';
     })().finally(() => (open = null));
@@ -114,7 +134,7 @@ export function createDisclosure(h) {
     const ids = await several(path, body);
     if (ids.length < 2) return;
     const go = await ask(`Send this to ${ids.length} AIs?`, `<p>It goes to ${esc(names(ids))}.${esc(alsoNote(ids))}</p>
-      <p class="muted small">If one can’t do its part, another AI you allow may take over. You turned this question on in Settings → What leaves this computer.</p>`, [['ok', 'Send', 'primary'], ['', 'Cancel', 'ghost']]);
+      <p class="muted small">If one can’t do its part, another AI you allow${D().same_company ? ' from the same company' : ''} may take over. You turned this question on in Settings → What leaves this computer.</p>`, [['ok', 'Send', 'primary'], ['', 'Cancel', 'ghost']]);
     if (go !== 'ok') stop();
   }
 
@@ -147,11 +167,11 @@ export function createDisclosure(h) {
     const team = d.team?.lineup;
     const fixed = d.engine_choice !== 'auto' ? d.engine?.id : null;
     const what = 'Each run sends this prompt, any dashboard data the AI asks for, and files it reads in the folder you choose';
-    if (!ids.length) return `${what}. Scheduled runs go while you’re away.`;
+    if (!ids.length) return `${what}.`;
     const to = mode === 'compare' ? `to all of these: ${names([...ids.slice(0, 6), ...(team ? [team.builder.id] : [])])}`
       : mode === 'team' ? `to the AI team, which passes its work between ${names(Object.values(team ?? {}).map((e) => e.id))}`
         : fixed ? `to ${names([fixed])}` : `to the AI best suited to it: ${ids.length > 1 ? 'one of ' : ''}${names(ids)}`;
-    return `${mode === 'compare' ? what.replace(', any dashboard data the AI asks for, and files it reads in the folder you choose', '') : what} ${to}. Scheduled runs go while you’re away, without asking.`;
+    return `${mode === 'compare' ? what.replace(', any dashboard data the AI asks for, and files it reads in the folder you choose', '') : what} ${to}.`;
   }
   document.addEventListener('change', (e) => {
     const box = e.target.matches?.('[data-auto-mode]') && document.getElementById('au-sends');
@@ -216,8 +236,8 @@ export function createDisclosure(h) {
       <div class="send-list"><b class="small">Allowed AIs</b>
         <div class="send-ais" role="group" aria-label="Allowed AIs">${checks(s.companies, s.allowed, () => true, 'data-action-change="sending-allowed"', dis)}</div>
         <p class="faint small">An AI that isn’t ticked gets nothing, even if it’s connected. A step it’s already working on finishes.</p></div>
-      ${sw('confirm_many', 'Ask before sending to several AIs', 'Ask all and AI teams name the companies and wait for your OK when you start one. Scheduled runs don’t ask.')}
-      ${sw('same_company', 'Stay with the same company', 'When an AI can’t finish, or Automatic would switch AIs in a chat, the work won’t go to another company by itself. You can still choose one.')}
+      ${sw('confirm_many', 'Ask before sending to several AIs', 'Ask all and AI teams name the companies and wait for your OK when you start one. An AI in the chat can’t start one for you. Scheduled runs don’t ask.')}
+      ${sw('same_company', 'Stay with the same company', 'When an AI can’t finish, or Automatic would switch AIs in a chat, a retry or a follow-up, the work won’t go to another company by itself. You can still choose one.')}
       <div class="send-list"><b class="small">For one project</b>
         ${own.length ? `<div class="rows">${own.map((p) => `<div class="row"><div class="row-main"><span class="stand-folder">${esc(p.folder)}</span><div class="row-sub">${esc(p.engines.length ? `Only ${inWords(p.engines.map(label))}` : 'No AI')}</div></div>
           <div class="row-end"><button type="button" class="btn small" data-action="project-ais" data-folder="${esc(p.folder)}" aria-label="Change the AIs for ${esc(p.folder)}" ${dis}>Edit</button></div></div>`).join('')}</div>` : ''}
@@ -228,7 +248,7 @@ export function createDisclosure(h) {
   /** One checkbox an AI, with its company. */
   function checks(list, on, may, attr, dis) {
     return Object.entries(list).map(([id, c]) => `<label class="send-ai ${may(id) ? '' : 'off'}"><input type="checkbox" name="ai" value="${esc(id)}" ${attr} ${on.includes(id) && may(id) ? 'checked' : ''} ${may(id) ? dis : 'disabled'}>
-      <span class="min0">${esc(c.label)}<span class="faint small block">${esc(may(id) ? `${c.company}${c.also ? `, and ${c.also}` : ''}` : 'Not allowed in Settings')}</span></span></label>`).join('');
+      <span class="min0">${esc(c.label)}<span class="faint small block">${esc(may(id) ? `${c.company}${c.owner ? `, ${c.owner}` : ''}${c.also ? `, and ${c.also}` : ''}` : 'Not allowed in Settings')}</span></span></label>`).join('');
   }
 
   // ── A project ──
@@ -249,7 +269,7 @@ export function createDisclosure(h) {
         <p class="stand-folder">${esc(folder)}</p>
         <p class="muted small">Tasks, AI teams and automations in this folder, or in a folder inside it, go only to the AIs you tick. If a folder inside it has its own list, that one counts there. The other AIs don’t see this project’s tasks in your dashboard data either.</p>
         <div class="send-ais" role="group" aria-label="Allowed AIs">${checks(s.companies, from?.engines ?? s.allowed, (id) => s.allowed.includes(id), '', '')}</div>
-        <p class="help">Tick none to keep every AI out. A task started in a folder around this one follows that folder’s list, and can read the files in here.</p>
+        <p class="faint small">Tick none to keep every AI out. A task started in a folder around this one follows that folder’s list, and can read the files in here.</p>
         <div class="form-actions"><button class="btn primary" type="submit">Save</button>
           ${own ? `<button class="btn" type="button" data-action="project-ais-remove" data-folder="${esc(folder)}">Remove this list</button>` : ''}</div>
         <div class="error-text" data-error></div>

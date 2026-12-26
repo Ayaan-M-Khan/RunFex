@@ -175,7 +175,7 @@ export function chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, ren
     againRow(items) {
       const open = Boolean(S.chat.againOpen);
       return `<div class="again-row"><button type="button" class="btn small ghost" data-action="again-menu" aria-expanded="${open}">Ask another AI</button>${open
-        ? `<span class="again-list" role="group" aria-label="Which AI should answer the same message">${others(items).map((e) => `<button type="button" class="chip" data-action="ask-again" data-engine="${esc(e.id)}" title="${esc(`Sends your message, its files and the chat so far to ${company(e.id)}`)}">${engineLogo(e, 'xs')}${esc(e.label)}</button>`).join('')}</span>` : ''}</div>`;
+        ? `<span class="again-list" role="group" aria-label="Which AI should answer the same message">${others(items).map((e) => `<button type="button" class="chip" data-action="ask-again" data-engine="${esc(e.id)}" title="${esc(`Sends your message, its files and the chat so far to ${company(e.id)}`)}">${engineLogo(e, 'xs')}${esc(e.label)} <span class="faint">${esc(company(e.id))}</span></button>`).join('')}</span>` : ''}</div>`;
     },
     /** For chatMarkdown: the files on a message, by name only. */
     markdownFiles: (it) => (it.files?.length ? [`*Attached: ${it.files.map((f) => `${f.name} (${fileSize(f.size)})`).join(', ')}*`, ''] : []),

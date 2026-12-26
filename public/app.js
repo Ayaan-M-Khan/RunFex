@@ -3361,6 +3361,7 @@ function openAutomation(a = {}) {
       <div class="field"><label for="au-prompt">What should it do each time?</label><textarea class="input" id="au-prompt" name="prompt" rows="5" maxlength="4000" required placeholder="Summarize last week’s AI usage and flag anything close to a limit.">${esc(a.prompt ?? '')}</textarea>
         <span class="help">Write it as you would for a one-off task. The AI starts fresh each run.</span>
         <span class="help" id="au-sends" aria-live="polite">${esc(sending.automationNote(mode))}</span>
+        <span class="help">Runs without you there. Some plans limit scheduled use or use through other apps. If yours does, use an API key.</span>
         <span class="help">For a part that changes, write a blank like {{topic}}: you’re asked for it each time you run it. {{date}} and {{weekday}} fill themselves in.</span>
         <span class="help au-found" id="au-found" aria-live="polite">${blanksNote(a.prompt ?? '', s.every, { esc })}</span></div>
       <div class="field"><label>How it runs</label>
