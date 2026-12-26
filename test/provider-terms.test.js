@@ -104,7 +104,7 @@ test('signing out forgets what you typed and opened; Delete everything forgets a
   assert.doesNotThrow(() => forgetAll(() => { throw new Error('blocked'); }));
 
   const app = read('public/app.js');
-  assert.match(app.slice(app.indexOf('async erase(fd)'), app.indexOf("async 'follow-up'(fd")), /\/api\/privacy\/erase[\s\S]*forgetAll\(\)/);
+  assert.match(app.slice(app.indexOf('async erase(fd'), app.indexOf("async 'follow-up'(fd")), /\/api\/privacy\/erase[\s\S]*forgetAll\(\)/);
   assert.match(app.slice(app.indexOf('async logout()'), app.indexOf("async 'refresh-summary'")), /forgetPersonal\(\)/);
 });
 

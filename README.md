@@ -103,14 +103,19 @@ The desktop app keeps its data in `%APPDATA%\RunFex\data`. Versions before 1.33.
 - **Alerts** are grouped by day, with **All** and **Unread**, **Mark all as read**, and **Clear read** (it asks first; unread alerts stay, and a cleared alert isn't raised again as new). A task's finished alert has **Open task**. **Snooze** (the clock on an alert) hides one for an hour or until 8 am tomorrow; it comes back unread, and **Bring back now** returns every snoozed alert at once. The window's title counts unread alerts.
 - **Downloads as CSV** (usage, ratings) put a ' before any cell that starts like a spreadsheet formula, so a tool or task name can't run as one.
 
-Build the installer:
+### Build from source
+
+Everything the app is made of is in this repository. You can try the interface without any AI account: after setup, turn on **Show demo data** in **Settings → Appearance, demo and account**. AI work uses a provider you connect, under its own terms and prices. The optional Cloud Runner is a separate app; only RunFex's side of it is here.
 
 Use Node.js 24.15 or later in the 24.x line (or a supported 22.22.2+/26+ release)
 for the build tools. The server's runtime requirement remains Node.js 22.13+.
 
 ```bash
-npm install
-npm run dist
+git clone https://github.com/Ayaan-M-Khan/RunFex.git
+cd RunFex
+npm ci
+npm test
+npm run dist -- --publish never
 ```
 
 The app and installer use the version from [package.json](package.json). Published installer versions appear on the [Releases page](../../releases).

@@ -47,6 +47,14 @@ what its license is, then run:
 npm run licenses:check
 ```
 
+## Sharing your own build
+
+Keep [LICENSE](LICENSE), `THIRD_PARTY_NOTICES.md` and the Electron and Chromium
+notices with it; `npm run licenses:verify-package -- <unpacked app folder>` checks.
+If you publish a fork, give it its own name, logo, app ID, data folder and update
+address first, so it can't replace someone's RunFex or be replaced by it. See
+[Windows compatibility](docs/runfex-compatibility.md).
+
 ## Never commit
 
 Keys, tokens, passwords, `.env` files, RunFex's `data` folder, backups or other
