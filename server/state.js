@@ -105,6 +105,15 @@ function changeSummary(s) {
   return c ? { files: c.files ?? 0, added: c.added ?? 0, removed: c.removed ?? 0, put_back: c.put_back?.files ?? 0 } : null;
 }
 
+/**
+ * The tools whose tokens and requests add up to the totals, out of those that are on. The assistant's own Claude
+ * requests are also in an Anthropic Admin integration's figures; count them once. months.js uses the same rule.
+ */
+export function countedOnce(enabled) {
+  const hasAnthropicApi = enabled.some((t) => t.adapter === 'anthropic');
+  return enabled.filter((t) => !(hasAnthropicApi && t.adapter === 'claude-assistant'));
+}
+
 /** Everything the UI renders, in one payload. The demo payload (demo.js) has the same shape. */
 export function buildState(now = new Date()) {
   const settings = getSettings();
@@ -191,9 +200,7 @@ export function buildState(now = new Date()) {
 
   const enabled = tools.filter((t) => t.enabled);
   const enabledIds = new Set(enabled.map((t) => t.id));
-  // The assistant's own Claude requests are also in an Anthropic Admin integration's figures; count them once.
-  const hasAnthropicApi = enabled.some((t) => t.adapter === 'anthropic');
-  const counted = enabled.filter((t) => !(hasAnthropicApi && t.adapter === 'claude-assistant'));
+  const counted = countedOnce(enabled);
   const isToday = (iso) => iso?.startsWith(today);
   const count = (status) => tasks.filter((t) => t.status === status && enabledIds.has(t.integration_id)).length;
 
