@@ -69,3 +69,11 @@ export async function startOnPort(startServer, port) {
     return startServer({ host: '127.0.0.1', port: 0 });
   }
 }
+
+/** What quitting would stop, for its question: { message, many }, or null when nothing is running. */
+export function stillRunning({ tasks = 0, replies = 0 }) {
+  if (!tasks && !replies) return null;
+  const text = [tasks && `${tasks} task${tasks === 1 ? '' : 's'}`, replies && (replies === 1 ? '1 reply in the chat' : `${replies} replies in the chat`)].filter(Boolean).join(' and ');
+  const many = tasks + replies > 1;
+  return { message: `${text} ${many ? 'are' : 'is'} still running`, many };
+}

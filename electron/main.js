@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder, moveProfile } from './migrate.js';
 import { explainStartError } from '../server/start-error.js';
-import { startInstaller, startInstalledCopy, startOnPort } from './launch.js';
+import { startInstaller, startInstalledCopy, startOnPort, stillRunning } from './launch.js';
 import { guardNavigation, guardPermissions, openFolder } from './navigation.js';
 import { createNotifier } from './notify.js';
 import { problemText, watchPage } from './page-health.js';
@@ -175,6 +175,7 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
   let trayTimer = null;
   let quitting = false;
   let busyCount = () => 0;
+  let replyingCount = () => 0;
   let desktopSettings = () => ({});
   // With cloud sync on, a last copy goes up before the app quits or installs an update (server/cloud-sync.js).
   let backUpBeforeExit = async () => 'off';
@@ -214,11 +215,11 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
 
   /** Quitting from the tray stops running tasks, like closing the window does, so it asks the same way. */
   function quitFromTray() {
-    const busy = busyCount();
-    if (busy) {
+    const work = stillRunning({ tasks: busyCount(), replies: replyingCount() });
+    if (work) {
       const choice = dialog.showMessageBoxSync({
-        type: 'question', title: 'RunFex', message: `${busy} task${busy === 1 ? ' is' : 's are'} still running`,
-        detail: `If you quit, ${busy === 1 ? 'it stops' : 'they stop'}. What ${busy === 1 ? 'it has' : 'they have'} changed so far stays, and you can run ${busy === 1 ? 'it' : 'them'} again.`,
+        type: 'question', title: 'RunFex', message: work.message,
+        detail: `If you quit, ${work.many ? 'they stop' : 'it stops'}. What a task has changed so far stays, and you can run it again.`,
         buttons: ['Keep running', 'Quit anyway'], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (choice !== 1) return;
@@ -325,6 +326,7 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     const { runningCount } = await import('../server/runner.js');
     ({ stopAllRuns: stopRuns } = await import('../server/local/cli.js'));
     const { teamRunningCount } = await import('../server/team.js');
+    ({ replyingCount } = await import('../server/assistant.js'));
     ({ backUpBeforeExit } = await import('../server/cloud-sync.js'));
     busyCount = () => runningCount() + teamRunningCount();
     desktopSettings = () => getSettings().desktop ?? {};
@@ -396,13 +398,13 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
         hiddenBefore = true;
         return;
       }
-      const busy = busyCount();
-      if (!busy) return;
+      const work = stillRunning({ tasks: busyCount(), replies: replyingCount() });
+      if (!work) return;
       const choice = dialog.showMessageBoxSync(win, {
         type: 'question',
         title: 'RunFex',
-        message: `${busy} task${busy === 1 ? ' is' : 's are'} still running`,
-        detail: 'If you quit, they stop. In the background they keep going, and the app stays in the system tray until you quit it there.',
+        message: work.message,
+        detail: `If you quit, ${work.many ? 'they stop. In the background they keep going' : 'it stops. In the background it keeps going'}, and the app stays in the system tray until you quit it there.`,
         buttons: ['Keep running in the background', 'Quit anyway', 'Cancel'],
         defaultId: 0,
         cancelId: 2,
@@ -467,7 +469,7 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       globalThis.accInstallUpdate = async (file, asset) => {
         await backUpBeforeExit({ ms: 10_000 });
         await verifyInstaller(file, asset);
-        await handOffInstaller({ busyCount, launch: () => startInstaller(file, { spawnImpl: spawn }) });
+        await handOffInstaller({ busyCount: () => busyCount() + replyingCount(), launch: () => startInstaller(file, { spawnImpl: spawn }) });
         exitBackupDone = true;
         // Let the update request return while Setup waits for RunFex to exit.
         setTimeout(() => {

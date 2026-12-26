@@ -126,6 +126,7 @@ function keepLimits(live, next) {
     : next.prepare('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)').run(key, value));
   put(POINT_LIMITS, get(next, 'disclosure'));
   put('disclosure', get(live, 'disclosure'));
+  for (const row of ['app_version', 'update_result', 'update_attempt']) put(row, get(live, row)); // about the program, not your data
   if (JSON.parse(get(live, 'settings') ?? 'null')?.summary_mode === 'rules') {
     put('settings', JSON.stringify({ ...JSON.parse(get(next, 'settings') ?? 'null'), summary_mode: 'rules' }));
   }

@@ -34,6 +34,7 @@ export function dashboardSnapshot(engine = null) {
   return JSON.stringify({ overview: tool('get_overview'), tools: tool('list_tools'), tasks: tool('list_tasks', { limit: 25 }), alerts: tool('list_alerts', { unread_only: true }) });
 }
 import { HttpError, nowIso } from './util.js';
+import { assertTaskStartAllowed } from './update-state.js';
 
 const MAX_TURNS = 16;
 const MAX_THREADS = 50; // besides the ones you pinned
@@ -344,12 +345,16 @@ function cliRecorder(messages, emit, save) {
   };
 }
 
+/** How many conversations are being answered right now. */
+export const replyingCount = () => running.size;
+
 export function stopThread(id) {
   running.get(Number(id))?.abort();
 }
 
 /** Sends one message and streams the reply. Keeps going after the browser disconnects, so the reply is saved either way. */
 export async function sendMessage(id, text, emit, { engine: engineId, tried = [], handoff = null, files = [], again = false } = {}) {
+  assertTaskStartAllowed(); // the app is about to close for an update
   const row = threadRow(id);
   if (running.has(row.id)) throw new HttpError(409, 'The assistant is still answering in this conversation.');
   const messages = JSON.parse(row.messages);
