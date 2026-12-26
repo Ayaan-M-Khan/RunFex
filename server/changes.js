@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { folderBusy } from './folders.js';
 import { addEvent, db, tx } from './db.js';
 import { HttpError, nowIso } from './util.js';
 
@@ -67,6 +68,7 @@ const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
 export async function snapshot(root, limits = LIMITS) {
   const files = new Map();
   const folders = new Set();
+  const unreadable = new Set(); // an unknown path is never evidence that a file was absent
   let textLeft = limits.totalText;
   let dirs = 0;
   let stopped = false;
@@ -82,7 +84,8 @@ export async function snapshot(root, limits = LIMITS) {
     try {
       entries = await fs.promises.readdir(rel ? path.join(root, ...rel.split('/')) : root, { withFileTypes: true });
     } catch {
-      continue; // a folder that can't be read is skipped both times, so it never shows as changed
+      unreadable.add(rel);
+      continue;
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const subdirs = [];
@@ -106,9 +109,13 @@ export async function snapshot(root, limits = LIMITS) {
       try {
         st = await fs.promises.lstat(full);
       } catch {
+        unreadable.add(r);
         continue;
       }
-      if (!st.isFile()) continue;
+      if (!st.isFile()) {
+        unreadable.add(r);
+        continue;
+      }
       const entry = { size: st.size, mtime: st.mtimeMs, hash: null, text: null, exact: false, binary: false, large: st.size > limits.hashBytes, secret: isSecretFile(r) };
       if (!entry.large) {
         try {
@@ -131,7 +138,7 @@ export async function snapshot(root, limits = LIMITS) {
     // Pushed in reverse so they're read in name order.
     for (let i = subdirs.length - 1; i >= 0; i--) stack.push(subdirs[i]);
   }
-  return { root, files, folders, partial: stopped, lastKey: stopped ? lastKey : null, at: nowIso() };
+  return { root, files, folders, unreadable, partial: stopped || unreadable.size > 0, stopped, lastKey, at: nowIso() };
 }
 
 const splitLines = (s) => {
@@ -280,7 +287,16 @@ export function diffText(before, after, { maxLines = LIMITS.diffLines, maxD = LI
 export function compare(before, after, limits = LIMITS) {
   const out = [];
   // When a reading stopped early, a path past where it stopped wasn't missing: it just wasn't looked at.
-  const seen = (snap, p) => !snap.partial || orderKey(p) <= snap.lastKey;
+  const seen = (snap, p) => {
+    if (!snap.partial) return true;
+    if (snap.stopped && (snap.lastKey == null || orderKey(p) > snap.lastKey)) return false;
+    // A failed directory read covers its descendants, but not similarly named siblings.
+    if (snap.unreadable.has('')) return false;
+    for (let i = p.length; i > 0; i = p.lastIndexOf('/', i - 1)) {
+      if (snap.unreadable.has(p.slice(0, i))) return false;
+    }
+    return true;
+  };
   const paths = [...new Set([...before.files.keys(), ...after.files.keys()])].sort();
   for (const p of paths) {
     const a = before.files.get(p);
@@ -388,14 +404,12 @@ export async function recordChanges(taskId) {
   }
 }
 
-/**
- * The files a running task has changed in its folder so far (paths relative to it), from its first reading. Empty
- * when the task isn't being tracked. The AI team's check step uses it to see whether what a check runs was changed.
- */
+/** Include scan coverage so the team can ask before running a check on incomplete information. */
 export async function changedSoFar(taskId) {
   const before = active.get(taskId);
-  if (!before) return [];
-  return compare(before, await snapshot(before.root)).map((c) => c.path);
+  if (!before) return { paths: [], partial: true };
+  const after = await snapshot(before.root);
+  return { paths: compare(before, after).map((c) => c.path), partial: before.partial || after.partial };
 }
 
 /** Drops a reading without keeping anything, for a task that never ran (handed to another AI before it started). */
@@ -415,7 +429,13 @@ function putBackBlocked(t, summary) {
   if (summary.imported) return 'Changes imported from a backup cannot be put back.';
   if (t.status === 'running' || t.status === 'queued') return 'It’s still running. Put back its changes when it finishes.';
   if (parse(t.detail)?.access === 'git') return 'It ran git, so its work may be committed or pushed. Undo it with git instead.';
-  if ([...active.values()].some((s) => samePath(s.root, summary.folder))) return 'Another task is working in this folder. Put back when it finishes.';
+  // The queue holds the folder during both scans as well as the run, including nested projects.
+  try {
+    if (folderBusy(summary.folder) || [...active.values()].some((s) => samePath(s.root, summary.folder)))
+      return 'Another task is working in this folder. Put back when it finishes.';
+  } catch {
+    return 'RunFex couldn’t check whether this folder is in use. Try again when it’s accessible.';
+  }
   return null;
 }
 
@@ -487,8 +507,8 @@ function target(root, rel) {
     try {
       const st = fs.lstatSync(dir);
       if (st.isSymbolicLink() || !st.isDirectory()) return null;
-    } catch {
-      /* not there now: created as a plain folder when the file comes back */
+    } catch (err) {
+      if (err.code !== 'ENOENT') return null;
     }
   }
   return full;
@@ -508,8 +528,8 @@ function checkNow(root, r) {
   let st = null;
   try {
     st = fs.lstatSync(full);
-  } catch {
-    st = null;
+  } catch (err) {
+    if (err.code !== 'ENOENT') return 'its current contents couldn’t be checked';
   }
   if (st && !st.isFile()) return 'it isn’t a plain file now';
   if (st && st.nlink > 1 && r.change !== 'added') return 'it has hard links, so writing it could change another file';
@@ -532,7 +552,8 @@ function putBackFile(root, r) {
     return null;
   }
   fs.mkdirSync(path.dirname(full), { recursive: true });
-  fs.writeFileSync(full, Buffer.from(r.before_text, 'utf8'));
+  // Never replace a file recreated between the check and the write.
+  fs.writeFileSync(full, Buffer.from(r.before_text, 'utf8'), { flag: r.change === 'deleted' ? 'wx' : 'w' });
   return null;
 }
 
@@ -568,7 +589,7 @@ export function putBack(taskId, { paths = null } = {}) {
     try {
       why = putBackFile(root, r);
     } catch (err) {
-      why = `Couldn’t change it: ${err.code === 'EBUSY' || err.code === 'EPERM' ? 'it’s open in another program, or read-only' : err.message}`;
+      why = err.code === 'EEXIST' ? 'a file with this name is there again' : `Couldn’t change it: ${err.code === 'EBUSY' || err.code === 'EPERM' ? 'it’s open in another program, or read-only' : err.message}`;
     }
     if (why) skipped.push({ path: r.path, why });
     else done.push(r.path);
