@@ -728,12 +728,8 @@ function carryOut(root, s, r, source) {
   return null;
 }
 
-/**
- * Puts back what a task changed in its folder: all of it, or the files in `paths`. Changed files get their earlier
- * contents, added files are deleted (and folders the task created, once empty), deleted files come back. A file you
- * changed since is left alone. Returns what was put back and what was left alone, with why.
- */
-export function putBack(taskId, { paths = null } = {}) {
+/** What Put back works with: the task, its folder as it is now and its files that weren't put back yet. Throws when it can't run. */
+function openPutBack(taskId, paths) {
   const t = db.prepare('SELECT id, name, integration_id, changes, detail, status FROM tasks WHERE id = ?').get(Number(taskId));
   if (!t) throw new HttpError(404, 'That task no longer exists.');
   const summary = parse(t.changes);
@@ -753,6 +749,37 @@ export function putBack(taskId, { paths = null } = {}) {
   const want = paths ? new Set(paths) : null;
   const rows = db.prepare('SELECT * FROM task_changes WHERE task_id = ? AND restored_at IS NULL ORDER BY path').all(t.id);
   if (want && !rows.some((r) => want.has(r.path))) throw new HttpError(404, 'That file isn’t in this task’s changes, or it was put back already.');
+  return { t, summary, root, want, rows };
+}
+
+/**
+ * What Put back would do right now, file by file, without changing anything: shown before you confirm. Every file is
+ * looked at again when putting back, so one that changes in between is still left alone.
+ */
+export function previewPutBack(taskId) {
+  const { summary, root, rows } = openPutBack(taskId, null);
+  const steps = planPutBack(root, summary, rows);
+  const of = (act) => steps.filter((s) => s.do === act).map((s) => s.path);
+  return {
+    folder: summary.folder,
+    restore: of('restore'),
+    remove: of('delete'),
+    recreate: of('recreate'),
+    move: steps.filter((s) => s.do === 'move').map((s) => ({ path: s.path, from: s.from })),
+    same: of('none'),
+    skip: steps.filter((s) => s.why).map((s) => ({ path: s.path, why: s.why })).sort((a, b) => (a.path < b.path ? -1 : 1)),
+    more: summary.more ?? 0, // changed too, but past the number of files kept per task: not touched
+  };
+}
+
+/**
+ * Puts back what a task changed in its folder: all of it, or the files in `paths`. Changed files get their earlier
+ * contents, added files are deleted (and the folders the task made for them, once empty), deleted files come back and
+ * moved ones go back where they were. A file you changed since is left alone. Returns what was put back and what was
+ * left alone, with why.
+ */
+export function putBack(taskId, { paths = null } = {}) {
+  const { t, summary, root, want, rows } = openPutBack(taskId, paths);
   const byPath = new Map(rows.map((r) => [r.path, r]));
   // Noted file by file, so stopping partway leaves nothing uncertain. The earlier copy has done its job once it's back.
   const now = nowIso();

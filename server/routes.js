@@ -10,7 +10,7 @@ import { evaluateAlerts } from './alerts.js';
 import { parseUsage, upsertUsage } from './ingest.js';
 import { AdapterError, HttpError, NOTE_MAX, cleanTags, nowIso } from './util.js';
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
-import { putBack, taskChanges } from './changes.js';
+import { previewPutBack, putBack, taskChanges } from './changes.js';
 import { ToolInputError } from './assistant-tools.js';
 import { cleanFiles } from './attachments.js';
 import { chooseEngine, listEngines } from './engine-list.js';
@@ -532,6 +532,8 @@ export function apiRoutes(app) {
   app.get('/api/projects', (req, res) => res.json(listProjects()));
   /** Opens a session again in its own app and folder, continuing it. */
   app.post('/api/sessions/:id/resume', (req, res) => res.json(resumeSession(req.params.id)));
+  /** What putting back all of a task's changes would do now, without doing it. */
+  app.get('/api/tasks/:id/put-back', (req, res) => res.json(previewPutBack(req.params.id)));
   /** Puts back what a task changed in its folder: all of it, or the files listed (changes.js). */
   app.post('/api/tasks/:id/put-back', (req, res) => res.json(putBack(req.params.id, { paths: req.body?.paths ?? null })));
   /** The desktop app opens the folder a task worked in, in File Explorer. */

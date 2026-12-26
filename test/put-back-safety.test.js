@@ -11,7 +11,7 @@ process.env.ACC_DB_PATH = ':memory:';
 process.env.ACC_MASTER_KEY = crypto.randomBytes(32).toString('hex');
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const { snapshot, compare, LIMITS, trackChanges, recordChanges, changedSoFar, taskChanges, putBack } = await import('../server/changes.js');
+const { snapshot, compare, LIMITS, trackChanges, recordChanges, changedSoFar, previewPutBack, taskChanges, putBack } = await import('../server/changes.js');
 const { claimFolder, folderBusy, folderHolder, releaseFolder } = await import('../server/folders.js');
 const { db } = await import('../server/db.js');
 
@@ -284,4 +284,25 @@ test('put back in a large project, with some files changed since', async () => {
   assert.deepEqual([r.put_back.length, r.skipped.length], [398, 2]);
   assert.equal(read(root, 'src/m399.js'), 'v1 399\n');
   assert.equal(read(root, 'src/m1.js'), 'yours\n');
+});
+
+test('the preview says what would happen to each file, changes nothing, and matches what then happens', async () => {
+  const root = project({ 'edit.txt': 'one\n', 'gone.txt': 'x\n', 'logo.png': BIN, 'mine.txt': 'a\n', 'back.txt': 'b\n', 'pic.png': BIN.subarray(1) });
+  const id = await taskThat(root, () => {
+    put(root, { 'edit.txt': 'two\n', 'gone.txt': null, 'mine.txt': 'b\n', 'back.txt': 'c\n', 'new/made.txt': 'new\n', 'pic.png': Buffer.from([0, 7]) });
+    fs.renameSync(at(root, 'logo.png'), at(root, 'new/logo.png'));
+  });
+  put(root, { 'mine.txt': 'yours\n', 'back.txt': 'b\n' });
+  const before = await snapshot(root);
+  const p = previewPutBack(id);
+  assert.deepEqual(compare(before, await snapshot(root)), []);
+  assert.deepEqual([p.restore, p.remove, p.recreate, p.move, p.same], [['edit.txt'], ['new/made.txt'], ['gone.txt'], [{ path: 'logo.png', from: 'new/logo.png' }], ['back.txt']]);
+  assert.deepEqual(p.skip.map((s) => s.path), ['mine.txt', 'pic.png']);
+  assert.equal(taskChanges(id).list.find((f) => f.path === 'mine.txt').edited, true);
+  const r = putBack(id);
+  assert.deepEqual(r.skipped, p.skip);
+  assert.deepEqual(r.put_back, ['back.txt', 'edit.txt', 'gone.txt', 'logo.png', 'new/logo.png', 'new/made.txt']);
+  const hold = claimFolder(root, 5);
+  assert.throws(() => previewPutBack(id), { status: 409 });
+  releaseFolder(hold);
 });
