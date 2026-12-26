@@ -397,6 +397,10 @@ export function demoState(now = new Date()) {
     shortcut: null,
     automations_paused: false,
     reviews: [],
+    budgets: [
+      { id: 1, scope: 'project', folder: 'C:\\Users\\alex\\projects\\website', automation_id: null, integration_id: null, period: 'month', measure: 'runs', amount: 40, action: 'ask', covers: 'website', limit_text: '40 runs a month', used_text: '31 runs', used: 31, quality: 'exact', why: null, pct: 77.5, reached: false },
+      { id: 2, scope: 'overall', folder: null, automation_id: null, integration_id: null, period: 'day', measure: 'usd', amount: 20, action: 'tell', covers: 'All tools', limit_text: '$20.00 a day', used_text: '$7.40', used: 7.4, quality: 'partial', why: 'Only tools that report cost. Subscriptions aren’t in it.', pct: 37, reached: false },
+    ].map((b) => ({ ...b, created_at: ago(20 * 1440), resets_at: null })),
     recent_folders: ['C:\\Users\\alex\\projects\\website', 'C:\\Users\\alex\\projects\\billing-service'],
     update: { ...updateView(), notes: null, can_install: false },
     task_kinds: { code: 'Coding', debug: 'Debugging', writing: 'Writing', research: 'Research', analysis: 'Analysis', planning: 'Planning', quick: 'Quick question', general: 'General' },

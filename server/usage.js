@@ -1,10 +1,18 @@
 /**
  * Which usage counts toward totals. Every page that adds tokens or requests across tools goes through here, so they
- * agree: tools that are on, and the assistant's own Claude requests once (countedOnce in state.js).
+ * agree: tools that are on, and the assistant's own Claude requests once (countedOnce below).
  */
 import { db } from './db.js';
-import { countedOnce } from './state.js';
 import { utcDay } from './util.js';
+
+/**
+ * The tools whose tokens and requests add up to the totals, out of those that are on. The assistant's own Claude
+ * requests are also in an Anthropic Admin integration's figures; count them once. `counting` below applies the same rule to other periods.
+ */
+export function countedOnce(enabled) {
+  const hasAnthropicApi = enabled.some((t) => t.adapter === 'anthropic');
+  return enabled.filter((t) => !(hasAnthropicApi && t.adapter === 'claude-assistant'));
+}
 
 const ON = 'integration_id IN (SELECT id FROM integrations WHERE enabled = 1)';
 

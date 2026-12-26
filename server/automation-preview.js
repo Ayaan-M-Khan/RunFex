@@ -12,6 +12,7 @@ import { standingFor } from './standing.js';
 import { whyNone } from './sending.js';
 import { cleanFolder, teamLineup } from './team.js';
 import { GIT_WORK, isolationProblem } from './workspaces.js';
+import { BudgetError, checkBudgets } from './budgets.js';
 import { isUpdateInstalling } from './update-state.js';
 
 const RUNS = 5;
@@ -96,6 +97,14 @@ export function previewAutomation(input, now = new Date()) {
   if (cur && !cur.enabled && scheduled && !used) warnings.push('This automation is off. Turn it on for these runs to happen.');
   if (chain.length && ['review', 'branch'].includes(isolation)) warnings.push(`“${chain[0].name}” starts as soon as a run completes, before you’ve reviewed its changes, so it won’t see them.`);
   if (chain.length && !chain[0].on) warnings.push(`“${chain[0].name}” is off, so it won’t run after this one.`);
+  if (who && scheduled) {
+    try {
+      checkBudgets({ by: 'schedule', team: mode === 'team', engines: who.engines.map((e) => e.id), folder, automationId: cur?.id ?? null }, now);
+    } catch (err) {
+      if (!(err instanceof BudgetError)) throw err;
+      warnings.push(`${err.over_budget.map((b) => `${b.covers} has reached its limit of ${b.limit}`).join(', and ')}. Scheduled runs wait until it has room.`);
+    }
+  }
   if (isUpdateInstalling()) warnings.push('RunFex is installing an update. Nothing starts until it’s done.');
 
   const standing = standingFor(folder);

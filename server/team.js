@@ -35,10 +35,12 @@ import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } fr
 import { changedInCopy, enterCopy, folderToHold, handTo, keepResults, neverRan } from './workspace-review.js';
 import { cleanIsolation, createWorkspace, getWorkspace, isUnresolved, isolationProblem, notFor, quickBranchCheck } from './workspaces.js';
 import { profileFor, usualWay } from './profiles.js';
+import { checkBudgets, teamStop } from './budgets.js';
+import { noteRun, noteTask } from './run-usage.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
 import { STAYED, checkSend, stoppedByYou, stoppedLocally, mayMove, movedNote, whyNone, DisclosureError } from './sending.js';
 import { CANCELLED, throwIfStopped } from './outcome.js';
-import { HttpError, nowIso } from './util.js';
+import { HttpError, cleanUsage, nowIso } from './util.js';
 
 export { ROLES, cleanFolder }; // where they've always been imported from
 
@@ -275,9 +277,9 @@ const MAX_COMPARE = 6;
 /**
  * Creates an AI team task and starts it, or queues it behind the one that's running.
  * mode 'team' splits the work by role; mode 'compare' ("Ask all") has every ready AI answer the same request on its
- * own, then the builder combines the answers into one.
+ * own, then the builder combines the answers into one. `by`, `agreed`: as for an assistant task (runner.js).
  */
-export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, retryOf = null, check = undefined, isolation: wanted = undefined, includeChanges = true, workspace = null }) {
+export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, retryOf = null, check = undefined, isolation: wanted = undefined, includeChanges = true, workspace = null, by = 'you', agreed = false, automationId = null }) {
   assertTaskStartAllowed();
   if (typeof goal !== 'string' || !goal.trim()) throw new HttpError(400, 'Describe what the team should do.');
   if (goal.length > 4000) throw new HttpError(400, 'Keep the goal under 4,000 characters.');
@@ -306,10 +308,11 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
   }
   const integ = assistantIntegration();
   if (!integ.enabled) throw new HttpError(409, 'The built-in assistant tool is turned off on the AI Tools page.');
+  const answering = (hooks.engines ?? listEngines()).filter((e) => e.ready).slice(0, MAX_COMPARE);
+  const passed = checkBudgets({ by, agreed, team: mode === 'team', engines: mode === 'team' ? Object.values(lineup).map((e) => e.id) : answering.map((e) => e.id), folder: dir, automationId });
   const text = goal.trim();
   const name = (givenName ?? text.split('\n')[0]).replace(/\s+/g, ' ').slice(0, 80);
   const copy = isolation ? workspace ?? createWorkspace({ folder: dir, isolation, include: includeChanges, name }) : null;
-  const answering = (hooks.engines ?? listEngines()).filter((e) => e.ready).slice(0, MAX_COMPARE);
   const prev = previous?.result ? { task_id: previous.task_id ?? null, name: String(previous.name ?? '').slice(0, 80), request: previous.request ?? null, result: previous.result } : undefined;
   const detail = mode === 'compare'
     ? {
@@ -339,16 +342,20 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
             ? { key: s.key, label: s.label, role: s.role, engine: k.engine, engine_label: k.engine_label, status: 'done', kept: true, started_at: k.started_at, finished_at: k.finished_at, verdict: k.verdict, output: k.output, note: 'Kept from the earlier attempt.' }
             : { key: s.key, label: s.label, role: s.role, engine: who.id, engine_label: who.label, status: 'pending' };
         }),
+        ...(passed.length ? { passed_limits: passed } : {}), // limits you agreed to pass when you started it
+        ...(automationId ? { automation_id: automationId } : {}),
         ...(resumedFrom ? { resumed_from: resumedFrom } : retryOf ? { retry_of: retryOf } : {}),
       };
   const now = nowIso();
+  const key = `team-${randomToken(6)}`;
   const { lastInsertRowid } = db
     .prepare(
       `INSERT INTO tasks(integration_id, external_id, name, description, status, progress, runner, kind, detail, category, created_at, updated_at)
        VALUES(?, ?, ?, ?, 'queued', NULL, 'team', 'team', ?, ?, ?, ?)`,
     )
-    .run(integ.id, `team-${randomToken(6)}`, name, dir ? `${text}\n\nFolder: ${dir}` : text, JSON.stringify(detail), kind.category, now, now);
+    .run(integ.id, key, name, dir ? `${text}\n\nFolder: ${dir}` : text, JSON.stringify(detail), kind.category, now, now);
   const id = Number(lastInsertRowid);
+  noteTask({ key, folder: dir, automationId, now });
   if (copy) handTo(copy, id);
   logRoute(mode === 'compare' ? 'compare' : 'team', {
     engine: lineup.builder,
@@ -442,17 +449,23 @@ function newlyChanged(before, after) {
   return (after.files ?? []).filter((f) => was.get(f.path) !== f.hash).length + [...was.keys()].filter((p) => !after.paths.includes(p)).length;
 }
 
-async function runStage(engineId, { system, prompt, access, folder, signal, confine = false, project = folder }) {
+async function runStage(engineId, { system, prompt, access, folder, signal, confine = false, project = folder, key = null }) {
   checkSend(engineId, project); // runCliEngine and claudeClient check it too: this also covers a stage run by a test
-  if (hooks.runStage) return hooks.runStage(engineId, { system, prompt, access, folder, signal });
+  const onUsage = (u) => key && noteRun(key, engineId, u);
+  if (hooks.runStage) return hooks.runStage(engineId, { system, prompt, access, folder, signal, onUsage });
   if (engineId !== 'claude-api') {
-    const out = await runCliEngine(engineId, { system, prompt, access, folder, signal, confine, project, timeoutMs: STAGE_TIMEOUT_MS });
+    const out = await runCliEngine(engineId, { system, prompt, access, folder, signal, confine, project, timeoutMs: STAGE_TIMEOUT_MS, onUsage });
     return out.text.trim();
   }
   // The Claude API engine: one request, no file access.
-  const msg = await claudeClient()
-    .messages.stream({ model: MODEL, max_tokens: 32000, system, messages: [{ role: 'user', content: prompt }], cache_control: { type: 'ephemeral' } }, { signal })
-    .finalMessage();
+  let msg = null;
+  try {
+    msg = await claudeClient()
+      .messages.stream({ model: MODEL, max_tokens: 32000, system, messages: [{ role: 'user', content: prompt }], cache_control: { type: 'ephemeral' } }, { signal })
+      .finalMessage();
+  } finally {
+    onUsage(cleanUsage(msg?.usage));
+  }
   recordUsage(msg.usage, msg.model);
   if (msg.stop_reason === 'refusal') throw new Error('Claude declined this part of the task.');
   return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
@@ -486,6 +499,9 @@ async function execute(id, lock) {
       recordProgress(id, def.to);
       return s.output;
     }
+    // Between two steps, never during one: a limit you set may say no further step starts (budgets.js).
+    const limit = teamStop({ key: t.external_id, engine: s.engine, folder: d.folder, automationId: d.automation_id, passed: d.passed_limits });
+    if (limit) throw Object.assign(new Error(limit), { limit: true });
     Object.assign(s, { status: 'running', started_at: nowIso() });
     save(id, { progress: def.from, step: `${def.verb} · ${s.engine_label}`, detail: d });
     recordProgress(id, def.from);
@@ -501,7 +517,7 @@ async function execute(id, lock) {
       try {
         throwIfStopped(ctrl.signal);
         stillReady(s, d.folder);
-        const output = await runStage(s.engine, { system, prompt: `${prompt}${begun}`, access, folder: cwd, project: d.folder, confine: Boolean(d.workspace), signal: ctrl.signal });
+        const output = await runStage(s.engine, { system, prompt: `${prompt}${begun}`, access, folder: cwd, project: d.folder, confine: Boolean(d.workspace), signal: ctrl.signal, key: t.external_id });
         if (!output) throw new Error(`${s.engine_label} returned nothing.`);
         Object.assign(s, { status: 'done', finished_at: nowIso(), output: output.slice(0, OUTPUT_LIMIT) });
         break;
@@ -656,9 +672,11 @@ async function execute(id, lock) {
     }
     const failed = d.stages.find((s) => s.status === 'failed');
     const stopped = isAbort(err) || ctrl.signal.aborted;
-    const error = stopped ? CANCELLED : `${failed ? `${failed.label} (${failed.engine_label}) failed: ` : ''}${claudeErrorMessage(err)}`;
+    const error = stopped ? CANCELLED : err.limit ? err.message : `${failed ? `${failed.label} (${failed.engine_label}) failed: ` : ''}${claudeErrorMessage(err)}`;
     await keepResults(id, d); // a stage that failed or was cancelled may have changed files already
-    if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error, outcome: stopped ? 'cancelled' : null, detail: d });
+    if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error, outcome: stopped || err.limit ? 'cancelled' : null, detail: d });
+    // Your limit stopped it, not a failure: nothing follows from it, but you're told.
+    if (err.limit && !stopped && taskRow(id)) notify({ kind: 'limit_reached', severity: 'warn', title: `AI team stopped at a limit: ${t.name}`, body: `${err.message} You can pick up where it stopped.`, dedupe: `budget-stop:${id}` });
   } finally {
     active.delete(id);
     pump();
@@ -678,6 +696,7 @@ export const straggleWait = (secondDoneAfterMs, minMs = MIN_GRACE_MS) => Math.ma
 async function executeCompare(id, d, ctrl, standing) {
   const answers = d.stages.filter((s) => s.key.startsWith('answer-'));
   const merge = d.stages.find((s) => s.key === 'merge');
+  const taskKey = taskRow(id)?.external_id ?? null;
   let finishedCount = 0;
   // Each answer can be stopped on its own, so one slow AI doesn't hold up the others' combined answer.
   const stops = new Map(answers.map((s) => [s.key, new AbortController()]));
@@ -694,7 +713,7 @@ async function executeCompare(id, d, ctrl, standing) {
       Object.assign(s, { status: 'running', started_at: nowIso() });
       save(id, { detail: d });
       try {
-        const out = await runStage(s.engine, { system: withStanding(ANSWER_SYSTEM, standing), prompt: `Request from the person:\n\n${goalText(d)}`, access: 'none', folder: null, signal: stops.get(s.key).signal });
+        const out = await runStage(s.engine, { system: withStanding(ANSWER_SYSTEM, standing), prompt: `Request from the person:\n\n${goalText(d)}`, access: 'none', folder: null, signal: stops.get(s.key).signal, key: taskKey });
         if (!out) throw new Error(`${s.engine_label} returned nothing.`);
         Object.assign(s, { status: 'done', finished_at: nowIso(), output: out.slice(0, OUTPUT_LIMIT) });
         answered += 1;
@@ -741,7 +760,7 @@ async function executeCompare(id, d, ctrl, standing) {
       for (;;) {
         try {
           stillReady(merge);
-          const out = await runStage(merge.engine, { system: withStanding(MERGE_SYSTEM, standing), prompt, access: 'none', folder: null, signal: ctrl.signal });
+          const out = await runStage(merge.engine, { system: withStanding(MERGE_SYSTEM, standing), prompt, access: 'none', folder: null, signal: ctrl.signal, key: taskKey });
           if (!out) throw new Error(`${merge.engine_label} returned nothing.`);
           Object.assign(merge, { status: 'done', finished_at: nowIso(), output: out.slice(0, OUTPUT_LIMIT) });
           break;
@@ -848,7 +867,7 @@ export function cancelTeamTask(id) {
  * it finished (say the plan and the build) are kept with what they wrote, and the rest run again, each with the AI
  * now best suited to it. Ask all always asks again.
  */
-export function retryTeamTask(id, { resume = false } = {}) {
+export function retryTeamTask(id, { resume = false, by = 'you', agreed = false } = {}) {
   const t = taskRow(id);
   const d = readDetail(t);
   if (!d) throw new HttpError(404, 'That team task no longer exists.');
@@ -861,7 +880,7 @@ export function retryTeamTask(id, { resume = false } = {}) {
     if (isUnresolved(ws) && ws.state === 'open' && ws.task_id === t.id) workspace = ws.id;
     else if (ws?.state !== 'applied') throw new HttpError(400, 'The separate copy with the finished steps’ work isn’t there to go on in. Start over instead.');
   }
-  const next = startTeamTask({ isolation: d.isolation ?? null, includeChanges: ws?.data.include !== false, workspace, goal: d.goal, folder: d.folder, mode: d.mode ?? 'team', name: t.name, previous: previousAgain(d.previous), keep, resumedFrom: keep.length ? t.id : null, retryOf: t.id });
+  const next = startTeamTask({ isolation: d.isolation ?? null, includeChanges: ws?.data.include !== false, workspace, goal: d.goal, folder: d.folder, mode: d.mode ?? 'team', name: t.name, previous: previousAgain(d.previous), keep, resumedFrom: keep.length ? t.id : null, retryOf: t.id, by, agreed });
   return { ok: true, task_id: next.id, status: next.status, kept: keep.map((s) => s.label) };
 }
 

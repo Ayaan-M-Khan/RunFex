@@ -34,6 +34,7 @@ import { listProjects, resumeSession } from './projects.js';
 import { classify } from './router.js';
 import { profileFor, profileView, saveProfile, usualWay } from './profiles.js';
 import { listEditors, openInEditor } from './editors.js';
+import { budgetOptions, createBudget, deleteBudget, listBudgets, updateBudget } from './budgets.js';
 import { previewRoute } from './route-preview.js';
 import { diagnostics, runDiagnostics } from './diagnostics.js';
 import { monthRoutes } from './months.js';
@@ -52,6 +53,9 @@ import { renameTag } from './tags.js';
 
 export { SHORTCUTS } from './settings-rules.js';
 import { ENGINE_CHOICES, applySettings, cleanBudget } from './settings-rules.js';
+
+/** You were asked about a limit this run passes, and said to start it anyway (budgets.js). */
+const overOk = (req) => req.body?.over_budget === true;
 
 function localAdapter(id) {
   const a = LOCAL_ADAPTERS.find((x) => x.id === id);
@@ -345,7 +349,12 @@ export function apiRoutes(app) {
   app.post('/api/automations/preview', (req, res) => res.json(previewAutomation(req.body ?? {})));
   /** Its runs, and the times it didn't run with why, newest first; `before` (an entry's `at`) gets older ones. */
   app.get('/api/automations/:id/timeline', (req, res) => res.json(automationTimeline(req.params.id, { before: req.query.before })));
-  app.post('/api/automations/:id/run', once, (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null })));
+  app.post('/api/automations/:id/run', once, (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null, agreed: overOk(req) })));
+  // ── Limits (budgets.js) ──
+  app.get('/api/budgets', (req, res) => res.json({ budgets: listBudgets(), options: budgetOptions(), warn: getSettings().budget_warn }));
+  app.post('/api/budgets', (req, res) => res.status(201).json(createBudget(req.body)));
+  app.patch('/api/budgets/:id', (req, res) => res.json(updateBudget(req.params.id, req.body)));
+  app.delete('/api/budgets/:id', (req, res) => res.json(deleteBudget(req.params.id)));
   app.post('/api/automations/:id/skip', (req, res) => res.json(skipNextRun(req.params.id, { undo: req.body?.undo === true })));
 
   // ── Your data ──
@@ -697,7 +706,7 @@ export function apiRoutes(app) {
   app.post('/api/team-tasks', once, (req, res) => {
     // `check`: the folder's check command (remembered for it); absent runs the one saved for the folder, if any.
     const check = typeof req.body?.check === 'string' ? req.body.check : undefined;
-    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false });
+    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false, agreed: overOk(req) });
     res.status(201).json({ id: t.id, status: t.status, lineup: t.lineup, mode: t.mode });
   });
   // ── Separate copies and their review (workspaces.js, workspace-review.js) ──
@@ -756,7 +765,7 @@ export function apiRoutes(app) {
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give the task a name of 1–80 characters.');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 2000) throw new HttpError(400, 'Write the instructions, up to 2,000 characters.');
-    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false });
+    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false, agreed: overOk(req) });
     res.status(201).json({ id: t.id, status: t.status, runner: t.runner });
   });
 
@@ -773,7 +782,7 @@ export function apiRoutes(app) {
     const engine = req.body?.engine ?? null;
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     try {
-      res.json(retryClaudeTask(Number(req.params.id), { engine, resume: req.body?.resume === true }));
+      res.json(retryClaudeTask(Number(req.params.id), { engine, resume: req.body?.resume === true, agreed: overOk(req) }));
     } catch (err) {
       if (err instanceof ToolInputError) throw new HttpError(400, err.message);
       throw err;
@@ -783,7 +792,7 @@ export function apiRoutes(app) {
     const engine = req.body?.engine ?? null;
     if (engine != null && (engine === 'auto' || !ENGINE_CHOICES.includes(engine))) throw new HttpError(400, 'Choose one of the AIs that answered.');
     try {
-      res.status(201).json(followUpTask(Number(req.params.id), req.body?.text, { engine }));
+      res.status(201).json(followUpTask(Number(req.params.id), req.body?.text, { engine, agreed: overOk(req) }));
     } catch (err) {
       if (err instanceof ToolInputError) throw new HttpError(400, err.message);
       throw err;

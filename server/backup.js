@@ -17,6 +17,8 @@ import { cleanFolder } from './team.js';
 import { TASK_STATUSES } from './ingest.js';
 import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
 import { backupProfiles, restoreProfiles } from './profiles.js';
+import { backupBudgets, restoreBudgets } from './budgets.js';
+import { backupRunUsage, restoreRunUsage } from './run-usage.js';
 import { backupDisclosure, restoreDisclosure } from './disclosure.js';
 import { restoredThread } from './attachments.js';
 import { restoredOutcome } from './outcome.js';
@@ -54,6 +56,8 @@ export function makeBackup(appVersion = null) {
     standing: backupStanding(),
     disclosure: backupDisclosure(),
     project_profiles: backupProfiles(),
+    budgets: backupBudgets(),
+    run_usage: backupRunUsage(),
   };
 }
 
@@ -98,6 +102,7 @@ export function previewBackup(b) {
   const keys = known.filter((i) => adapters[i.adapter].credential).length;
   if (keys) notes.push(`${keys} of its tools ${keys === 1 ? 'needs its key' : 'need their keys'} added again. Backups never hold keys.`);
   if (Array.isArray(b.project_profiles) && b.project_profiles.length) notes.push('Its project settings (such as the AI a project prefers) replace yours. Look them over on Projects.');
+  if (Array.isArray(b.budgets)) notes.push(b.budgets.length ? 'Its limits replace yours. Look them over in Settings.' : 'It has no limits, so yours are removed. The monthly budgets of tools aren’t part of these.');
   if (Array.isArray(b.automations) && b.automations.length) notes.push('Its automations come back switched off, so nothing runs until you turn them on.');
   return {
     compatible: true, problem: null, notes, exported_at: typeof b.exported_at === 'string' && Number.isFinite(Date.parse(b.exported_at)) ? new Date(b.exported_at).toISOString() : null,
@@ -373,6 +378,8 @@ export function restoreBackup(b, { keep = [] } = {}) {
     }
     counts.instructions = restoreStanding(b.standing);
     restoreProfiles(b.project_profiles);
+    restoreRunUsage(arr(b.run_usage, 'runs'), newId, now);
+    restoreBudgets(b.budgets, newId);
     setRaw('summary_cache', undefined);
     setRaw('summary_ai_attempt', undefined);
     restoreDisclosure(b.disclosure); // can only make what may be sent stricter, never wider

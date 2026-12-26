@@ -23,10 +23,12 @@ import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } fr
 import { enterCopy, folderToHold, handTo, holdsReview, keepResults, neverRan } from './workspace-review.js';
 import { GIT_WORK, cleanIsolation, createWorkspace, getWorkspace, isUnresolved, isolationProblem, notFor, quickBranchCheck } from './workspaces.js';
 import { usualWay, wayLabel } from './profiles.js';
+import { BudgetError, checkBudgets } from './budgets.js';
+import { noteRun, noteTask } from './run-usage.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
 import { DisclosureError, STAYED, companyOf, mayMove, stoppedLocally, movedNote, sameCompanyOnly } from './sending.js';
 import { CANCELLED, CLOSED, NOT_STARTED, throwIfStopped } from './outcome.js';
-import { HttpError, nowIso } from './util.js';
+import { HttpError, addUsage, cleanUsage, nowIso } from './util.js';
 
 const MAX_PARALLEL = 2;
 const MAX_TURNS = 24;
@@ -110,9 +112,9 @@ function otherCompanies(from, { folder, git }) {
 
 /**
  * Creates the task and starts it, or queues it when two are already running. `from`: the AI whose work it carries on,
- * or that asked for it.
+ * or that asked for it. `by`: who started it, and `agreed`: you said yes to passing a limit (budgets.js).
  */
-export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null, from = null, isolation: wanted = undefined, includeChanges = true, workspace = null }) {
+export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null, from = null, isolation: wanted = undefined, includeChanges = true, workspace = null, by = from ? 'ai' : 'you', agreed = false, automationId = null }) {
   assertTaskStartAllowed();
   // With a folder, git requests may run git there (GitHub Copilot or Claude Code), and other work may change files.
   const dir = cleanFolder(folder);
@@ -134,6 +136,7 @@ export function startClaudeTask({ name, instructions, engine: engineId, previous
   if (engine.route) logRoute('task', { engine, category: engine.route.category, why: engine.route.why }, name);
   const integ = assistantIntegration();
   if (!integ.enabled) throw new HttpError(409, 'The built-in assistant tool is turned off on the AI Tools page.');
+  checkBudgets({ by, agreed, engines: [engine.id], folder: dir, automationId });
   const now = nowIso();
   const copy = isolation && isolation !== 'read' ? workspace ?? createWorkspace({ folder: dir, isolation, include: includeChanges, name }) : null;
   const detail = previous?.result || dir || engine.route
@@ -145,13 +148,15 @@ export function startClaudeTask({ name, instructions, engine: engineId, previous
         ...(engine.route ? { routed: true, why: engine.route.why } : {}),
       })
     : null;
+  const key = `task-${randomToken(6)}`;
   const { lastInsertRowid } = db
     .prepare(
       `INSERT INTO tasks(integration_id, external_id, name, description, status, progress, runner, category, detail, created_at, updated_at)
        VALUES(?, ?, ?, ?, 'queued', NULL, ?, ?, ?, ?, ?)`,
     )
-    .run(integ.id, `task-${randomToken(6)}`, name, instructions, engine.id, engine.route?.category ?? classify(`${name}\n${instructions}`).category, detail, now, now);
+    .run(integ.id, key, name, instructions, engine.id, engine.route?.category ?? classify(`${name}\n${instructions}`).category, detail, now, now);
   const id = Number(lastInsertRowid);
+  noteTask({ key, folder: dir, automationId, now });
   if (copy) handTo(copy, id);
   announce(integ, id, taskRow(id));
   queue.push(id);
@@ -225,6 +230,7 @@ async function execute(id, lock) {
         access: work.access ?? 'none',
         confine: Boolean(work.workspace),
         project: work.folder,
+        onUsage: (u) => noteRun(task.external_id, task.runner, u),
       });
       const finalText = out.text.trim();
       if (!finalText) throw new Error('The assistant finished without writing a result.');
@@ -256,6 +262,8 @@ async function execute(id, lock) {
   const defs = tools.map(definition);
   if (getSettings().assistant_web_search) defs.push({ type: 'web_search_20260209', name: 'web_search', max_uses: 5 });
   const messages = [{ role: 'user', content: brief }];
+  const used = []; // what each reply says it took
+  let asked = 0;
 
   try {
     const client = claudeClient();
@@ -263,10 +271,12 @@ async function execute(id, lock) {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (!taskRow(id)) return; // removed while running
       throwIfStopped(ctrl.signal);
+      asked += 1;
       const msg = await client.messages
         .stream({ model: MODEL, max_tokens: 32000, system, tools: defs, messages, cache_control: { type: 'ephemeral' } }, { signal: ctrl.signal })
         .finalMessage();
       recordUsage(msg.usage, msg.model);
+      if (msg.usage) used.push(cleanUsage(msg.usage));
       messages.push({ role: 'assistant', content: msg.content });
       const textNow = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
       if (textNow) finalText = textNow;
@@ -286,6 +296,8 @@ async function execute(id, lock) {
     const stopped = isAbort(err) || ctrl.signal.aborted;
     setStatus(id, 'failed', { step: null, finished_at: nowIso(), error: stopped ? CANCELLED : claudeErrorMessage(err), outcome: stopped ? 'cancelled' : null });
   } finally {
+    // One run, whose replies are added up. If any reply didn't come or didn't say, the run counts as not reported.
+    if (asked) noteRun(task.external_id, 'claude-api', addUsage(asked === used.length ? used : []));
     active.delete(id);
     pump();
   }
@@ -303,6 +315,7 @@ const viaTeam = (fn, id) => {
   try {
     return fn(id);
   } catch (err) {
+    if (err instanceof BudgetError) throw err; // you're asked first (budgets.js)
     throw new ToolInputError(err.message);
   }
 };
@@ -329,15 +342,15 @@ export function cancelClaudeTask(id) {
  * Runs a finished task again: the same way, or (an assistant task only) with the AI you pick this time. An AI team
  * that stopped partway can `resume`: keep the steps it finished and pick up from the one that stopped.
  */
-export function retryClaudeTask(id, { engine, resume = false } = {}) {
+export function retryClaudeTask(id, { engine, resume = false, by = 'you', agreed = false } = {}) {
   const t = ownTask(id);
-  if (t.runner === 'team') return viaTeam((x) => retryTeamTask(x, { resume }), id);
+  if (t.runner === 'team') return viaTeam((x) => retryTeamTask(x, { resume, by, agreed }), id);
   if (t.status === 'running' || t.status === 'queued') throw new ToolInputError(`“${t.name}” is still ${t.status}.`);
   let next;
   try {
-    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined, from: t.runner, ...sameWay(readWork(t)) });
+    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined, from: t.runner, by, agreed, ...sameWay(readWork(t)) });
   } catch (err) {
-    throw new ToolInputError(err.message);
+    throw err instanceof BudgetError ? err : new ToolInputError(err.message);
   }
   return { ok: true, task_id: next.id, status: next.status, runner: next.runner };
 }
@@ -425,7 +438,7 @@ const RESULT_CONTEXT_LIMIT = 24_000;
  * the same way: an assistant task, an AI team (in the same folder) or Ask all. After Ask all you can instead go on with
  * one of the AIs that answered (`engine`): an assistant task with that AI, building on its own answer.
  */
-export function followUpTask(id, text, { engine = null } = {}) {
+export function followUpTask(id, text, { engine = null, agreed = false } = {}) {
   const t = ownTask(id);
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) throw new HttpError(400, 'Write what to do next, up to 2,000 characters.');
   if (t.status !== 'completed' && t.status !== 'failed') throw new HttpError(400, `“${t.name}” is still ${t.status}. Follow up when it finishes.`);
@@ -451,13 +464,13 @@ export function followUpTask(id, text, { engine = null } = {}) {
     const own = detail.stages?.find((s) => s.key === `answer-${engine}` && s.status === 'done' && s.output);
     if (!own) throw new HttpError(400, 'Pick one of the AIs that answered.');
     const mine = own.output.length > RESULT_CONTEXT_LIMIT ? `${own.output.slice(0, RESULT_CONTEXT_LIMIT)}\n\n[…the rest is left out for length]` : own.output;
-    const next = startClaudeTask({ name, instructions: text.trim(), previous: { ...previous, name: `${t.name} (${own.engine_label}’s answer)`.slice(0, 80), result: mine }, engine });
+    const next = startClaudeTask({ name, instructions: text.trim(), previous: { ...previous, name: `${t.name} (${own.engine_label}’s answer)`.slice(0, 80), result: mine }, engine, agreed });
     return { ok: true, task_id: next.id, status: next.status, kind: 'task', runner: next.runner };
   }
   const way = { ...sameWay(readWork(t)), ...followedCopy(t, readWork(t), text) };
   const next = team
-    ? startTeamTask({ goal: text.trim(), folder: detail.folder ?? null, mode: detail.mode ?? 'team', name, previous, ...way })
-    : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same, from: t.runner, ...way });
+    ? startTeamTask({ goal: text.trim(), folder: detail.folder ?? null, mode: detail.mode ?? 'team', name, previous, agreed, ...way })
+    : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same, from: t.runner, by: 'you', agreed, ...way });
   return { ok: true, task_id: next.id, status: next.status, kind: team ? 'team' : 'task' };
 }
 

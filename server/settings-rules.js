@@ -8,6 +8,8 @@ import { ROLES } from './team.js';
 import { RETENTION_CHOICES } from './privacy.js';
 
 export const ENGINE_CHOICES = ['auto', 'claude-code', 'codex', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli', 'claude-api'];
+/** Where a limit can warn before it's reached, in percent (budgets.js). */
+export const WARN_AT = [50, 75, 90];
 /** Keys that bring the desktop app forward from any program (electron/main.js). 'off' registers none. */
 export const SHORTCUTS = ['off', 'Ctrl+Alt+M', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'];
 
@@ -32,6 +34,10 @@ export function applySettings(s, body) {
   };
   if ('usage_warn_pct' in body) s.usage_warn_pct = intIn(body.usage_warn_pct, 1, 99, 'Warning level');
   if ('monthly_ceiling_usd' in body) s.monthly_ceiling_usd = cleanBudget(body.monthly_ceiling_usd);
+  if ('budget_warn' in body) {
+    if (!Array.isArray(body.budget_warn) || body.budget_warn.some((n) => !WARN_AT.includes(n))) throw new HttpError(400, `Limits can warn at ${WARN_AT.join('%, ')}%.`);
+    s.budget_warn = WARN_AT.filter((n) => body.budget_warn.includes(n));
+  }
   if ('sync_minutes' in body) s.sync_minutes = intIn(body.sync_minutes, 5, 1440, 'Sync interval');
   if ('summary_interval_hours' in body) s.summary_interval_hours = intIn(body.summary_interval_hours, 1, 168, 'Summary interval');
   if ('spike_multiplier' in body) {
