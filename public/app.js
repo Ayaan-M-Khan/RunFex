@@ -2554,7 +2554,7 @@ function syncStanding(c) {
   if (err?.signin) return { tone: 'warn', text: 'Cloud sync: sign in again' };
   if (err && (!err.retrying || err.alerted)) return { tone: 'warn', text: 'Cloud sync needs attention' };
   if (err) return { tone: 'retry', text: `Backup: trying again ${dueIn(c.next_at)}` };
-  if (c.pending) return { tone: 'pending', text: `Changes back up ${dueIn(c.next_at)}` };
+  if (c.pending || c.status?.changes) return { tone: 'pending', text: `Changes back up ${dueIn(c.next_at)}` };
   if (c.last_upload_at) return { tone: 'ok', text: `Backed up ${rel(c.last_upload_at)}` };
   return { tone: 'pending', text: 'First backup soon' };
 }
@@ -2571,10 +2571,27 @@ function syncNow(c, st) {
     ? ['<span class="spin"></span>', 'Backing up now…', `Encrypting and uploading a copy from ${dev}.`]
     : st.tone === 'ok'
       ? [ICON.check, `Backed up ${esc(rel(c.last_upload_at))}`, `From ${dev}. Your next change goes up a couple of minutes after you make it.`]
-      : c.pending
+      : c.pending || c.last_upload_at
         ? [ICON.clock, `Your changes go up ${esc(dueIn(c.next_at))}`, `${c.last_upload_at ? `${last} ` : ''}RunFex waits a moment, so a burst of changes goes up as one copy.`]
         : [ICON.clock, `The first copy goes up ${esc(dueIn(c.next_at))}`, `From ${dev}.`];
   return `<div class="sync-now tone-${st.tone}" role="status">${icon}<div><b>${head}</b><span>${sub}</span></div></div>`;
+}
+
+/** The facts behind the status: last copy, last try, what's waiting, what happens next and what you need to do. */
+function syncFacts(c) {
+  const s = c.status;
+  if (!s || s.state === 'off') return '';
+  const time = (iso) => (iso ? `${esc(rel(iso))} <span class="faint">(${esc(when(iso))})</span>` : 'Never');
+  const facts = [
+    ['Last successful copy', time(s.last_success_at)],
+    ['Last try', `${time(s.last_attempt_at)}${s.last_attempt_at ? (s.failed ? ', it failed' : ', it worked') : ''}`],
+    ['Not backed up yet', s.running ? 'Checking…' : s.changes ? 'Changes since the last copy' : 'Nothing'],
+    [s.failed ? 'Tries again' : 'Next check', s.running ? 'Running now' : esc(dueIn(s.next_at))],
+    ['Size', s.size == null ? 'Not known yet' : `${esc(fmtBytes(s.size))} of ${esc(fmtBytes(s.max_size))} at most`],
+    ['You need to', s.action ? esc(s.action) : 'Do nothing'],
+  ];
+  return `<dl class="sync-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    ${s.near_limit ? '<div class="callout warn small">This copy is close to the most your runner keeps. Keep finished work for less time in Privacy &amp; data, or delete large tasks and conversations.</div>' : ''}`;
 }
 
 /** Usage stats on the runner's Overview page (server/cloud-stats.js): on or off, and how the last send went. */
@@ -2610,7 +2627,7 @@ function cloudSyncCard(d) {
   // A refused key (revoked in the runner, say) is fixed by signing in again, which makes a new one.
   const refused = [c.connection.error, c.enabled ? c.last_error : null].some((e) => e && REFUSED_KEY.test(e));
   if (refused) status = `<div class="callout warn small">Your runner no longer accepts this computer’s access key, so nothing can back up. Sign in again to connect.</div>${runnerLinkBlock(c, d, { again: true })}`;
-  else if (c.enabled) status = syncNow(c, st);
+  else if (c.enabled) status = `${syncNow(c, st)}${syncFacts(c)}`;
   else if (S.cloudBackups?.length) {
     // Just connected on a new computer: say what's there, so the next step is plain.
     const from = [...new Set(S.cloudBackups.map((b) => b.device).filter(Boolean))].slice(0, 3);
@@ -2632,7 +2649,7 @@ function cloudSyncCard(d) {
     ${S.cloudSetupOpen && !c.enabled ? cloudSetupForm(c) : `<div class="form-actions">${actions}</div>`}
     ${S.cloudBackups ? cloudBackupsList(d) : ''}
     ${cloudStatsBlock(c, d)}
-    <p class="fine">Changes go up a couple of minutes after you make them, anything else once an hour, and a last copy when RunFex quits or updates. It uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key, so there’s nothing else to paste. The runner keeps the newest five copies, and one a day for the week before.</p>`);
+    <p class="fine">Changes go up a couple of minutes after you make them, anything else once an hour, and a last copy when RunFex quits or updates. It uses your Cloud Runner connection (${esc(c.connection.name)}) and its access key, so there’s nothing else to paste. The runner keeps the newest five copies, and one a day for the week before, from all your computers together. Each computer keeps its own data: copies are never merged.</p>`);
 }
 
 /** Signing in to your runner with Google instead of pasting a key (server/cloud-link.js), or the wait while you allow it. */

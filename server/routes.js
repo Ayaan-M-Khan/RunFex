@@ -361,9 +361,15 @@ export function apiRoutes(app) {
       if (adapters[r.adapter]?.kind === 'local') syncIntegration(r.id).catch(() => {});
     }
   };
+  /** Restoring gives tasks the backup's ids, so work still running could write its result into a restored task. */
+  const assertIdle = () => {
+    const busy = runningCount() + teamRunningCount();
+    if (busy) throw new HttpError(409, `${busy} task${busy === 1 ? ' is' : 's are'} running. Cancel ${busy === 1 ? 'it' : 'them'} or let ${busy === 1 ? 'it' : 'them'} finish first, then restore.`);
+  };
   app.post('/api/restore', async (req, res) => {
     const { password, backup } = req.body ?? {};
     await checkPassword(req.user.id, password);
+    assertIdle();
     const counts = restoreBackup(backup, { keep: keepThroughRestore() });
     afterRestore();
     res.json({ ok: true, ...counts });
@@ -404,7 +410,7 @@ export function apiRoutes(app) {
   app.post('/api/cloud-sync/restore', async (req, res) => {
     const { password, id, passphrase, keep_syncing } = req.body ?? {};
     await checkPassword(req.user.id, password);
-    const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false });
+    const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false, beforeReplace: assertIdle });
     afterRestore();
     res.json({ ok: true, ...counts, cloud_sync: syncView() });
   });
