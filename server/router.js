@@ -68,15 +68,19 @@ export const STRENGTHS = {
 };
 const STRONGEST = { code: 'building', debug: 'debugging', git: 'git and version control', writing: 'writing', research: 'research', analysis: 'analysis', planning: 'planning', quick: 'quick answers', general: 'general work' };
 
-/** Plan headroom from what the AI itself reports. Only Codex writes its limits down. */
-function headroom(engineId, metas) {
-  const limits = metas.get(engineId)?.limits;
-  if (!limits) return { factor: 1, note: null };
+/** How much of its plan limits an AI has used, by its own report, and when the fullest one resets. */
+export function planUse(limits) {
   // Use only grows until a limit resets, so a report counts until then, however old. One that names no reset time
   // counts for a few hours.
-  const fresh = limits.observed_at && Date.now() - Date.parse(limits.observed_at) < 6 * 3_600_000;
+  const fresh = limits?.observed_at && Date.now() - Date.parse(limits.observed_at) < 6 * 3_600_000;
   const counts = (w) => (w?.resets_at ? Date.parse(w.resets_at) > Date.now() : fresh);
-  const used = Math.max(0, ...[limits.primary, limits.secondary].filter(counts).map((w) => w?.used_percent ?? 0));
+  const fullest = [limits?.primary, limits?.secondary].filter((w) => Number.isFinite(w?.used_percent) && counts(w)).sort((a, b) => b.used_percent - a.used_percent)[0];
+  return fullest ? { used: fullest.used_percent, resets_at: fullest.resets_at ?? null } : null;
+}
+
+/** Plan headroom from what the AI itself reports. Only Codex writes its limits down. */
+function headroom(engineId, metas) {
+  const used = planUse(metas.get(engineId)?.limits)?.used ?? 0;
   if (used >= 95) return { factor: 0.05, note: `${Math.round(used)}% of its plan limit used` };
   if (used >= 85) return { factor: 0.5, note: `${Math.round(used)}% of its plan limit used` };
   if (used >= 70) return { factor: 0.8, note: `${Math.round(used)}% of its plan limit used` };
@@ -94,9 +98,11 @@ export function reliabilityByEngine() {
   const out = new Map();
   const add = (id, ok, at, error) => {
     if (!id) return;
-    const r = out.get(id) ?? { ok: 0, failed: 0, lastFailAt: null, lastError: null, lastAt: null };
-    if (ok) r.ok += 1;
-    else {
+    const r = out.get(id) ?? { ok: 0, failed: 0, lastOkAt: null, lastFailAt: null, lastError: null, lastAt: null };
+    if (ok) {
+      r.ok += 1;
+      if (!r.lastOkAt || at > r.lastOkAt) r.lastOkAt = at;
+    } else {
       r.failed += 1;
       if (!r.lastFailAt || at > r.lastFailAt) Object.assign(r, { lastFailAt: at, lastError: error });
     }

@@ -108,6 +108,12 @@ export function saveSessions(integrationId, sessions, now = Date.now(), { titles
   for (const t of stale) del.run(t.id);
 }
 
+/** A connection's saved details with the kind of its last failure (AdapterError.code), or without one. */
+function withProblem(meta, problem) {
+  const { problem: _, ...rest } = JSON.parse(meta ?? 'null') ?? {};
+  return problem ? { ...rest, problem } : rest;
+}
+
 async function runSync(id) {
   const row = db.prepare('SELECT * FROM integrations WHERE id = ?').get(id);
   const adapter = adapters[row?.adapter];
@@ -128,7 +134,7 @@ async function runSync(id) {
     // Signed in, but a run found the account can't use the app (blocked.js): it stays not ready, with the reason.
     const blocked = isLocal && status === 'ok' ? stillBlocked(row, out.localStatus) : null;
     if (blocked) status = 'error';
-    let meta = out.meta ? JSON.stringify(blocked ? { ...out.meta, blocked } : out.meta) : row.meta;
+    let meta = JSON.stringify(blocked ? { ...out.meta, blocked } : out.meta ?? withProblem(row.meta, null));
     let problem = blocked?.reason ?? null;
     if (status === 'unknown') {
       // The app didn't answer the check. One that was ready stays so, with the account it had; any other isn't ready.
@@ -159,11 +165,13 @@ async function runSync(id) {
       addEvent(id, 'connection', status === 'ok' ? `${row.name} is signed in and ready` : status === 'signin' ? `${row.name} is no longer signed in`
         : status === 'error' ? blocked ? `${row.name} can’t be used with this account: ${blocked.reason}` : problem : `${row.name} was not found on this computer`);
     }
-    return { ok: true, rows: out.rows.length, status };
+    const unchecked = isLocal && localStatusOf(out.localStatus) === 'unknown';
+    return { ok: !unchecked, rows: out.rows.length, status, ...(unchecked ? { error: out.localStatus.detail } : {}) };
   } catch (err) {
     const message = err instanceof AdapterError ? err.message : `Sync failed: ${err.message}`;
     if (!(err instanceof AdapterError)) console.error(`[acc] sync ${row.name}:`, err);
-    db.prepare("UPDATE integrations SET status = 'error', last_sync_at = ?, last_error = ? WHERE id = ?").run(nowIso(), message, id);
+    db.prepare("UPDATE integrations SET status = 'error', last_sync_at = ?, last_error = ?, meta = ? WHERE id = ?")
+      .run(nowIso(), message, JSON.stringify(withProblem(row.meta, (err instanceof AdapterError && err.code) || 'other')), id);
     if (row.status !== 'error') addEvent(id, 'connection', `${row.name} sync failed: ${message}`);
     notify({ kind: 'connection', severity: 'err', title: `${row.name} could not sync`, body: message, dedupe: `conn:${id}:${utcDay()}` });
     return { ok: false, error: message };

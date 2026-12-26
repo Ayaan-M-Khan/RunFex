@@ -80,7 +80,13 @@ export class HttpError extends Error {
   }
 }
 
-export class AdapterError extends Error {}
+/** `code`: what kind of failure it was, for a connection's health: key | limit | offline | server | reply. */
+export class AdapterError extends Error {
+  constructor(message, code = null) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** Sums a field across rows; null when no row has a value, so "no data" never reads as zero. */
 export function sumField(rows, field) {

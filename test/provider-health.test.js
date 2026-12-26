@@ -76,7 +76,7 @@ test('an app that was ready stays ready when one check fails, and keeps its acco
   claudeCode.resolve = program('process.exit(3)');
   claudeCode.forgetStatus();
   try {
-    await syncIntegration(id);
+    assert.equal((await syncIntegration(id)).ok, false, 'the check itself didn’t work');
     assert.equal(get(id).status, 'ok');
     assert.equal(JSON.parse(get(id).meta).account.email, 'you@example.com');
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM events WHERE message LIKE '%no longer signed in%'").get().n, 0);
@@ -188,4 +188,139 @@ test('an AI that takes over a build another one had started is told to carry on 
     remove(...ids);
     forgetReliability();
   }
+});
+
+// ── Diagnostics ──
+test('diagnostics tell found, signed in, signed out and unknown apart, and ask no AI', async () => {
+  const { diagnostics, runDiagnostics } = await import('../server/diagnostics.js');
+  const log = path.join(tmp, 'calls.log');
+  const says = (script) => program(`require("fs").appendFileSync(${JSON.stringify(log)}, process.argv.slice(1).join(" ") + "\\n"); ${script}`);
+  const real = { claude: claudeCode.resolve, codex: codex.resolve };
+  claudeCode.resolve = says('console.log(process.argv.includes("--version") ? "2.0.1 (Claude Code)" : JSON.stringify({ loggedIn: true, email: "you@example.com" }))');
+  codex.resolve = says('console.error("Not logged in"); process.exit(1)');
+  const id = add('claude-code', 'My secret client’s Claude', 'pending');
+  try {
+    assert.equal(diagnostics().providers.find((p) => p.key === 'codex').signed_in, null, 'not looked at yet');
+    const c = (await runDiagnostics('claude-code')).provider;
+    assert.deepEqual([c.state, c.installed, c.signed_in, c.version], ['available', true, true, '2.0.1']);
+    assert.ok(c.last_ok_at);
+    const x = (await runDiagnostics('codex')).provider;
+    assert.deepEqual([x.state, x.installed, x.signed_in, x.integration_id], ['detected', true, false, null]);
+    assert.equal(get(id).status, 'ok');
+    assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /(^| )(-p|exec)( |$)/m, 'no prompt was run');
+    // The report names the adapter, not what you called it, and never the account.
+    const { report } = diagnostics();
+    assert.match(report, /- Claude Code: Available, version 2\.0\.1/);
+    assert.doesNotMatch(report, /secret client|you@example/);
+    db.prepare('UPDATE integrations SET enabled = 0 WHERE id = ?').run(id);
+    assert.equal((await runDiagnostics('claude-code')).provider.state, 'disabled');
+  } finally {
+    claudeCode.resolve = real.claude;
+    codex.resolve = real.codex;
+    claudeCode.forgetStatus();
+    codex.forgetStatus();
+    remove(id);
+  }
+  await assert.rejects(runDiagnostics('nope'), { status: 404 });
+});
+
+test('an API tool’s failure says what kind it was, and a later success clears it', async () => {
+  const { healthState } = await import('../server/diagnostics.js');
+  const { adapters } = await import('../server/adapters/index.js');
+  const { AdapterError } = await import('../server/util.js');
+  const { encrypt } = await import('../server/crypto.js');
+  const id = add('openai', 'OpenAI API');
+  db.prepare('UPDATE integrations SET secret_enc = ? WHERE id = ?').run(encrypt('sk-admin-test', id), id);
+  const real = adapters.openai.sync;
+  try {
+    for (const [code, state] of [['limit', 'limited'], ['offline', 'offline'], ['server', 'offline'], ['key', 'key'], [null, 'error']]) {
+      adapters.openai.sync = async () => { throw new AdapterError('No.', code); };
+      await syncIntegration(id);
+      assert.equal(healthState(get(id), adapters.openai), state, String(code));
+    }
+    adapters.openai.sync = async () => ({ rows: [] });
+    await syncIntegration(id);
+    assert.equal(healthState(get(id), adapters.openai), 'available');
+    assert.equal(JSON.parse(get(id).meta).problem, undefined);
+  } finally {
+    adapters.openai.sync = real;
+    remove(id);
+  }
+});
+
+test('the copied report leaves out folders, addresses, accounts and keys', async () => {
+  const { redact, errorKind } = await import('../server/diagnostics.js');
+  const win = { home: 'C:\\Users\\Dana Fox', names: ['Dana Fox', 'dana'] };
+  const out = redact('Couldn’t open C:\\Users\\Dana Fox\\AppData\\codex\\auth.json or D:\\Clients\\Acme Ltd\\plan.txt for dana@fox.dev', win);
+  assert.doesNotMatch(out, /Dana|Fox|Acme|Clients|plan\.txt/i);
+  const unix = redact('ENOENT /home/dana/work/acme/x.js; see https://dana-runner.a.run.app/api/feed?k=1 and dana-runner.a.run.app', { home: '/home/dana', names: ['dana'] });
+  assert.doesNotMatch(unix, /dana|acme|run\.app/);
+  const keys = redact('Bearer abcdef0123456789abcd; sk-ant-api03-abcdefghijk; mcr_abcdefghijklmnopqrstuv; token=supersecretvalue; ghp_0123456789abcdef', { home: '', names: [] });
+  assert.doesNotMatch(keys, /abcdef|supersecret|01234/);
+  assert.equal(redact('Could not reach api.openai.com. Check the network connection.', win), 'Could not reach api.openai.com. Check the network connection.');
+  assert.equal(errorKind('The build of “Acme launch” hit a usage limit'), 'limit');
+  assert.equal(errorKind('Something about your private plan'), 'other');
+});
+
+test('a Claude API key is checked by listing its models, never by a paid request', async () => {
+  const { setClaudeClientForTests } = await import('../server/claude.js');
+  const { diagnostics, runDiagnostics } = await import('../server/diagnostics.js');
+  await assert.rejects(runDiagnostics('claude-api'), /Add a Claude API key/);
+  let paid = 0;
+  let list = async () => ({ data: [{ id: 'model-a' }] });
+  setClaudeClientForTests({ models: { list: (...a) => list(...a) }, messages: { stream: () => { paid += 1; } } });
+  try {
+    assert.equal(diagnostics().providers.at(-1).state, 'unknown', 'a saved key isn’t known to work');
+    const p = (await runDiagnostics('claude-api')).provider;
+    assert.deepEqual([p.state, p.models], ['available', ['model-a']]);
+    list = async () => { throw Object.assign(new Error('no'), { status: 401 }); };
+    assert.equal((await runDiagnostics('claude-api')).provider.state, 'key');
+    assert.equal(paid, 0);
+  } finally {
+    setClaudeClientForTests(null);
+  }
+});
+
+// ── Where a request would go ──
+test('the routing preview says which AI, why, what the others are missing, and what it may do', async () => {
+  const { previewRoute } = await import('../server/route-preview.js');
+  const { saveGeneral } = await import('../server/standing.js');
+  const { startClaudeTask } = await import('../server/runner.js');
+  const { setTeamTestHooks } = await import('../server/team.js');
+  setTeamTestHooks({});
+  db.prepare('DELETE FROM tasks').run(); // no runs yet to lean on
+  const ids = [add('claude-code', 'Claude Code'), add('codex', 'Codex'), add('cursor-cli', 'Cursor', 'signin')];
+  const folder = path.join(tmp, 'hooked');
+  fs.mkdirSync(path.join(folder, '.cursor'), { recursive: true });
+  fs.writeFileSync(path.join(folder, '.cursor', 'hooks.json'), '{}');
+  forgetReliability();
+  saveGeneral('Be brief.');
+  try {
+    const chat = previewRoute('Write a python function');
+    assert.deepEqual([chat.mode, chat.engine.id, chat.access, chat.paid], ['auto', 'claude-code', 'none', false]);
+    assert.match(chat.why, /one of the strongest for building/);
+    assert.deepEqual(chat.standing, { general: true, project: null });
+    assert.deepEqual(chat.others.find((o) => o.id === 'cursor-cli'), { id: 'cursor-cli', label: 'Cursor', vendor: 'Anysphere', can: false, reason: 'Cursor isn’t signed in.', notes: [] });
+
+    const git = previewRoute('Commit and push my changes', { folder });
+    assert.equal(git.access, 'git');
+    assert.equal(git.others.find((o) => o.id === 'codex').reason, 'Can’t be limited to git commands.');
+    // One you pick that can't take it says so; nothing is quietly used instead.
+    const picked = previewRoute('Commit and push my changes', { folder, engine: 'codex' });
+    assert.deepEqual([picked.mode, picked.engine.id, picked.problem, picked.recommended.id], ['picked', 'codex', 'Can’t be limited to git commands.', 'claude-code']);
+    assert.throws(() => startClaudeTask({ name: 'x', instructions: 'Commit and push my changes', folder, engine: 'codex' }), /can’t be limited to git/);
+
+    db.prepare("UPDATE integrations SET status = 'ok' WHERE adapter = 'cursor-cli'").run();
+    const edit = previewRoute('Write a python function', { folder });
+    assert.equal(edit.access, 'edit');
+    assert.match(edit.others.find((o) => o.id === 'cursor-cli').reason, /hooks\.json/);
+    assert.throws(() => previewRoute('Write code', { folder: path.join(tmp, 'nowhere') }), { status: 400 });
+  } finally {
+    saveGeneral('');
+    remove(...ids);
+    forgetReliability();
+  }
+  const none = previewRoute('Write a python function');
+  assert.equal(none.engine, null);
+  assert.match(none.problem, /No AI is ready/);
 });

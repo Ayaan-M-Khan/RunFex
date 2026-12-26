@@ -9,6 +9,9 @@
  *   engine    run a prompt through the CLI, with this app's functions available to it as an MCP server
  *   login / install   commands the app can open in a console window for you
  *
+ * signIn     how status() knows: 'asked' (the app says so itself) or 'found' (a saved sign-in is on this computer; whether
+ *            the provider still accepts it is only known when the app runs)
+ *
  * engine.invocation({ system, prompt, mcp, access }) builds one run. access is what the CLI may do in the folder it
  * runs in: 'none' (only this app's functions), 'read' (read files), 'edit' (read, create and change files) or 'git'
  * (read files and run git commands only; engines with engine.gitAccess). git reset, git clean and history rewrites are
@@ -154,6 +157,7 @@ const npmBin = (name) => (IS_WIN ? [`%APPDATA%\\npm\\${name}.cmd`] : ['/opt/home
 // ── Claude Code ────────────────────────────────────────────────────────────
 export const claudeCode = local({
   id: 'claude-code',
+  signIn: 'asked',
   name: 'Claude Code',
   vendor: 'Anthropic',
   account: 'Claude account',
@@ -264,6 +268,7 @@ const toml = (v) => JSON.stringify(v); // JSON strings and arrays are valid TOML
 
 export const codex = local({
   id: 'codex',
+  signIn: 'asked',
   name: 'Codex',
   vendor: 'OpenAI',
   account: 'ChatGPT account',
@@ -384,6 +389,7 @@ function errorLine(text) {
 
 export const geminiCli = local({
   id: 'gemini-cli',
+  signIn: 'found',
   name: 'Gemini CLI',
   vendor: 'Google',
   account: 'Google account',
@@ -470,6 +476,7 @@ async function antigravitySignIn(cli) {
 
 export const antigravityCli = local({
   id: 'antigravity-cli',
+  signIn: 'found',
   name: 'Gemini (Antigravity)',
   vendor: 'Google',
   account: 'Google account',
@@ -632,6 +639,7 @@ async function copilotSignIn() {
 
 export const copilotCli = local({
   id: 'copilot-cli',
+  signIn: 'found',
   name: 'GitHub Copilot',
   vendor: 'GitHub',
   account: 'GitHub account',
@@ -690,6 +698,7 @@ export const copilotCli = local({
 // ── Cursor CLI (Cursor account) ────────────────────────────────────────────
 export const cursorCli = local({
   id: 'cursor-cli',
+  signIn: 'asked',
   name: 'Cursor',
   vendor: 'Anysphere',
   account: 'Cursor account',
