@@ -26,7 +26,7 @@ export function buildFacts(state) {
     })),
     next_up: upcoming.slice(0, 5).map((t) => ({ name: t.name, tool: t.tool_name, at: t.scheduled_for })),
     completed_today: stats.completed_today,
-    failed_today: tasks.filter((t) => t.status === 'failed' && t.finished_at?.startsWith(state.generated_at.slice(0, 10))).map((t) => ({ name: t.name, tool: t.tool_name, error: t.error })),
+    failed_today: tasks.filter((t) => t.status === 'failed' && !t.outcome && t.finished_at?.startsWith(state.generated_at.slice(0, 10))).map((t) => ({ name: t.name, tool: t.tool_name, error: t.error })),
     cost_today_usd: stats.cost_today,
     cost_month_usd: stats.cost_mtd,
     monthly_ceiling_usd: stats.ceiling_usd,

@@ -80,7 +80,37 @@ export class HttpError extends Error {
   }
 }
 
-export class AdapterError extends Error {}
+/** `code`: what kind of failure it was, for a connection's health: key | limit | offline | server | reply. */
+export class AdapterError extends Error {
+  constructor(message, code = null) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** The middle value of a list (the average of the middle two for an even count); null for none. Only real numbers count. */
+export function median(xs) {
+  const s = xs.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!s.length) return null;
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/**
+ * How long a run took in ms, or null when its times can't say: one is missing, or it "ended" at or before its start
+ * (a tool that reports the same time for both didn't time it, so that's no zero-length run).
+ */
+export function runMs({ started_at, finished_at }) {
+  const ms = started_at && finished_at ? Date.parse(finished_at) - Date.parse(started_at) : NaN;
+  return ms > 0 ? ms : null;
+}
+
+/** Work you cancelled, or that stopped because RunFex closed (outcome.js): neither a success nor a failure in any count. */
+export const wasCancelled = (t) => Boolean(t.outcome);
+export const notCancelledSql = (t = 'tasks') => `${t}.outcome IS NULL`;
+
+/** Midnight at the start of this computer's day, for "today" in what your AIs did. Usage stays in UTC days, as providers report it. */
+export const startOfLocalDay = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 
 /** Sums a field across rows; null when no row has a value, so "no data" never reads as zero. */
 export function sumField(rows, field) {

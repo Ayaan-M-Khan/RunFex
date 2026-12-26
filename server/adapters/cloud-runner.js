@@ -49,12 +49,12 @@ export async function readFeed(secret, { fetchImpl = fetch } = {}) {
     // No redirects: the key is only ever sent to the address you gave.
     res = await fetchImpl(url, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, redirect: 'error', signal: withCut(AbortSignal.timeout(TIMEOUT_MS)) });
   } catch {
-    throw new AdapterError(`Couldn’t reach the runner at ${host}. Check that it’s published and the feed URL is right.`);
+    throw new AdapterError(`Couldn’t reach the runner at ${host}. Check that it’s published and the feed URL is right.`, 'offline');
   }
-  if (res.status === 401 || res.status === 403) throw new AdapterError('The runner refused the access key. Sign in to it again in Settings → Cloud sync, or create a new key in its desktop connection panel and paste it here.');
+  if (res.status === 401 || res.status === 403) throw new AdapterError('The runner refused the access key. Sign in to it again in Settings → Cloud sync, or create a new key in its desktop connection panel and paste it here.', 'key');
   if (res.status === 404) throw new AdapterError(`The runner at ${host} has no feed at that address. Copy the feed URL again from its desktop connection panel.`);
-  if (res.status === 429) throw new AdapterError('The runner is limiting requests right now. RunFex tries again at the next sync.');
-  if (!res.ok) throw new AdapterError(`The runner returned an error (${res.status}). RunFex tries again at the next sync.`);
+  if (res.status === 429) throw new AdapterError('The runner is limiting requests right now. RunFex tries again at the next sync.', 'limit');
+  if (!res.ok) throw new AdapterError(`The runner returned an error (${res.status}). RunFex tries again at the next sync.`, 'server');
   let text;
   try {
     text = await readLimitedText(res, MAX_BYTES);
@@ -65,10 +65,10 @@ export async function readFeed(secret, { fetchImpl = fetch } = {}) {
   try {
     feed = JSON.parse(text);
   } catch {
-    throw new AdapterError('That address didn’t reply with the runner’s feed. Copy the feed URL again from its desktop connection panel.');
+    throw new AdapterError('That address didn’t reply with the runner’s feed. Copy the feed URL again from its desktop connection panel.', 'reply');
   }
   if (!feed || typeof feed !== 'object' || !Array.isArray(feed.tasks) || !Array.isArray(feed.usage)) {
-    throw new AdapterError('That address didn’t reply with the runner’s feed. Copy the feed URL again from its desktop connection panel.');
+    throw new AdapterError('That address didn’t reply with the runner’s feed. Copy the feed URL again from its desktop connection panel.', 'reply');
   }
   return feed;
 }

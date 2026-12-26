@@ -88,8 +88,8 @@ export function upsertTask(integration, t, { silent = false } = {}) {
 
 /** Adds the activity-feed entry and any notification for a task that changed status. */
 export function announce(integration, taskId, t, { quiet = false } = {}) {
-  const verb = { running: 'started', queued: 'queued', scheduled: 'scheduled', completed: 'completed', failed: 'failed' }[t.status];
-  addEvent(integration.id, `task_${t.status}`, `${integration.name} ${verb} “${t.name}”${t.status === 'failed' && t.error ? `: ${t.error}` : ''}`);
+  const verb = { running: 'started', queued: 'queued', scheduled: 'scheduled', completed: 'completed', failed: t.outcome ?? 'failed' }[t.status];
+  addEvent(integration.id, `task_${t.status}`, `${integration.name} ${verb} “${t.name}”${t.status === 'failed' && !t.outcome && t.error ? `: ${t.error}` : ''}`);
   if (quiet) return;
   if (t.status === 'failed') {
     notify({ kind: 'task_failed', severity: 'err', title: `Task failed: ${t.name}`, body: `${integration.name}: ${t.error ?? 'No error message was reported.'}`, dedupe: `failed:${taskId}:${t.finished_at}` });
@@ -104,7 +104,7 @@ export const finishedHooks = [];
 /** The alert for a background or AI team task you started, when it finishes or fails. */
 export function notifyMine(taskId, t, label) {
   if (t.status !== 'completed' && t.status !== 'failed') return;
-  for (const hook of finishedHooks) {
+  if (!t.cancel_requested_at) for (const hook of finishedHooks) { // finished just as you cancelled it: nothing runs after it
     try {
       hook(taskId, t);
     } catch (err) {

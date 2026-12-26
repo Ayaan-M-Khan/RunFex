@@ -43,6 +43,13 @@ export function claudeClient() {
   checkSend('claude-api');
   const real = apiClient();
   return {
+    models: {
+      list(params, options = {}) {
+        checkSend('claude-api');
+        const cut = cutSignal();
+        return cutOff(Promise.resolve(real.models.list(params, { ...options, signal: withCut(options.signal) })), cut);
+      },
+    },
     messages: {
       stream(params, { signal } = {}) {
         checkSend('claude-api');
@@ -74,7 +81,7 @@ export function assistantIntegration() {
   return db.prepare('SELECT * FROM integrations WHERE id = ?').get(Number(lastInsertRowid));
 }
 
-/** Adds one response's token counts to today's row for the built-in tool. These come from the API response, not estimates. */
+/** Adds one response's token counts to today's row for the built-in tool. These come from the API response, not estimates; one it leaves out stays null. */
 export function recordUsage(usage, model = MODEL) {
   if (!usage) return;
   const integ = assistantIntegration();
@@ -83,10 +90,10 @@ export function recordUsage(usage, model = MODEL) {
     `INSERT INTO usage_daily(integration_id, day, model, source, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, requests)
      VALUES(?, ?, ?, 'app', ?, ?, ?, ?, 1)
      ON CONFLICT(integration_id, day, model, source) DO UPDATE SET
-       input_tokens = COALESCE(input_tokens, 0) + COALESCE(excluded.input_tokens, 0),
-       output_tokens = COALESCE(output_tokens, 0) + COALESCE(excluded.output_tokens, 0),
-       cache_read_tokens = COALESCE(cache_read_tokens, 0) + COALESCE(excluded.cache_read_tokens, 0),
-       cache_write_tokens = COALESCE(cache_write_tokens, 0) + COALESCE(excluded.cache_write_tokens, 0),
+       input_tokens = COALESCE(input_tokens + excluded.input_tokens, input_tokens, excluded.input_tokens),
+       output_tokens = COALESCE(output_tokens + excluded.output_tokens, output_tokens, excluded.output_tokens),
+       cache_read_tokens = COALESCE(cache_read_tokens + excluded.cache_read_tokens, cache_read_tokens, excluded.cache_read_tokens),
+       cache_write_tokens = COALESCE(cache_write_tokens + excluded.cache_write_tokens, cache_write_tokens, excluded.cache_write_tokens),
        requests = COALESCE(requests, 0) + 1`,
   ).run(integ.id, utcDay(), model, usage.input_tokens ?? null, usage.output_tokens ?? null, usage.cache_read_input_tokens ?? null, cacheWrite);
 }

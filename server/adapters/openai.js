@@ -1,4 +1,4 @@
-import { AdapterError, addDays } from '../util.js';
+import { AdapterError, addDays, sumNullable } from '../util.js';
 import { readLimitedText } from '../http-limits.js';
 
 const BASE = 'https://api.openai.com/v1/organization';
@@ -9,26 +9,26 @@ export function mapUsageBuckets(buckets) {
   const out = [];
   for (const b of buckets) {
     for (const r of b.results ?? []) {
-      const cached = r.input_cached_tokens ?? 0;
+      const cached = r.input_cached_tokens ?? null;
       out.push({
         day: dayOfUnix(b.start_time),
         model: r.model ?? '(all models)',
-        input_tokens: Math.max(0, (r.input_tokens ?? 0) - cached),
+        input_tokens: r.input_tokens == null ? null : Math.max(0, r.input_tokens - (cached ?? 0)),
         cache_read_tokens: cached,
-        output_tokens: r.output_tokens ?? 0,
-        requests: r.num_model_requests ?? 0,
+        output_tokens: r.output_tokens ?? null,
+        requests: r.num_model_requests ?? null,
       });
     }
   }
   return out;
 }
 
-/** Costs are reported per day without a model breakdown. */
+/** Costs are reported per day without a model breakdown. A day with no costs is a reported zero; a cost without an amount isn't. */
 export function mapCostBuckets(buckets) {
   return buckets.map((b) => ({
     day: dayOfUnix(b.start_time),
     model: '',
-    cost_usd: (b.results ?? []).reduce((sum, r) => sum + Number(r.amount?.value ?? 0), 0),
+    cost_usd: b.results?.length ? sumNullable(b.results.map((r) => (r.amount?.value == null ? null : Number(r.amount.value)))) : 0,
   }));
 }
 
@@ -44,20 +44,20 @@ async function getPages(path, params, key, fetchImpl = fetch) {
       // A stuck connection gives up after 30 s, and the key is never sent on to another address.
       res = await fetchImpl(`${BASE}${path}?${qs}`, { headers: { Authorization: `Bearer ${key}` }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
     } catch {
-      throw new AdapterError('Could not reach api.openai.com. Check the network connection.');
+      throw new AdapterError('Could not reach api.openai.com. Check the network connection.', 'offline');
     }
     if (res.status === 401 || res.status === 403)
-      throw new AdapterError('OpenAI rejected the key. Usage and costs need an Admin key (sk-admin…) from your organization settings.');
-    if (res.status === 429) throw new AdapterError('OpenAI rate-limited the request. It will retry on the next sync.');
+      throw new AdapterError('OpenAI rejected the key. Usage and costs need an Admin key (sk-admin…) from your organization settings.', 'key');
+    if (res.status === 429) throw new AdapterError('OpenAI rate-limited the request. It will retry on the next sync.', 'limit');
     if (!res.ok) {
       const body = await readLimitedText(res, 64 * 1024).catch(() => '');
-      throw new AdapterError(`OpenAI returned an error (${res.status}): ${body.slice(0, 200)}`);
+      throw new AdapterError(`OpenAI returned an error (${res.status}): ${body.slice(0, 200)}`, 'server');
     }
     let json;
     try {
       json = JSON.parse(await readLimitedText(res, 16 * 1024 * 1024));
     } catch {
-      throw new AdapterError('OpenAI sent a reply that couldn’t be read. It will retry on the next sync.');
+      throw new AdapterError('OpenAI sent a reply that couldn’t be read. It will retry on the next sync.', 'reply');
     }
     out.push(...(json.data ?? []));
     if (!json.has_more || !json.next_page) break;

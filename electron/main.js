@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder, moveProfile } from './migrate.js';
+import { explainDatabaseError } from '../server/start-error.js';
 import { startInstaller, startInstalledCopy } from './launch.js';
 import { guardNavigation, guardPermissions } from './navigation.js';
 import { systemExe } from '../server/local/cli.js';
@@ -174,6 +175,7 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
   let desktopSettings = () => ({});
   // With cloud sync on, a last copy goes up before the app quits or installs an update (server/cloud-sync.js).
   let backUpBeforeExit = async () => 'off';
+  let stopRuns = null;
   let exitBackupDone = false;
   // Started by Windows at sign-in: stay in the tray until opened.
   const startHidden = process.argv.includes('--hidden');
@@ -281,6 +283,7 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     }
     const { getSettings } = await import('../server/db.js');
     const { runningCount } = await import('../server/runner.js');
+    ({ stopAllRuns: stopRuns } = await import('../server/local/cli.js'));
     const { teamRunningCount } = await import('../server/team.js');
     ({ backUpBeforeExit } = await import('../server/cloud-sync.js'));
     busyCount = () => runningCount() + teamRunningCount();
@@ -445,7 +448,13 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     repairShortcuts();
     return boot();
   }).catch((err) => {
-    dialog.showErrorBox('RunFex could not start', String(err?.stack ?? err));
+    const e = explainDatabaseError(err);
+    if (!e) dialog.showErrorBox('RunFex could not start', String(err?.stack ?? err));
+    else {
+      const pick = dialog.showMessageBoxSync({ type: 'error', title: 'RunFex', message: e.title, detail: `${e.message}\n\n${e.detail}`, buttons: ['Open data folder', 'Quit'], defaultId: 0, cancelId: 1, noLink: true });
+      if (pick === 0) shell.showItemInFolder(e.file);
+    }
+    exitBackupDone = true; // there's no open database to copy
     app.quit();
   });
 
@@ -467,5 +476,8 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     }
     server?.close();
   });
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+    stopRuns?.(); // the AI apps still working end with RunFex
+  });
 }

@@ -1,0 +1,23 @@
+/* RunFex feature styles: backups (cloud sync's facts, backups on this computer). Uses the tokens in
+   design/foundation.css; loads after the page files. */
+
+.sync-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 24px; margin: 12px 0; font-size: 12.5px; }
+.sync-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 0.5px solid var(--border-sub); }
+.sync-facts dt { flex: none; color: var(--text-3); }
+.sync-facts dd { margin: 0; color: var(--text); text-align: right; overflow-wrap: anywhere; }
+
+.local-backups { margin-top: 18px; padding-top: 14px; border-top: 0.5px solid var(--border-sub); }
+.bk-schedule { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 10px 0 6px; }
+.page-settings .bk-schedule .field { display: flex; flex: 1 1 170px; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; }
+.page-settings .bk-schedule .field > * { width: 100%; max-width: none; margin: 0; }
+.bk-schedule .error-text:empty { display: none; }
+.bk-row { align-items: flex-start; }
+.bk-row .restore-box, .bk-row .callout { margin-top: 10px; }
+.bk-table { width: 100%; max-width: 440px; margin: 8px 0; border-collapse: collapse; font-size: 12.5px; }
+.bk-table th, .bk-table td { padding: 5px 0; border-bottom: 0.5px solid var(--border-sub); color: var(--text-2); font-weight: 400; text-align: right; }
+.bk-table th:first-child { text-align: left; }
+.bk-table td { color: var(--text); font-variant-numeric: tabular-nums; }
+.bk-preview ul { margin: 8px 0; padding-left: 18px; }
+.bk-table tbody tr:last-child > * { border-bottom: 0; }
+.bk-preview, .bk-preview p, .bk-preview li { color: var(--text-2); }
+.local-backups .rows { margin-top: 12px; }

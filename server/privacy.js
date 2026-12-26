@@ -152,7 +152,7 @@ export function applySessionPrivacy(p) {
 
 /**
  * Erases everything the app stores: your account, tools and keys, usage, tasks and results, conversations, alerts,
- * automations, settings, and the working folders of runs. The app starts over as if newly installed.
+ * automations, settings, the backups and recovery points on this computer, and the working folders of runs. The app starts over as if newly installed.
  * The encryption key file stays, since it protects nothing once the data is gone and the running app still uses it.
  */
 export function eraseEverything() {
@@ -171,7 +171,7 @@ export function eraseEverything() {
   } catch {
     /* a busy database is vacuumed on a later start */
   }
-  for (const dir of ['assistant-workspace', 'bridge']) {
+  for (const dir of ['assistant-workspace', 'bridge', 'backups']) {
     try {
       fs.rmSync(path.join(DATA_DIR, dir), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     } catch {
