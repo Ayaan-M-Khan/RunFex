@@ -160,3 +160,13 @@ test('a figure nobody reported stays missing; a reported zero is zero', () => {
   assert.equal(mapCostRow({ starting_at: '2026-10-05T00:00:00Z', cost: { amount: '250' } }).cost_usd, 2.5);
   assert.ok(mapUsageRow);
 });
+
+test('steps a resumed AI team kept from its first attempt count once', () => {
+  const a = addTool('claude-assistant');
+  const stage = (key, role, f) => ({ key, role, engine: 'codex', status: 'done', started_at: at(60), finished_at: at(55), ...f });
+  const team = (status, stages) => addTask(a, status, { kind: 'team', runner: 'team', detail: JSON.stringify({ mode: 'team', stages }) });
+  team('failed', [stage('plan', 'planner'), stage('build', 'builder', { status: 'failed' })]);
+  team('completed', [stage('plan', 'planner', { kept: true }), stage('build', 'builder')]);
+  const p = buildStats(NOW).performance[0];
+  assert.deepEqual([p.runs, p.ok, p.failed], [3, 2, 1]);
+});

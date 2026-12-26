@@ -227,7 +227,8 @@ export function buildStats(now = new Date()) {
     const builder = d?.stages?.find((s) => s.key === 'build')?.engine;
     for (const s of d?.stages ?? []) {
       if (s.status !== 'done' && s.status !== 'failed') continue;
-      if (s.role === 'check') continue; // the check step is Meridian running your command, not an AI
+      if (s.kept) continue; // done in an earlier attempt, which counted it
+      if (s.role === 'check') continue; // the check step is RunFex running your command, not an AI
       const e = entry(s.engine);
       e.runs += 1;
       if (s.status === 'done') e.ok += 1;
