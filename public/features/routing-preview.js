@@ -31,7 +31,9 @@ export function createRoutePreview(h) {
   const { S, $, esc, api } = h;
   let open = false; // "Details" stays open while you type
 
-  const files = (r) => (r.access === 'edit' ? 'Can read, create and change files in the folder.'
+  const files = (r) => (r.access === 'read' ? 'Can read the folder, and can’t change anything in it.'
+    : r.access === 'edit' && r.isolation ? 'Works in a separate copy of the folder. You decide what goes into yours.'
+    : r.access === 'edit' ? 'Can read, create and change files in the folder.'
     : r.access === 'git' ? 'Can read the folder and run everyday git commands there. It can’t change files itself.'
       : 'None. It can’t open or change your files.');
   const cost = (r) => (!r.engine ? null : r.paid ? 'Uses your Claude API key, which is charged per request.'
@@ -121,7 +123,7 @@ export function createRoutePreview(h) {
       box.innerHTML = '';
       return;
     }
-    form.ask({ text, folder: $('#ct-folder').value.trim() || null, engine: $('#ct-engine').value || null });
+    form.ask({ text, folder: $('#ct-folder').value.trim() || null, engine: $('#ct-engine').value || null, isolation: $('#ct-way [name="isolation"]:checked')?.value ?? null });
   }
   /** Which AI does the task: your usual choice, or one picked for it alone. */
   function picker(d) {
