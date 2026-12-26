@@ -40,3 +40,223 @@ export function endNote(t, { esc }) {
   }
   return `<div class="callout err">${esc(t.error)}</div>`;
 }
+
+/** `text` with every place a search's words appear marked, safe to put in the page. */
+export function markTerms(text, terms, esc) {
+  const s = String(text ?? '');
+  const list = (terms ?? []).filter(Boolean).sort((a, b) => b.length - a.length).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!list.length) return esc(s);
+  return s.split(new RegExp(`(${list.join('|')})`, 'gi')).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
+}
+
+const SORTS = { updated: 'Latest activity', newest: 'Newest first', oldest: 'Oldest first', duration: 'Longest first', tokens: 'Most tokens first' };
+const WHEN = { '': 'Any time', today: 'Today', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', dates: 'Between dates…' };
+const RATED = { '': 'Any rating', good: 'Rated Good', poor: 'Rated Not good', none: 'Not rated' };
+
+/**
+ * The Tasks page's list, read from the server a page at a time (server/history.js), so it goes back to your first task.
+ * The dashboard's state (S.data.tasks) has only recent and live work. `redraw` draws the list again with what's here.
+ */
+export function createTasks({ S, api, esc, ICON, plural, redraw }) {
+  const older = new Map(); // every task a page or a panel has loaded, by id
+  const matches = new Map(); // where each one matched the search shown
+  let list = { key: null, ids: [], next: null, total: null, terms: [], error: null };
+  let about = null; // { counts, choices }
+  let seq = 0;
+  let busy = false;
+  let more = false;
+  let from = null; // the state the list was read after: a newer one means reading it again
+  const filters = () => (S.taskMore ??= {});
+
+  /** A task by its id: whichever is newer of the state's and one loaded here. Null when neither has it. */
+  function known(id) {
+    const a = S.data?.tasks?.find((t) => t.id === Number(id)) ?? null;
+    const b = S.data?.demo ? null : older.get(Number(id)) ?? null;
+    return b && (!a || b.updated_at > a.updated_at) ? b : a;
+  }
+  /** A task by its id, asked for when it isn't here. Null when there's no such task. */
+  async function find(id) {
+    const t = known(id);
+    if (t || S.data?.demo) return t;
+    const r = await api(`/api/tasks/${Number(id)}`);
+    if (r.task) older.set(r.task.id, r.task);
+    return r.task ?? null;
+  }
+
+  const midnight = (back = 0) => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - back);
+    return d;
+  };
+  const dayAt = (v, plus = 0) => {
+    const d = new Date(`${v}T00:00:00`);
+    if (Number.isNaN(d.getTime())) return null;
+    d.setDate(d.getDate() + plus);
+    return d;
+  };
+  function query() {
+    const f = filters();
+    const q = new URLSearchParams();
+    const put = (k, v) => v && q.set(k, v);
+    put('group', S.taskFilter !== 'all' && S.taskFilter);
+    put('q', (S.taskQuery ?? '').trim());
+    put('tag', S.taskTag);
+    put('remind', S.taskRemind && '1');
+    for (const k of ['ai', 'folder', 'rated', 'automation', 'changed', 'sort']) put(k, f[k]);
+    if (f.when === 'dates') {
+      put('from', f.from && dayAt(f.from)?.toISOString());
+      put('to', f.to && dayAt(f.to, 1)?.toISOString());
+    } else if (f.when) put('from', midnight(f.when === 'today' ? 0 : Number(f.when) - 1).toISOString());
+    return q;
+  }
+
+  /** What you rate in To rate stays where it was until you leave the filter, though the server no longer lists it. */
+  function keepRated(ids) {
+    if (S.taskFilter !== 'torate' || !S.rateKept) return ids;
+    const out = [...ids];
+    list.ids.forEach((id, i) => { if (S.rateKept.has(String(id)) && !out.includes(id)) out.splice(Math.min(i, out.length), 0, id); });
+    return out;
+  }
+
+  async function read(key, { asked = 0 } = {}) {
+    const mine = ++seq;
+    const data = S.data;
+    busy = true;
+    try {
+      const params = new URLSearchParams(key);
+      // The same list again keeps as many as you had loaded.
+      let left = Math.max(50, asked);
+      const got = { key, ids: [], next: null, total: null, terms: [], error: null };
+      const found = [];
+      do {
+        params.set('limit', String(Math.min(200, left)));
+        if (got.next) params.set('cursor', got.next);
+        else params.set('about', '1');
+        const r = await api(`/api/tasks?${params}`);
+        if (mine !== seq) return; // you've typed on or chosen another filter since
+        params.delete('about');
+        if (r.counts) about = { counts: r.counts, choices: r.choices };
+        if (!got.next) Object.assign(got, { total: r.total, terms: r.terms });
+        found.push(...r.pinned, ...r.tasks);
+        got.next = r.next;
+        left -= r.tasks.length;
+      } while (got.next && left > 0);
+      if (key !== list.key) matches.clear();
+      for (const t of found) take(t);
+      const same = key === list.key;
+      got.ids = [...new Set(found.map((t) => t.id))];
+      if (same) got.ids = keepRated(got.ids);
+      list = got;
+      from = data;
+    } catch (err) {
+      if (mine !== seq) return;
+      list = key === list.key ? { ...list, error: err.message } : { key, ids: [], next: null, total: null, terms: [], error: err.message };
+      from = data;
+    }
+    busy = false;
+    redraw();
+  }
+  function take({ match, ...t }) {
+    older.set(t.id, t);
+    if (match) matches.set(t.id, match);
+  }
+
+  let wanted = null;
+  /** Reads the list again if the filters, the search or the state have moved on since. Safe to call on every redraw. */
+  function sync() {
+    if (!S.data || S.data.demo) return;
+    const key = query().toString();
+    if (busy ? key === wanted : key === list.key && from === S.data) return;
+    wanted = key;
+    read(key, { asked: key === list.key ? list.ids.length : 0 });
+  }
+
+  async function showMore() {
+    if (more || !list.next) return;
+    more = true;
+    redraw();
+    const { key, next } = list;
+    try {
+      const params = new URLSearchParams(key);
+      params.set('cursor', next);
+      const r = await api(`/api/tasks?${params}`);
+      if (list.key !== key || list.next !== next) return; // the list was read again meanwhile
+      for (const t of r.tasks) take(t);
+      list = { ...list, ids: [...new Set([...list.ids, ...r.tasks.map((t) => t.id)])], next: r.next, error: null };
+    } catch (err) {
+      if (list.key === key) list = { ...list, error: err.message };
+    } finally {
+      more = false;
+      redraw();
+    }
+  }
+
+  const options = (all, now) => Object.entries(all).map(([v, l]) => `<option value="${esc(v)}" ${String(now ?? '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const ACTIVE = ['ai', 'folder', 'when', 'rated', 'automation', 'changed', 'sort'];
+  /** How many of the filters under the Filters button are set. */
+  const active = () => ACTIVE.filter((k) => filters()[k]).length;
+
+  return {
+    known,
+    find,
+    sync,
+    showMore,
+    stale: () => { from = null; },
+    forget: (id) => older.delete(Number(id)),
+    tasks: () => list.ids.map(known).filter(Boolean),
+    counts: () => about?.counts ?? null,
+    choices: () => about?.choices ?? null,
+    /** { ready, waiting, error, more, loadingMore, total, terms } of the list as it stands. */
+    state: () => ({ ready: list.key !== null, waiting: list.key !== query().toString(), error: list.error, more: Boolean(list.next), loadingMore: more, total: list.total, terms: list.terms }),
+    matchOf: (id) => matches.get(id) ?? null,
+    filtered: () => Boolean(active() || S.taskTag || S.taskRemind || (S.taskQuery ?? '').trim()),
+    /** An automation's runs that aren't here yet. */
+    async loadRuns(id) {
+      const r = await api(`/api/tasks?automation=${Number(id)}&sort=newest&limit=200`);
+      for (const t of [...r.pinned, ...r.tasks]) older.set(t.id, t);
+    },
+    setFilter(k, v) {
+      filters()[k] = v || null;
+      if (k === 'when' && v !== 'dates') Object.assign(filters(), { from: null, to: null });
+      if (k === 'sort' && v === 'updated') filters().sort = null;
+    },
+    clearFilters() { S.taskMore = {}; },
+    button() {
+      const n = active();
+      return `<button class="btn ghost" data-action="task-filters" aria-expanded="${Boolean(S.taskFiltersOpen)}" aria-controls="task-more">${ICON.sliders ?? ICON.list ?? ''}Filters${n ? ` <span class="n num">${n}</span>` : ''}</button>`;
+    },
+    /** The row under the page's tools: which AI, project, dates, rating, automation, files changed, and the order. */
+    bar() {
+      if (!S.taskFiltersOpen) return '';
+      const f = filters();
+      const c = about?.choices ?? { ais: [], folders: [], automations: [] };
+      const base = (p) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+      const names = c.folders.map((x) => base(x.folder));
+      const folders = Object.fromEntries(c.folders.map((x, i) => [x.folder, names.filter((n) => n === names[i]).length > 1 ? x.folder : names[i]]));
+      // One you've chosen stays in its menu, even when nothing there has it any more.
+      if (f.folder) folders[f.folder] ??= base(f.folder);
+      const pick = (k, label, all) => `<label class="tf"><span>${label}</span><select class="input" data-task-more="${k}">${options(all, f[k])}</select></label>`;
+      const map = (list, k, l) => list.map((x) => [`${x[k]}`, x[l]]);
+      return `<div class="task-more-row" role="group" aria-label="More filters">
+        ${pick('ai', 'AI', { '': 'Any AI', ...Object.fromEntries(map(c.ais, 'id', 'label')) })}
+        ${pick('folder', 'Project', { '': 'Any project', ...folders })}
+        ${pick('when', 'When', WHEN)}
+        ${f.when === 'dates' ? `<label class="tf"><span>From</span><input class="input" type="date" data-task-more="from" value="${esc(f.from ?? '')}"></label><label class="tf"><span>To</span><input class="input" type="date" data-task-more="to" value="${esc(f.to ?? '')}"></label>` : ''}
+        ${pick('rated', 'Rating', RATED)}
+        ${c.automations.length || f.automation ? pick('automation', 'Automation', { '': 'Any or none', ...Object.fromEntries(map(c.automations, 'id', 'name')) }) : ''}
+        ${pick('changed', 'Files', { '': 'Any', 1: 'Changed files' })}
+        ${pick('sort', 'Order', SORTS)}
+        ${active() ? '<button class="btn small ghost" data-action="task-filters-clear">Clear filters</button>' : ''}
+      </div>
+      <p class="fine task-more-help">Search takes several words, <code>"an exact phrase"</code>, <code>-without</code>, and <code>tag:</code> <code>ai:</code> <code>folder:</code> <code>file:</code> <code>status:</code> <code>is:pinned</code> <code>before:2026-12-01</code> <code>after:2026-11-01</code>. Ctrl+P takes the same.</p>`;
+    },
+    /** Under the list: more of it, or why it couldn't be read. */
+    foot() {
+      const err = list.error ? `<div class="callout err inline task-foot"><span class="grow">${esc(list.error)}</span><button class="btn small" data-action="tasks-retry">Try again</button></div>` : '';
+      if (!list.next) return err;
+      const n = list.total == null ? null : list.total - list.ids.length;
+      return `${err}<div class="task-foot"><button class="btn small ghost" data-action="tasks-more" ${more ? 'disabled' : ''}>${more ? 'Loading…' : 'Show more'}</button>${n > 0 ? `<span class="faint small">${plural(n, 'more task')}</span>` : ''}</div>`;
+    },
+  };
+}

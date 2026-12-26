@@ -1,3 +1,4 @@
+import { historyChoices, historyCounts, listHistory, taskById } from './history.js';
 import { once } from './once.js';
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters, catalog } from './adapters/index.js';
@@ -475,6 +476,13 @@ export function apiRoutes(app) {
     if (!n) throw new HttpError(404, 'That task no longer exists.');
     res.json({ ok: true, remind_at: iso });
   });
+  /**
+   * All your tasks, a page at a time (history.js): group, q, ai, tool, folder, tag, rated, automation, changed, remind,
+   * from, to, sort, limit, cursor. With `about=1`, also how many each group has and what there is to filter by.
+   */
+  app.get('/api/tasks', (req, res) => {
+    res.json({ ...listHistory(req.query), ...(req.query.about === '1' ? { counts: historyCounts(), choices: historyChoices() } : {}) });
+  });
   app.get('/api/tasks/:id', (req, res) => {
     const t = db.prepare('SELECT id, description, result, detail, runner, status, category, standing FROM tasks WHERE id = ?').get(Number(req.params.id));
     if (!t) throw new HttpError(404, 'That task no longer exists.');
@@ -485,7 +493,7 @@ export function apiRoutes(app) {
     } catch {
       detail = null;
     }
-    res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
+    res.json({ id: t.id, task: taskById(t.id), description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
   });
   /**
    * Good (1), Not good (-1) or clear (0) for one AI's part of a task: its result, an Ask all answer, or in an AI team

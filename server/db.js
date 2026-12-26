@@ -305,6 +305,10 @@ if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'outcom
     WHERE status = 'failed' AND runner IS NOT NULL AND (error LIKE 'Cancelled from %' OR error LIKE 'Stopped because % was closed while it ran.')`);
 }
 
+// The Tasks page's counts (history.js) without reading each task, and earlier runs of a task by its name (state.js).
+db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_groups ON tasks(status, outcome, kind, pinned)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_name ON tasks(name, integration_id)');
+
 export function tx(fn) {
   db.exec('BEGIN');
   try {
