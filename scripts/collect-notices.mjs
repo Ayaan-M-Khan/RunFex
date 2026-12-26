@@ -27,6 +27,14 @@ export function collectNotices(root) {
       notices.push(file + '\n' + body);
       if (/^(licen[cs]e|copying|ofl)/i.test(file)) hasLicense = true;
     }
+    // The 1.3.0 npm tarball omits the upstream shared libraries/LICENSE.
+    if (!hasLicense && name === 'standardwebhooks' && version === '1.3.0' && entry.license === 'MIT') {
+      const original = read(root, 'vendor/notices/standardwebhooks-1.3.0-LICENSE');
+      if (original.trim()) {
+        notices.push('libraries/LICENSE\n' + original);
+        hasLicense = true;
+      }
+    }
     if (!hasLicense) throw new Error('Missing license text for ' + heading + '. Review the upstream distribution before packaging.');
   }
   return notices.join('\n\n') + '\n';

@@ -15,4 +15,6 @@ Submit only material you can contribute under the [project license](LICENSE). Id
 
 Run `npm run dist -- --publish never` on Windows. The build collects original license and notice files from installed runtime npm packages and Electron using the lockfile. If an upstream package omits its license file, verify that exact version’s terms and include its original notices before shipping. Review embedded assets and any additional attribution separately. Automated checks cannot determine ownership.
 
+The npm package for [standardwebhooks 1.3.0](https://github.com/standard-webhooks/standard-webhooks/blob/daee8284cfe9d4e435ec16e3e68a8f30084d6aaf/libraries/javascript/package.json) omits its license text. The version-specific copy in `vendor/notices` comes from the [shared license for libraries](https://github.com/standard-webhooks/standard-webhooks/blob/daee8284cfe9d4e435ec16e3e68a8f30084d6aaf/libraries/LICENSE) at that same revision. Recheck it when updating the dependency.
+
 Check the installed resources folder for the RunFex license and third-party notices. Preserve the Electron and Chromium notices. If you distribute a fork, review the installer identity, profile paths, shortcuts, update source and verification rules so it cannot overwrite an official install or replace itself with an upstream release. See [Windows compatibility](docs/runfex-compatibility.md).

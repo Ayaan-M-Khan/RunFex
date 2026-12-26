@@ -15,6 +15,7 @@ test('the installed dependencies supply license text for every runtime package a
     assert.ok(notices.includes('\n' + name + '@'), name);
   }
   assert.match(notices, /@anthropic-ai\/sdk@.*\(Apache-2\.0\)/);
+  if (notices.includes('standardwebhooks@1.3.0 (MIT)')) assert.ok(notices.includes('Copyright (c) 2023 Svix'));
   assert.match(notices, /Apache License/i);
   assert.match(notices, /SIL OPEN FONT LICENSE/i);
 });
