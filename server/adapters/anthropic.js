@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { AdapterError, addDays, startOfUtcDay } from '../util.js';
+import { AdapterError, addDays, startOfUtcDay, sumNullable } from '../util.js';
 
 const dayOf = (v) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
 
@@ -9,11 +9,12 @@ export function mapUsageRow(row) {
   return {
     day: dayOf(row.starting_at),
     model: row.group?.model ?? '(other)',
-    input_tokens: u.uncached_input_tokens ?? 0,
-    output_tokens: u.output_tokens ?? 0,
-    cache_read_tokens: u.cache_read_input_tokens ?? 0,
-    cache_write_tokens: (cw.ephemeral_1h_input_tokens ?? 0) + (cw.ephemeral_5m_input_tokens ?? 0),
-    requests: u.requests ?? 0,
+    // A figure the report leaves out stays null: not reported, which isn't zero.
+    input_tokens: u.uncached_input_tokens ?? null,
+    output_tokens: u.output_tokens ?? null,
+    cache_read_tokens: u.cache_read_input_tokens ?? null,
+    cache_write_tokens: sumNullable([cw.ephemeral_1h_input_tokens, cw.ephemeral_5m_input_tokens]),
+    requests: u.requests ?? null,
   };
 }
 
@@ -22,7 +23,7 @@ export function mapCostRow(row) {
   return {
     day: dayOf(row.starting_at),
     model: row.group?.model ?? '(other)',
-    cost_usd: Number(row.cost?.amount ?? 0) / 100,
+    cost_usd: row.cost?.amount == null ? null : Number(row.cost.amount) / 100,
   };
 }
 
@@ -43,14 +44,14 @@ export function queryWindows(since, now = new Date()) {
 
 function explain(err) {
   if (err instanceof Anthropic.AuthenticationError)
-    return new AdapterError('Anthropic rejected the key. Use an Admin API key (sk-ant-admin…); regular API keys cannot read usage.');
+    return new AdapterError('Anthropic rejected the key. Use an Admin API key (sk-ant-admin…); regular API keys cannot read usage.', 'key');
   if (err instanceof Anthropic.PermissionDeniedError)
-    return new AdapterError('This key is not allowed to read usage and cost. Use an Admin API key from an organization admin.');
+    return new AdapterError('This key is not allowed to read usage and cost. Use an Admin API key from an organization admin.', 'key');
   if (err instanceof Anthropic.NotFoundError)
     return new AdapterError('The Usage and Cost Analytics API is not available to this organization.');
-  if (err instanceof Anthropic.RateLimitError) return new AdapterError('Anthropic rate-limited the request. It will retry on the next sync.');
-  if (err instanceof Anthropic.APIConnectionError) return new AdapterError('Could not reach api.anthropic.com. Check the network connection.');
-  if (err instanceof Anthropic.APIError) return new AdapterError(`Anthropic returned an error (${err.status}): ${err.message}`);
+  if (err instanceof Anthropic.RateLimitError) return new AdapterError('Anthropic rate-limited the request. It will retry on the next sync.', 'limit');
+  if (err instanceof Anthropic.APIConnectionError) return new AdapterError('Could not reach api.anthropic.com. Check the network connection.', 'offline');
+  if (err instanceof Anthropic.APIError) return new AdapterError(`Anthropic returned an error (${err.status}): ${err.message}`, 'server');
   return err;
 }
 

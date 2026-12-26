@@ -67,11 +67,11 @@ try {
       Install-Checked $fixtureInstaller '/S' -LearnDefault
       if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'The update fixture must be RunFex.' }
     } elseif ($Scenario -eq 'runfex-upgrade') {
-      $sourceVersion = '1.33.4'
+      $sourceVersion = '1.34.0'
       if ([version]$version -le [version]$sourceVersion) { throw 'The RunFex candidate must be newer than the source release.' }
-      $previous = Join-Path $root 'RunFex-Setup-1.33.4.exe'
-      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.33.4/RunFex-Setup-1.33.4.exe' -OutFile $previous
-      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne '94316f140b519fa4ccfde37884beb5448347a6217264a9e0bf30cfaa776061d0') {
+      $previous = Join-Path $root 'RunFex-Setup-1.34.0.exe'
+      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.34.0/RunFex-Setup-1.34.0.exe' -OutFile $previous
+      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne 'acfba647ad02953dda44fa478ae1cc2365eb06da9e95f493108413600c7e045c') {
         throw 'The previous RunFex installer hash does not match the recorded GitHub release.'
       }
       Install-Checked $previous '/S' -LearnDefault
@@ -90,8 +90,9 @@ try {
     Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
     if (!(Wait-App $sourceVersion).setupRequired) { throw 'The source installation unexpectedly has an account.' }
     Stop-FixtureApp
-    # The public-update fixture is built from the candidate code, so it has already moved its profile.
-    $sourceProfile = if ($Scenario -eq 'public-update') { $profilePath } else { $legacyProfile }
+    # The public-update fixture is built from the candidate code, so it has already moved its profile, and so has a
+    # release that came with the move.
+    $sourceProfile = if ($Scenario -eq 'public-update' -or [version]$sourceVersion -ge $movedProfileSince) { $profilePath } else { $legacyProfile }
     $db = Join-Path $sourceProfile 'data\acc.db'
     if (!(Test-Path -LiteralPath $db)) { throw "Source profile database not found: $db" }
     $fixture = @'

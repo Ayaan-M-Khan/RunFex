@@ -12,7 +12,7 @@ import { noteChange } from './cloud-sync.js';
 import { HttpError } from './util.js';
 
 /** Requests that change nothing a backup holds: signing in, cloud sync itself, and waiting on a sign-in. */
-const NOT_A_CHANGE = /^\/(auth|cloud-sync|cloud-stats|cloud-runner|desktop)(\/|$)|\/(poll|cancel)$/;
+const NOT_A_CHANGE = /^\/(auth|cloud-sync|cloud-stats|cloud-runner|desktop)(\/|$)|\/(poll|cancel|preview)$|^\/local-backups\/(?!restore$)/;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 

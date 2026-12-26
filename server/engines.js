@@ -19,13 +19,13 @@ const bridgeFailures = failureLimiter({ max: 50 });
 import { markUnusable } from './blocked.js';
 import { gitGuardEnv } from './local/git-guard.js';
 
-/** `unusable`: the app couldn't take the work at all (not installed, or its account can't use it), so nothing ran. */
 /** Notes a run in one of your folders (see app_runs in db.js). Keeps 40 days. */
 function noteAppRun(engineId, folder) {
   db.prepare('DELETE FROM app_runs WHERE started_at < ?').run(new Date(Date.now() - 40 * 86_400_000).toISOString());
   return Number(db.prepare('INSERT INTO app_runs(engine, folder, started_at) VALUES(?, ?, ?)').run(engineId, folder, nowIso()).lastInsertRowid);
 }
 
+/** `unusable`: the app couldn't take the work at all (not installed, didn't start, or its account can't use it), so nothing ran. */
 export class EngineError extends Error {
   constructor(message, { unusable = false } = {}) {
     super(message);
@@ -162,7 +162,7 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
       const env = { ...inv.env, ...NO_FOLDER_PROGRAMS, ...(folder && access === 'git' ? gitGuardEnv(DATA_DIR, folder) : {}) };
       run = await runCli(cli, inv.args, { input: inv.input, env, cwd: inv.cwd ?? cwd, timeoutMs, signal, onLine: parser.onLine });
     } catch (err) {
-      throw new EngineError(`Couldn’t start ${adapter.name}: ${err.message}`);
+      throw new EngineError(`Couldn’t start ${adapter.name}: ${err.message}`, { unusable: true }); // nothing ran
     } finally {
       if (runId) db.prepare('UPDATE app_runs SET finished_at = ? WHERE id = ?').run(nowIso(), runId);
     }

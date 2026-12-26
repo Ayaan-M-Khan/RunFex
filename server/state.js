@@ -10,18 +10,19 @@ import { updateView } from './updates.js';
 import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
 import { standingUsed } from './standing.js';
-import { lastNDays, nowIso, rowTokens, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
+import { lastNDays, median, nowIso, notCancelledSql, rowTokens, startOfLocalDay, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 /** A tool's recent syncs: how many of the last ones worked, how long one usually takes (median), and the last failure. */
 function syncRecord(id) {
   const rows = db.prepare('SELECT at, ok, ms FROM sync_log WHERE integration_id = ? ORDER BY id DESC').all(id);
   if (!rows.length) return null;
-  const ms = rows.filter((r) => r.ok).map((r) => r.ms).sort((a, b) => a - b);
-  return { ok: rows.filter((r) => r.ok).length, of: rows.length, typical_ms: ms.length ? ms[Math.floor(ms.length / 2)] : null, last_fail_at: rows.find((r) => !r.ok)?.at ?? null };
+  return { ok: rows.filter((r) => r.ok).length, of: rows.length, typical_ms: median(rows.filter((r) => r.ok).map((r) => r.ms)), last_fail_at: rows.find((r) => !r.ok)?.at ?? null };
 }
 
-
 const ACTIVE_WINDOW_MS = 15 * 60_000;
+const RECENT = 500; // tasks listed whatever their state
+const LIVE = "status IN ('running', 'queued', 'scheduled')"; // idx_tasks_live's own condition (db.js)
+const EACH = 250; // and, of older ones, this many running, queued, scheduled (soonest first) and pinned
 
 const sumTokens = (rows) => sumNullable(rows.map(rowTokens));
 const parseMeta = (s) => {
@@ -111,7 +112,7 @@ function changeSummary(s) {
 
 /**
  * The tools whose tokens and requests add up to the totals, out of those that are on. The assistant's own Claude
- * requests are also in an Anthropic Admin integration's figures; count them once. months.js uses the same rule.
+ * requests are also in an Anthropic Admin integration's figures; count them once. usage.js applies the same rule to other periods.
  */
 export function countedOnce(enabled) {
   const hasAnthropicApi = enabled.some((t) => t.adapter === 'anthropic');
@@ -150,6 +151,35 @@ export function viewTasks(tasks, now = new Date(), adapterOf = new Map(db.prepar
   });
 }
 
+/**
+ * The tasks the UI lists: the latest, plus older ones that are live or pinned, so neither history nor a long queue hides
+ * them. Each kind has its own limit, so hundreds of running tasks can't push out what you pinned. Totals never come
+ * from this list. A result can be 100,000 characters and isn't shown here, so only whether there is one is read.
+ */
+function listedTasks() {
+  const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => (c.name === 'result' ? '(t.result IS NOT NULL) AS result' : `t.${c.name}`)).join(', ');
+  return db.prepare(`
+    SELECT ${cols}, i.name AS tool_name FROM tasks t JOIN integrations i ON i.id = t.integration_id
+    WHERE t.id IN (
+      SELECT id FROM (SELECT id FROM tasks ORDER BY updated_at DESC, id DESC LIMIT ${RECENT})
+      UNION SELECT id FROM (SELECT id FROM tasks WHERE ${LIVE} AND status = 'running' ORDER BY updated_at DESC, id DESC LIMIT ${EACH})
+      UNION SELECT id FROM (SELECT id FROM tasks WHERE ${LIVE} AND status = 'queued' ORDER BY created_at, id LIMIT ${EACH})
+      UNION SELECT id FROM (SELECT id FROM tasks WHERE ${LIVE} AND status = 'scheduled' ORDER BY scheduled_for IS NULL, scheduled_for, id LIMIT ${EACH})
+      UNION SELECT id FROM (SELECT id FROM tasks WHERE pinned = 1 ORDER BY updated_at DESC, id DESC LIMIT ${EACH}))
+    ORDER BY t.updated_at DESC, t.id DESC`).all();
+}
+
+/** What each tool is doing, counted over all its tasks: { running (the latest one's name), sessions, last_at }. */
+function toolActivity() {
+  const out = new Map(db.prepare('SELECT i.id, (SELECT MAX(updated_at) FROM tasks t WHERE t.integration_id = i.id) AS last_at FROM integrations i').all()
+    .map((r) => [r.id, { running: null, sessions: 0, last_at: r.last_at }]));
+  // MAX picks the row the name comes from.
+  for (const r of db.prepare(`SELECT integration_id AS id, name, MAX(updated_at) AS at, SUM(kind IS 'session') AS sessions FROM tasks WHERE ${LIVE} AND status = 'running' GROUP BY integration_id`).all()) {
+    Object.assign(out.get(r.id), { running: r.name, sessions: r.sessions });
+  }
+  return out;
+}
+
 /** Everything the UI renders, in one payload. The demo payload (demo.js) has the same shape. */
 export function buildState(now = new Date()) {
   const settings = getSettings();
@@ -160,18 +190,7 @@ export function buildState(now = new Date()) {
 
   const ints = db.prepare('SELECT * FROM integrations ORDER BY id').all();
   const usage = db.prepare('SELECT * FROM usage_daily WHERE day >= ?').all(from);
-  // Keep the recent history, plus older live and pinned tasks. Bound both sets before
-  // loading large result/detail columns, and count across the whole table below.
-  const tasks = db.prepare(`
-    WITH recent AS (SELECT id FROM tasks ORDER BY updated_at DESC, id DESC LIMIT 500),
-      important AS (
-        SELECT id FROM tasks WHERE status IN ('running', 'queued', 'scheduled') OR pinned = 1
-        ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'scheduled' THEN 2 ELSE 3 END,
-          updated_at DESC, id DESC LIMIT 500
-      )
-    SELECT t.*, i.name AS tool_name FROM tasks t JOIN integrations i ON i.id = t.integration_id
-    WHERE t.id IN (SELECT id FROM recent UNION SELECT id FROM important)
-    ORDER BY t.updated_at DESC, t.id DESC`).all();
+  const tasks = listedTasks();
   const feed = db
     .prepare(`SELECT e.id, e.kind, e.message, e.created_at, i.name AS tool_name FROM events e LEFT JOIN integrations i ON i.id = e.integration_id ORDER BY e.id DESC LIMIT 40`)
     .all();
@@ -187,18 +206,16 @@ export function buildState(now = new Date()) {
 
   const adapterOf = new Map(ints.map((i) => [i.id, i.adapter]));
 
+  const activity = toolActivity();
   const tools = ints.map((i) => {
     const a = adapters[i.adapter];
     const rows = usage.filter((r) => r.integration_id === i.id);
     const mtd = rows.filter((r) => r.day >= monthStart);
     const td = rows.filter((r) => r.day === today);
-    const own = tasks.filter((t) => t.integration_id === i.id);
-    const running = own.find((t) => t.status === 'running');
-    const lastTask = own[0];
+    const act = activity.get(i.id);
     const lastUsageDay = rows.filter((r) => (rowTokens(r) ?? 0) > 0 || (r.requests ?? 0) > 0).map((r) => r.day).sort().pop() ?? null;
     const costMtd = sumField(mtd, 'cost_usd');
     const meta = parseMeta(i.meta);
-    const sessionsRunning = own.filter((t) => t.kind === 'session' && t.status === 'running').length;
     return {
       id: i.id,
       name: i.name,
@@ -213,7 +230,7 @@ export function buildState(now = new Date()) {
       engine: a?.engine ? { id: a.id, label: a.engine.label, via: a.engine.via, model: settings.engine_models?.[a.id] ?? null, model_hint: a.engine.modelHint ?? null } : null,
       replaced_by: a?.replacedBy ? { id: a.replacedBy, name: adapters[a.replacedBy]?.name ?? a.replacedBy } : null,
       cli: a?.cli ? { install: a.cli.install.text, install_url: a.cli.install.url, login: a.cli.login.text, login_help: a.cli.login.help } : null,
-      sessions_running: sessionsRunning,
+      sessions_running: act.sessions,
       can_sync: Boolean(a?.sync),
       enabled: Boolean(i.enabled),
       status: !i.enabled ? 'disabled' : a?.sync ? i.status : 'tracked',
@@ -225,9 +242,9 @@ export function buildState(now = new Date()) {
       has_ingest: Boolean(i.ingest_hash),
       capabilities: a?.capabilities ?? {},
       notes: a?.notes ?? [],
-      active: Boolean(running) || Boolean(lastTask && now - Date.parse(lastTask.updated_at) < ACTIVE_WINDOW_MS),
-      current_activity: running?.name ?? null,
-      last_activity_at: lastTask?.updated_at ?? null,
+      active: act.running != null || Boolean(act.last_at && now - Date.parse(act.last_at) < ACTIVE_WINDOW_MS),
+      current_activity: act.running,
+      last_activity_at: act.last_at,
       last_usage_day: lastUsageDay,
       cost_mtd: costMtd,
       cost_today: sumField(td, 'cost_usd'),
@@ -244,22 +261,25 @@ export function buildState(now = new Date()) {
   const enabled = tools.filter((t) => t.enabled);
   const enabledIds = new Set(enabled.map((t) => t.id));
   const counted = countedOnce(enabled);
-  // A page boundary should never change a dashboard total. Live counts include
-  // enabled tools only. As before, today's history includes tools since disabled.
-  const counts = db.prepare(`
-    SELECT COUNT(*) FILTER (WHERE t.status = 'running' AND i.enabled = 1) AS running,
-      COUNT(*) FILTER (WHERE t.status = 'queued' AND i.enabled = 1) AS queued,
-      COUNT(*) FILTER (WHERE t.status = 'scheduled' AND i.enabled = 1) AS scheduled,
-      COUNT(*) FILTER (WHERE t.status = 'running' AND i.enabled = 1 AND t.kind = 'session') AS sessions_running,
-      COUNT(*) FILTER (WHERE t.status = 'completed' AND t.kind IS NOT 'session' AND t.finished_at LIKE ?) AS completed_today,
-      COUNT(*) FILTER (WHERE t.status = 'failed' AND t.outcome IS NULL AND t.finished_at LIKE ?) AS failed_today
-    FROM tasks t JOIN integrations i ON i.id = t.integration_id`).get(`${today}%`, `${today}%`);
+  // Counted over every task, never over the listed ones. Live counts include enabled tools only; today's history (this
+  // computer's day) includes tools since turned off. Work you stopped yourself didn't fail.
+  const live = db.prepare(`
+    SELECT COUNT(*) FILTER (WHERE t.status = 'running') AS running, COUNT(*) FILTER (WHERE t.status = 'queued') AS queued,
+      COUNT(*) FILTER (WHERE t.status = 'scheduled') AS scheduled, COUNT(*) FILTER (WHERE t.status = 'running' AND t.kind = 'session') AS sessions_running
+    FROM tasks t JOIN integrations i ON i.id = t.integration_id WHERE t.${LIVE} AND i.enabled = 1`).get();
+  const midnight = startOfLocalDay(now);
+  const tomorrow = new Date(midnight.getFullYear(), midnight.getMonth(), midnight.getDate() + 1);
+  const finished = db.prepare(`
+    SELECT COUNT(*) FILTER (WHERE status = 'completed' AND kind IS NOT 'session') AS completed_today,
+      COUNT(*) FILTER (WHERE status = 'failed' AND ${notCancelledSql()}) AS failed_today
+    FROM tasks WHERE finished_at >= ? AND finished_at < ?`).get(midnight.toISOString(), tomorrow.toISOString());
 
   const stats = {
     connected: enabled.length,
     active: enabled.filter((t) => t.active).length,
     needs_attention: enabled.filter((t) => t.status === 'error').length,
-    ...counts,
+    ...live,
+    ...finished,
     cost_today: sumNullable(enabled.map((t) => t.cost_today)),
     cost_mtd: sumNullable(enabled.map((t) => t.cost_mtd)),
     tokens_today: sumNullable(counted.map((t) => t.tokens_today)),

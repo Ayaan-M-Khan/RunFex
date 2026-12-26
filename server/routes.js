@@ -12,7 +12,7 @@ import { evaluateAlerts } from './alerts.js';
 import { parseUsage, upsertUsage } from './ingest.js';
 import { AdapterError, HttpError, NOTE_MAX, cleanTags, nowIso } from './util.js';
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
-import { putBack, taskChanges } from './changes.js';
+import { previewPutBack, putBack, taskChanges } from './changes.js';
 import { ToolInputError } from './assistant-tools.js';
 import { cleanFiles } from './attachments.js';
 import { chooseEngine, listEngines } from './engine-list.js';
@@ -24,14 +24,19 @@ import { checkFor } from './checks.js';
 import { saveGeneral, saveProject, standingView, taskStanding } from './standing.js';
 import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating, undoRemove } from './ratings.js';
 import { searchEverything } from './search.js';
-import { makeBackup, restoreBackup } from './backup.js';
-import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
+import { makeBackup, previewBackup, restoreBackup } from './backup.js';
+import { checkLocalBackup, createLocalBackup, deleteLocalBackup, goBackTo, keepRecoveryPoint, localBackupsView, readLocalBackup, setLocalSchedule } from './local-backups.js';
+import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, previewFromCloud, restoreFromCloud } from './cloud-sync.js';
 import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.js';
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
-import { classify, routeTask } from './router.js';
+import { classify } from './router.js';
+import { previewRoute } from './route-preview.js';
+import { diagnostics, runDiagnostics } from './diagnostics.js';
 import { monthRoutes } from './months.js';
 import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
+import { previewAutomation } from './automation-preview.js';
+import { automationTimeline } from './automation-timeline.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
@@ -60,7 +65,7 @@ async function localView(a, { fresh = false } = {}) {
     vendor: a.vendor,
     account_kind: a.account,
     installed: st.installed,
-    signed_in: st.signed_in,
+    signed_in: st.signed_in, // null: couldn't be checked
     version: st.version,
     account: st.account,
     detail: st.detail,
@@ -116,6 +121,10 @@ export function apiRoutes(app) {
   app.get('/api/demo/projects', (req, res) => res.json(demoProjects()));
   app.get('/api/catalog', (req, res) => res.json(catalog()));
   app.get('/api/engines', (req, res) => res.json(listEngines()));
+
+  // ── Diagnostics (diagnostics.js). Neither asks an AI anything, so they cost nothing. ──
+  app.get('/api/diagnostics', (req, res) => res.json(diagnostics()));
+  app.post('/api/diagnostics/:key', async (req, res) => res.json(await runDiagnostics(req.params.key)));
 
   // ── Apps on this computer, signed in with your account ──
   app.get('/api/local', async (req, res) => {
@@ -316,6 +325,10 @@ export function apiRoutes(app) {
     deleteAutomation(req.params.id);
     res.json({ ok: true });
   });
+  /** What an automation would do if you saved it like this: checks and upcoming times. Saves nothing and asks no AI. */
+  app.post('/api/automations/preview', (req, res) => res.json(previewAutomation(req.body ?? {})));
+  /** Its runs, and the times it didn't run with why, newest first; `before` (an entry's `at`) gets older ones. */
+  app.get('/api/automations/:id/timeline', (req, res) => res.json(automationTimeline(req.params.id, { before: req.query.before })));
   app.post('/api/automations/:id/run', once, (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null })));
   app.post('/api/automations/:id/skip', (req, res) => res.json(skipNextRun(req.params.id, { undo: req.body?.undo === true })));
 
@@ -370,10 +383,54 @@ export function apiRoutes(app) {
   app.post('/api/restore', async (req, res) => {
     const { password, backup } = req.body ?? {};
     await checkPassword(req.user.id, password);
+    const counts = restoreHere(backup);
+    res.json({ ok: true, ...counts });
+  });
+  /** Before anything is replaced: no work running, a backup this version can read, and an exact copy of what's here. */
+  const beforeReplace = (backup) => {
     notWhileRunning('restore');
+    const p = previewBackup(backup);
+    if (!p.compatible) throw new HttpError(400, p.problem);
+    keepRecoveryPoint('before-restore');
+  };
+  const restoreHere = (backup) => {
+    beforeReplace(backup);
     const counts = restoreBackup(backup, { keep: keepThroughRestore() });
     afterRestore();
+    return counts;
+  };
+  app.post('/api/restore/preview', (req, res) => res.json(previewBackup(req.body?.backup)));
+
+  // ── Backups on this computer (local-backups.js) ──
+  app.get('/api/local-backups', (req, res) => res.json(localBackupsView()));
+  app.post('/api/local-backups/create', (req, res) => {
+    const id = createLocalBackup();
+    res.json({ id, ...localBackupsView() });
+  });
+  app.put('/api/local-backups/schedule', (req, res) => {
+    setLocalSchedule(req.body ?? {});
+    res.json(localBackupsView());
+  });
+  app.post('/api/local-backups/check', (req, res) => {
+    const check = checkLocalBackup(req.body?.id);
+    res.json({ check, ...localBackupsView() });
+  });
+  app.post('/api/local-backups/preview', (req, res) => res.json(previewBackup(readLocalBackup(req.body?.id))));
+  app.post('/api/local-backups/restore', async (req, res) => {
+    await checkPassword(req.user.id, req.body?.password);
+    const counts = restoreHere(readLocalBackup(req.body?.id));
     res.json({ ok: true, ...counts });
+  });
+  app.post('/api/local-backups/delete', async (req, res) => {
+    await checkPassword(req.user.id, req.body?.password);
+    deleteLocalBackup(req.body?.id);
+    res.json(localBackupsView());
+  });
+  // Going back to a recovery point waits for the next start: the database can't be swapped while it's in use.
+  app.post('/api/local-backups/go-back', async (req, res) => {
+    if (req.body?.id !== null) await checkPassword(req.user.id, req.body?.password);
+    goBackTo(req.body?.id ?? null);
+    res.json(localBackupsView());
   });
 
   // ── Connecting the Cloud Runner by signing in with Google (cloud-link.js) ──
@@ -403,6 +460,7 @@ export function apiRoutes(app) {
     res.json(syncView());
   });
   app.get('/api/cloud-sync/backups', async (req, res) => res.json({ backups: await listCloudBackups() }));
+  app.post('/api/cloud-sync/preview', async (req, res) => res.json(await previewFromCloud({ id: req.body?.id, passphrase: req.body?.passphrase })));
   // Deleting the cloud copies can't be undone, so like restoring it asks for your password again.
   app.post('/api/cloud-sync/delete', async (req, res) => {
     await checkPassword(req.user.id, req.body?.password);
@@ -411,8 +469,7 @@ export function apiRoutes(app) {
   app.post('/api/cloud-sync/restore', async (req, res) => {
     const { password, id, passphrase, keep_syncing } = req.body ?? {};
     await checkPassword(req.user.id, password);
-    notWhileRunning('restore');
-    const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false });
+    const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false, beforeReplace });
     afterRestore();
     res.json({ ok: true, ...counts, cloud_sync: syncView() });
   });
@@ -547,6 +604,8 @@ export function apiRoutes(app) {
   app.get('/api/projects', (req, res) => res.json(listProjects()));
   /** Opens a session again in its own app and folder, continuing it. */
   app.post('/api/sessions/:id/resume', (req, res) => res.json(resumeSession(req.params.id)));
+  /** What putting back all of a task's changes would do now, without doing it. */
+  app.get('/api/tasks/:id/put-back', (req, res) => res.json(previewPutBack(req.params.id)));
   /** Puts back what a task changed in its folder: all of it, or the files listed (changes.js). */
   app.post('/api/tasks/:id/put-back', (req, res) => res.json(putBack(req.params.id, { paths: req.body?.paths ?? null })));
   /** The desktop app opens the folder a task worked in, in File Explorer. */
@@ -578,9 +637,9 @@ export function apiRoutes(app) {
     if (!text.trim()) return res.json(null);
     const kind = classify(text);
     if (req.body?.mode === 'team') return res.json({ ...kind, lineup: lineupView({ text }) });
-    if ((getSettings().assistant_engine ?? 'auto') !== 'auto') return res.json({ ...kind, fixed: true });
-    const r = routeTask(text, { needsTools: true });
-    res.json(r && { category: r.category, label: r.label, why: r.why, engine: { id: r.engine.id, label: r.engine.label, vendor: r.engine.vendor } });
+    const engine = req.body?.engine ?? null;
+    if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
+    res.json(previewRoute(text, { engine, folder: typeof req.body?.folder === 'string' ? req.body.folder.trim() : null }));
   });
   app.post('/api/team-tasks', once, (req, res) => {
     // `check`: the folder's check command (remembered for it); absent runs the one saved for the folder, if any.
@@ -608,10 +667,11 @@ export function apiRoutes(app) {
   });
 
   app.post('/api/claude-tasks', once, (req, res) => {
-    const { name, instructions, folder } = req.body ?? {};
+    const { name, instructions, folder, engine = null } = req.body ?? {};
+    if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give the task a name of 1–80 characters.');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 2000) throw new HttpError(400, 'Write the instructions, up to 2,000 characters.');
-    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null });
+    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined });
     res.status(201).json({ id: t.id, status: t.status, runner: t.runner });
   });
 

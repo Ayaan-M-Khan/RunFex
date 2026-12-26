@@ -93,3 +93,125 @@ export function comingUpCard(days, { esc, plural }) {
     }).join('')}</dl>
   </section>`;
 }
+
+// ── Preview, in the automation form ──
+export const previewBlock = ({ ICON }) => `<section class="au-preview" aria-labelledby="au-pv-title">
+    <div class="au-pv-head"><h3 id="au-pv-title">Preview</h3><button class="btn small" type="button" data-au-check>${ICON.check}Check without running</button></div>
+    <div data-au-preview><p class="faint small">Working it out…</p></div>
+    <div data-au-problems aria-live="polite"></div>
+  </section>`;
+
+const PART = { planner: 'plans', builder: 'builds', reviewer: 'reviews', debugger: 'debugs' };
+const ACCESS = { none: 'Nothing. It gives you a text result.', edit: 'Files in this folder: it can add, change and delete them.', git: 'Git in this folder: it can commit, push and pull, but not edit files itself.' };
+
+function previewHtml(p, { esc, when }) {
+  const line = (dt, dd) => (dd ? `<div><dt>${dt}</dt><dd>${dd}</dd></div>` : '');
+  const rules = [p.instructions.general ? 'the ones for everything' : '', p.instructions.project ? 'this project’s' : ''].filter(Boolean).join(' and ');
+  return `<dl class="au-pv">
+    ${line('Next runs', p.manual ? 'Only when you run it' : p.runs.length ? `<ul class="au-pv-runs">${p.runs.map((r) => `<li class="num">${esc(new Date(r).toLocaleString([], { weekday: 'short' }))} ${esc(when(r))}</li>`).join('')}</ul>${p.zone ? `<span class="faint small">Your local time, ${esc(p.zone.replace(/_/g, ' '))}</span>` : ''}` : '')}
+    ${line('Goes to', p.engines.length ? `<span${p.why ? ` title="${esc(p.why)}"` : ''}>${p.engines.map((e) => `${esc(e.label)}${e.part ? ` <span class="faint">${PART[e.part]}</span>` : ''}`).join(', ')}</span><span class="faint small block">As things are now. It’s decided again when each run starts.</span>` : '')}
+    ${line('Can change', p.access ? ACCESS[p.access] : '')}
+    ${line('Follows', rules ? `Your standing instructions: ${rules}` : '')}
+    ${line('Then runs', p.chain.map(esc).join(', then '))}
+    ${line('Spending', p.ceiling ? `Monthly ceiling of $${esc(p.ceiling.usd)}. ${p.ceiling.pauses ? 'Scheduled runs pause when reported spending passes it.' : 'You’re told when reported spending passes it; runs carry on.'}` : '')}
+  </dl>${p.warnings.map((w) => `<p class="warn-text small">${esc(w)}</p>`).join('')}`;
+}
+
+/**
+ * Keeps the form's preview current while you type, and lists everything in the way when you press Check. The server
+ * works both out with the checks saving uses; nothing is saved and no AI is asked.
+ */
+export function mountPreview(form, { body, api, esc, ICON, when }) {
+  const at = (name) => form.querySelector(`[data-au-${name}]`);
+  let latest = 0;
+  let timer = null;
+  const refresh = async (full = false) => {
+    clearTimeout(timer);
+    const turn = ++latest;
+    let p;
+    try {
+      p = await api('/api/automations/preview', { method: 'POST', body: { ...body(), id: Number(form.dataset.id) || undefined } });
+    } catch (err) {
+      if (turn === latest && form.isConnected) at('preview').innerHTML = `<p class="err-text small">${esc(err.message)}</p>`;
+      return;
+    }
+    // An answer to what the form said a moment ago doesn't replace the one for what it says now.
+    if (turn !== latest || !form.isConnected) return;
+    at('preview').innerHTML = previewHtml(p, { esc, when });
+    // Fields you haven't got to yet aren't complained about until you ask.
+    const shown = full ? p.problems : p.problems.filter((x) => !['name', 'prompt'].includes(x.field) || (x.field === 'prompt' && form.elements.prompt.value.trim()));
+    at('problems').innerHTML = shown.length ? `<ul class="au-pv-problems err-text small">${shown.map((x) => `<li>${esc(x.message)}</li>`).join('')}</ul>`
+      : full ? `<p class="au-pv-ok small">${ICON.check}Ready to ${p.manual ? 'save and run' : 'save'}. Nothing was run or sent to an AI.</p>` : '';
+  };
+  const soon = () => {
+    at('problems').innerHTML = '';
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 350);
+  };
+  form.addEventListener('input', soon);
+  form.addEventListener('change', soon);
+  at('check').addEventListener('click', () => refresh(true));
+  refresh();
+}
+
+// ── History ──
+const STARTED = { schedule: 'on schedule', chain: 'after another automation', you: 'by you' };
+const MISS = { missed: 'Missed', skipped: 'Skipped', paused: 'Missed while paused', chain: 'Didn’t follow on', failed: 'Couldn’t start' };
+const ATTENTION = { answer: 'Waiting for your answer', failed: 'Look at what went wrong', rate: 'Not rated yet' };
+
+function historyRow(x, { taskStatus, esc, ICON, when, dur, plural }) {
+  if (x.kind !== 'run') {
+    return `<li class="ah-row"><span class="status-ico ${x.kind === 'failed' ? 's-failed' : 's-queued'}">${x.kind === 'failed' ? ICON.x : ICON.clock}</span>
+      <div class="ah-main"><b>${MISS[x.kind] ?? 'Didn’t run'}</b><span class="ah-why">${esc(x.reason)}</span>
+        <span class="ah-facts">${x.due_at ? `${Date.parse(x.due_at) > Date.now() ? 'Due' : 'Was due'} ${esc(when(x.due_at))}` : esc(when(x.at))}</span></div></li>`;
+  }
+  const s = taskStatus(x);
+  const f = x.files;
+  const facts = [
+    x.due_at ? `Due ${when(x.due_at)}` : '',
+    x.started_at ? `Started ${when(x.started_at)}${STARTED[x.started_by] ? ` ${STARTED[x.started_by]}` : ''}` : '',
+    x.finished_at ? `Ended ${when(x.finished_at)}` : '',
+    x.ran_by.join(', '),
+    f ? `${f.files ? `${plural(f.files, 'file')} changed` : 'No file changes'}${f.partial ? ' in what could be read' : ''}` : '',
+    x.rating ? `You rated it ${x.rating > 0 ? 'Good' : 'Not good'}` : '',
+  ].filter(Boolean);
+  return `<li><button class="ah-row" type="button" data-action="open-task" data-id="${x.task_id}"><span class="status-ico ${s.pill}">${ICON[s.icon]}</span>
+    <span class="ah-main"><b>${esc(s.label)}${x.duration_ms != null ? ` <span class="ah-took">in ${esc(dur(x.duration_ms))}</span>` : ''}</b>
+      ${x.error ? `<span class="ah-why">${esc(x.error)}</span>` : ''}
+      <span class="ah-facts">${facts.map(esc).join(' · ')}</span></span>
+    ${x.attention ? `<span class="ah-note ${x.attention === 'rate' ? 'faint' : 'warn-text'}">${ATTENTION[x.attention]}</span>` : ''}<span class="ah-go">${ICON.chevron}</span></button></li>`;
+}
+
+/** Fills an automation's History: its runs and the times it didn't run, newest first, with older ones on request. */
+export async function automationHistory(el, a, tools) {
+  const { api, demoTasks, ratings, dur, ICON, plural, esc } = tools;
+  const r = a.run_record;
+  const summary = [r ? `${r.completed} of ${r.of === 1 ? '1 finished run' : `the last ${r.of} finished runs`} completed` : '', r?.typical_ms != null ? `usually takes ${dur(r.typical_ms)}` : '', ratings].filter(Boolean).join(' · ');
+  el.innerHTML = '<p class="faint small">Loading…</p>';
+  // The sample data has no server behind it: its runs are its sample tasks.
+  const page = async (before) => (demoTasks
+    ? { more: null, entries: (a.run_ids ?? []).map((id) => demoTasks.find((t) => t.id === id)).filter(Boolean).map((t) => ({ kind: 'run', task_id: t.id, status: t.status, started_at: t.started_at, finished_at: t.finished_at, duration_ms: null, ran_by: [], files: null })) }
+    : api(`/api/automations/${a.id}/timeline${before ? `?before=${encodeURIComponent(before)}` : ''}`));
+  let entries = [];
+  const show = async (before = null) => {
+    const p = await page(before);
+    if (!el.isConnected) return;
+    const from = entries.length;
+    entries = [...entries, ...p.entries];
+    el.innerHTML = entries.length
+      ? `${summary ? `<p class="muted small">${esc(summary)}</p>` : ''}<ul class="ah-list">${entries.map((x) => historyRow(x, tools)).join('')}</ul>
+        ${p.more ? '<button class="btn small" type="button" data-older>Show older</button>' : ''}
+        <p class="faint small">AI apps report tokens and cost per day, not per run. See Usage &amp; Costs for those.</p>`
+      : `<div class="empty"><h3>Nothing yet</h3><p>Runs appear here, along with any that were missed or skipped and why.</p></div>`;
+    el.querySelector('[data-older]')?.addEventListener('click', (e) => {
+      e.target.disabled = true;
+      show(p.more).catch((err) => { e.target.disabled = false; e.target.insertAdjacentHTML('afterend', `<p class="err-text small">${esc(err.message)}</p>`); });
+    });
+    if (from) el.querySelectorAll('.ah-list > li')[from]?.querySelector('button')?.focus();
+  };
+  try {
+    await show();
+  } catch (err) {
+    el.innerHTML = `<p class="err-text small">${esc(err.message)}</p>`;
+  }
+}

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder, moveProfile } from './migrate.js';
+import { explainDatabaseError } from '../server/start-error.js';
 import { startInstaller, startInstalledCopy } from './launch.js';
 import { guardNavigation, guardPermissions } from './navigation.js';
 import { systemExe } from '../server/local/cli.js';
@@ -440,7 +441,13 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     repairShortcuts();
     return boot();
   }).catch((err) => {
-    dialog.showErrorBox('RunFex could not start', String(err?.stack ?? err));
+    const e = explainDatabaseError(err);
+    if (!e) dialog.showErrorBox('RunFex could not start', String(err?.stack ?? err));
+    else {
+      const pick = dialog.showMessageBoxSync({ type: 'error', title: 'RunFex', message: e.title, detail: `${e.message}\n\n${e.detail}`, buttons: ['Open data folder', 'Quit'], defaultId: 0, cancelId: 1, noLink: true });
+      if (pick === 0) shell.showItemInFolder(e.file);
+    }
+    exitBackupDone = true; // there's no open database to copy
     app.quit();
   });
 
