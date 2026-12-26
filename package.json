@@ -63,6 +63,11 @@
       "output": "dist",
       "buildResources": "build"
     },
+    "beforePack": "./scripts/collect-notices.mjs",
+    "extraResources": [
+      { "from": "LICENSE", "to": "RunFex-LICENSE.txt" },
+      { "from": "tmp-dev/THIRD-PARTY-NOTICES.txt", "to": "THIRD-PARTY-NOTICES.txt" }
+    ],
     "files": [
       "electron/**",
       "server/**",

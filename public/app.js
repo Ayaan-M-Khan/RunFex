@@ -2042,8 +2042,9 @@ const VIEWS = {
         <p><b>Your accounts.</b> Work you run here counts toward your plans and follows each provider’s terms and privacy policy. Only connect accounts you’re allowed to use, and only give an AI team folders you’re allowed to change.</p>
         <p><b>Not affiliated.</b> RunFex isn’t made, endorsed or sponsored by Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere or Perplexity. Their product names are trademarks of their owners and appear only to identify the tools you connect. The coloured initials aren’t their logos.</p>
         <details class="pv-licenses"><summary>Open-source software in this app</summary>
-          <ul>${[['Electron', 'MIT'], ['Express', 'MIT'], ['Chart.js', 'MIT'], ['Anthropic SDK for TypeScript', 'MIT'], ['Inter typeface', 'SIL Open Font License 1.1'], ['Node.js', 'MIT and others']].map(([n, l]) => `<li>${esc(n)} <span class="faint">· ${esc(l)}</span></li>`).join('')}</ul>
-          <p class="fine">Each package’s licence ships with it in the app’s files.</p></details>
+          <p>RunFex is open source under the MIT License. <a href="https://github.com/Ayaan-M-Khan/RunFex" target="_blank" rel="noopener noreferrer">View source and build instructions</a> · <a href="https://github.com/Ayaan-M-Khan/RunFex/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Read the license</a></p>
+          <ul>${[['Electron', 'MIT'], ['Express', 'MIT'], ['Chart.js', 'MIT'], ['qrcode-svg', 'MIT'], ['Anthropic SDK for TypeScript', 'Apache-2.0'], ['Inter and Newsreader typefaces', 'SIL Open Font License 1.1'], ['Node.js', 'MIT and others']].map(([n, l]) => `<li>${esc(n)} <span class="faint">· ${esc(l)}</span></li>`).join('')}</ul>
+          <p class="fine">On Windows, open the installation folder’s resources directory for RunFex-LICENSE.txt and THIRD-PARTY-NOTICES.txt. Connected services have their own terms.</p></details>
       </section>`;
   },
 

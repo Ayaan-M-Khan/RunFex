@@ -14,6 +14,8 @@
 
 <p align="center">
   <a href="../../releases/latest"><b>Download for Windows</b></a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
   <a href="#screenshots">Screenshots</a> ·
   <a href="#connect-your-ai-tools-no-api-key">Connect your AI tools</a> ·
   <a href="#what-a-task-changed">See and undo AI changes</a> ·
@@ -36,7 +38,7 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 - **The map:** your command center in the middle, your AI tools around it, and the routes your work takes.
 - **Cloud Runner and cloud sync:** follow Gemini jobs that run in your own Google AI Studio app while your computer is off, and keep an encrypted copy of your data there for your other computers, backed up a couple of minutes after you change something. Sign in to the runner from anywhere to see an Overview of each computer's usage.
 - **A workbench that feels like a code editor:** tabs, an explorer, a status bar, a command palette (Ctrl+P) and a chat side panel (Ctrl+L).
-- **Private by design:** everything stays on your computer, with no tracking. You get two-step verification, Sign in with Google, retention controls and one-click export or erase.
+- **Local storage:** RunFex stores its database on your computer. Connected providers, cloud features and update checks send requests outside your device. See [Privacy & data](#privacy--data). You get two-step verification, Sign in with Google, retention controls and one-click export or erase.
 - **Watches your spending and connections:** alerts before you pass your monthly ceiling, and each tool shows how its recent syncs went, so a flaky connection shows early.
 - **Updates itself:** it checks for new versions and installs them in place, keeping your data.
 
@@ -102,14 +104,23 @@ The desktop app keeps its data in `%APPDATA%\RunFex\data`. Versions before 1.33.
 - **Alerts** are grouped by day, with **All** and **Unread**, **Mark all as read**, and **Clear read** (it asks first; unread alerts stay, and a cleared alert isn't raised again as new). A task's finished alert has **Open task**. **Snooze** (the clock on an alert) hides one for an hour or until 8 am tomorrow; it comes back unread, and **Bring back now** returns every snoozed alert at once. The window's title counts unread alerts.
 - **Downloads as CSV** (usage, ratings) put a ' before any cell that starts like a spreadsheet formula, so a tool or task name can't run as one.
 
-Build the installer:
+### Build from source
+
+RunFex includes the desktop client, local server, web interface, tests and installer scripts. You can try the interface without buying a subscription or entering provider credentials. After local setup, open **Settings → Appearance, demo and account → Show demo data**. Sample tasks are read-only. This setting changes what you see and does not disconnect existing integrations.
+
+Live AI jobs use a connected provider with its own terms and possible fees. The optional Cloud Runner is a separate deployment. This repository contains its client, not the hosted service or its model weights. Neither the runner nor a provider account is required to build the app.
+
+To build the Windows installer from a clean checkout, install Git and Node.js first.
 
 Use Node.js 24.15 or later in the 24.x line (or a supported 22.22.2+/26+ release)
 for the build tools. The server's runtime requirement remains Node.js 22.13+.
 
 ```bash
-npm install
-npm run dist
+git clone https://github.com/Ayaan-M-Khan/RunFex.git
+cd RunFex
+npm ci
+npm test
+npm run dist -- --publish never
 ```
 
 The app and installer use the version from [package.json](package.json). Published installer versions appear on the [Releases page](../../releases).
@@ -453,7 +464,7 @@ The sign-in page asks for your username and password, or offers **Continue with 
 
 ## Privacy & data
 
-RunFex keeps everything in one folder on your computer. There's no analytics, tracking or advertising, and nothing goes to the makers of this app. **Privacy & data** in the icon bar shows:
+RunFex keeps its local database and settings in a folder on your computer. There's no analytics, tracking or advertising, and nothing goes to the makers of this app. **Privacy & data** in the icon bar shows:
 
 - **What's kept here:** counts of everything stored, the folder, and the database size. Only counts are shown, never the content.
 - **Where data goes:**
@@ -461,7 +472,7 @@ RunFex keeps everything in one folder on your computer. There's no analytics, tr
   - To the usage APIs you connected with a key.
   - To your Cloud Runner, if you connect it: its access key; with cloud sync on, encrypted copies of your data that only your passphrase opens; and with usage stats on, a summary of counts for its Overview page, never prompts, answers, names or keys.
   - To GitHub for the update check.
-  - Nowhere else.
+  - To Google if you use Google sign-in. External links open in your browser and follow the destination’s privacy policy.
 - **Controls:**
   - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, tasks and conversations you pinned, automations, tools and the daily usage numbers stay.
   - **Sessions from AI apps** can be hidden, or listed without what you first typed in them.
@@ -508,7 +519,7 @@ The interface loads nothing from other sites. Its typeface (Inter, SIL Open Font
 Requires Node.js 22.13 or later (it uses the built-in `node:sqlite`).
 
 ```bash
-npm install
+npm ci
 npm start
 ```
 
@@ -623,4 +634,6 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 
 ## License
 
-RunFex is released under the [MIT License](LICENSE). It bundles open-source packages under their own permissive licenses (MIT, Apache-2.0, BSD, ISC, and the SIL Open Font License for the Inter font); each package's license text ships with it in the app.
+RunFex is open source under the [MIT License](LICENSE). You can use, change, redistribute and sell copies. Include the copyright and permission notices with copies or substantial portions. The `private` flag in package.json prevents accidental npm publication.
+
+Third-party software and fonts retain their own licenses. Windows builds from this source include `resources/RunFex-LICENSE.txt` and `resources/THIRD-PARTY-NOTICES.txt`. Keep the Electron and Chromium notices with the distribution too. [Contribution and redistribution guide](CONTRIBUTING.md).

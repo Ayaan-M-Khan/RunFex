@@ -218,6 +218,15 @@ db.close();
   if ($Scenario -eq 'fresh') {
     if (!(Test-Path -LiteralPath (Join-Path $profilePath 'data\acc.db'))) { throw "A fresh install did not keep its profile in $profilePath." }
     if (Test-Path -LiteralPath $legacyProfile) { throw 'A fresh install created a Meridian profile folder.' }
+    $resources = Join-Path (Split-Path -Parent $exe) 'resources'
+    $appLicense = Join-Path $resources 'RunFex-LICENSE.txt'
+    if ((Get-FileHash -LiteralPath $appLicense).Hash -ne (Get-FileHash -LiteralPath 'LICENSE').Hash) {
+      throw 'The installed RunFex license differs from the repository license.'
+    }
+    $notices = Get-Content -LiteralPath (Join-Path $resources 'THIRD-PARTY-NOTICES.txt') -Raw -Encoding utf8
+    foreach ($marker in @('@anthropic-ai/sdk@', 'Apache License', '@fontsource-variable/inter@', '@fontsource-variable/newsreader@', 'SIL OPEN FONT LICENSE', 'electron@')) {
+      if (!$notices.Contains($marker, [StringComparison]::OrdinalIgnoreCase)) { throw "Installed notices missing $marker" }
+    }
     node scripts/verify-published-update.mjs
     if ($LASTEXITCODE -ne 0) { throw 'The RunFex updater could not verify the published download.' }
   }
