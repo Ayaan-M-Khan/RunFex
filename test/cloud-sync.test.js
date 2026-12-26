@@ -121,7 +121,7 @@ test('turning it on uploads a first copy the runner can’t read, which never ho
   addTool('Design notes tool');
   db.prepare("INSERT INTO tasks(id, integration_id, external_id, name, status, created_at, updated_at) SELECT 77, id, 'auto-run', 'Nightly run', 'completed', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z' FROM integrations WHERE name = 'Design notes tool'").run();
   db.exec(`INSERT INTO automations(id, name, prompt, mode, schedule, last_task_id, last_run_at, created_at) VALUES(5, 'Nightly', 'Go', 'task', '{"every":"day","at":"09:00"}', 77, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
-    INSERT INTO automation_runs VALUES(5, 77);`);
+    INSERT INTO automation_runs(automation_id, task_id) VALUES(5, 77);`);
   const v = await cs.enableCloudSync({ passphrase: PASS, device: '  Work laptop ' });
   assert.equal(v.enabled, true);
   assert.equal(v.last_error, null);

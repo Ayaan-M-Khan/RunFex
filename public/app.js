@@ -1,5 +1,5 @@
 import { mountMap, buildMapModel, mapListHtml } from './map.js';
-import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
+import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mountPreview, previewBlock, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
@@ -3302,7 +3302,7 @@ function autoCard(a) {
         ? `<span class="small err-text">Delete this automation? Tasks it already ran stay.</span><button class="btn small danger" data-action="confirm-delete-automation" data-id="${a.id}">Delete</button><button class="btn small ghost" data-action="cancel-delete-automation">Keep</button>`
         : `<button class="btn small" data-action="run-automation" data-id="${a.id}" ${dis || (d.engine ? '' : 'disabled')}>${ICON.play}Run now${a.blanks?.length ? '…' : ''}</button>
            ${skip}
-           ${a.run_ids?.length ? `<button class="btn small ghost" data-action="automation-history" data-id="${a.id}">${ICON.clock}History <span class="num faint">${a.run_ids.length}</span></button>` : ''}
+           ${a.run_ids?.length || a.last_run_at || a.last_error ? `<button class="btn small ghost" data-action="automation-history" data-id="${a.id}">${ICON.clock}History${a.run_ids?.length ? ` <span class="num faint">${a.run_ids.length}</span>` : ''}</button>` : ''}
            <button class="btn small ghost" data-action="edit-automation" data-id="${a.id}" ${dis}>${ICON.pencil}Edit</button>
            <span class="auto-icons"><button class="btn small ghost icon-btn" data-action="duplicate-automation" data-id="${a.id}" aria-label="Duplicate ${esc(a.name)}" title="Duplicate: a copy to change" ${dis}>${ICON.copy}</button>
            <button class="btn small ghost icon-btn" data-action="delete-automation" data-id="${a.id}" aria-label="Delete ${esc(a.name)}" title="Delete" ${dis}>${ICON.trash}</button></span>`}
@@ -3318,26 +3318,12 @@ function autoCard(a) {
   </div>`;
 }
 
-/**
- * An automation's runs, newest first: how each went, when, how long it took and how you rated it, with a line on how
- * they went overall. Only runs RunFex still has (deleting a task, or the clean-up, takes it out).
- */
+/** An automation's History: its runs and the times it didn't run, from the server (features/automations.js). */
 function openAutomationHistory(id) {
   const a = S.data.automations?.find((x) => String(x.id) === String(id));
   if (!a) return;
-  const byId = new Map(S.data.tasks.map((t) => [t.id, t]));
-  const runs = (a.run_ids ?? []).map((i) => byId.get(i)).filter(Boolean);
-  const done = runs.filter((t) => t.status === 'completed' || t.status === 'failed');
-  const ok = done.filter((t) => t.status === 'completed').length;
-  const took = done.filter((t) => t.status === 'completed' && t.started_at && t.finished_at).map((t) => Date.parse(t.finished_at) - Date.parse(t.started_at)).sort((x, y) => x - y);
-  const median = took.length ? took[Math.floor(took.length / 2)] : null;
-  const summary = done.length
-    ? `${ok} of ${plural(done.length, 'finished run')} succeeded${median != null ? ` · usually takes ${dur(median)}` : ''}${runRatingsText(a.run_ratings) ? ` · ${runRatingsText(a.run_ratings)}` : ''}`
-    : 'No run has finished yet.';
-  const body = runs.length
-    ? `<p class="muted small">${esc(summary)}</p><div class="rows">${runs.map((t) => taskRow(t)).join('')}</div>${a.run_ids.length > runs.length ? `<p class="faint small">${plural(a.run_ids.length - runs.length, 'older run')} not shown: the app lists your latest 500 tasks.</p>` : ''}`
-    : emptyBlock('No runs to show', 'Its runs were deleted or cleaned up.');
-  openPanel(`${a.name}: history`, body, { wide: true });
+  openPanel(`${a.name}: history`, '<div id="au-history"></div>', { wide: true });
+  automationHistory($('#au-history'), a, { api, demoTasks: S.data.demo ? S.data.tasks : null, ratings: runRatingsText(a.run_ratings), statuses: TASK_STATUS, esc, ICON, when, dur, plural });
 }
 
 function openAutomation(a = {}) {
@@ -3374,10 +3360,22 @@ function openAutomation(a = {}) {
           <option value="">Nothing</option>${others.map((x) => `<option value="${x.id}" ${a.then?.id === x.id ? 'selected' : ''} ${x.blanks?.length ? 'disabled' : ''}>${esc(x.name)}${x.blanks?.length ? ' (has blanks to fill in)' : ''}</option>`).join('')}</select>
           <span class="help">Only after a run that completes, and only while automations aren’t paused. Up to 5 in a row; a chain can’t come back round to itself.</span></div>`;
       })()}
+      ${previewBlock({ ICON })}
       <div class="form-actions"><button class="btn primary" type="submit">${a.id ? 'Save changes' : `${ICON.repeat}Save automation`}</button>${a.id ? '' : '<span class="faint small">It starts at the next scheduled time. Use Run now to try it first.</span>'}</div>
       <div class="error-text" data-error></div>
     </form>`, { center: true });
+  const form = $('[data-form="automation"]');
+  mountPreview(form, { body: () => automationBody(form), api, esc, ICON, when });
   $('#au-name')?.focus();
+}
+
+/** What the automation form sends: to save it, and for its preview. */
+function automationBody(form) {
+  const fd = Object.fromEntries(new FormData(form));
+  // An assistant task or an AI team can work in a folder; Ask all gives a text result.
+  const body = { name: fd.name, prompt: fd.prompt, mode: fd.mode, folder: fd.mode !== 'compare' ? fd.folder?.trim() || null : null, schedule: readSchedule(form) };
+  if ('then_id' in fd) body.then_id = fd.then_id ? Number(fd.then_id) : null;
+  return body;
 }
 
 /** Starts an automation now, with its blanks filled in when it has any, and opens the task it started. */
@@ -4827,10 +4825,7 @@ const FORMS = {
     openTask(r.task_id);
   },
   async automation(fd, form) {
-    // An assistant task or an AI team can work in a folder; Ask all gives a text result.
-    const schedule = readSchedule(form);
-    const body = { name: fd.name, prompt: fd.prompt, mode: fd.mode, folder: fd.mode !== 'compare' ? fd.folder?.trim() || null : null, schedule };
-    if ('then_id' in fd) body.then_id = fd.then_id ? Number(fd.then_id) : null;
+    const body = automationBody(form);
     const id = form.dataset.id;
     const a = await api(id ? `/api/automations/${id}` : '/api/automations', { method: id ? 'PATCH' : 'POST', body });
     closeModal();

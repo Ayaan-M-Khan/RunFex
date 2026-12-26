@@ -11,7 +11,7 @@ import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
 import { COUNT_MAX, HttpError, NOTE_MAX, cleanCount, isNetworkPath, nowIso, storedTags } from './util.js';
-import { cleanSchedule, setChain } from './automations.js';
+import { MISSES, cleanSchedule, setChain } from './automations.js';
 import { savedValues } from './blanks.js';
 import { cleanFolder } from './team.js';
 import { TASK_STATUSES } from './ingest.js';
@@ -42,7 +42,8 @@ export function makeBackup(appVersion = null) {
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
     automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, last_run_at, last_task_id, last_error, created_at FROM automations ORDER BY id').all(),
-    automation_runs: db.prepare("SELECT ar.automation_id, ar.task_id FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE t.kind IS NULL OR t.kind != 'session' ORDER BY ar.automation_id, ar.task_id").all(),
+    automation_runs: db.prepare("SELECT ar.automation_id, ar.task_id, ar.due_at, ar.started_by FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE t.kind IS NULL OR t.kind != 'session' ORDER BY ar.automation_id, ar.task_id").all(),
+    automation_log: db.prepare('SELECT automation_id, at, due_at, kind, reason FROM automation_log ORDER BY id').all(),
     standing: backupStanding(),
   };
 }
@@ -165,23 +166,28 @@ function restoreRatings(rows, now) {
  * automation that both came back, and a task has one automation. `newId`: id in the backup → id it was restored as.
  * Backups from before 1.34.1 don't have any of this.
  */
-function restoreRuns(runs, automations, newId, now) {
+function restoreRuns(runs, log, automations, newId, now) {
+  const time = (v) => (typeof v === 'string' && Date.parse(v) <= Date.parse(now) ? new Date(v).toISOString() : null);
   const tasks = new Set(db.prepare('SELECT id FROM tasks').all().map((t) => t.id));
   const owner = new Map(); // task → the automation it was a run of
-  const link = db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id) VALUES(?, ?)');
+  const link = db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id, due_at, started_by) VALUES(?, ?, ?, ?)');
   for (const r of runs) {
     const id = newId.get(r?.automation_id);
     if (!id || !tasks.has(r.task_id) || owner.has(r.task_id)) continue;
     owner.set(r.task_id, id);
-    link.run(id, r.task_id);
+    link.run(id, r.task_id, time(r.due_at), ['schedule', 'chain', 'you'].includes(r.started_by) ? r.started_by : null);
+  }
+  const note = db.prepare('INSERT INTO automation_log(automation_id, at, due_at, kind, reason) VALUES(?, ?, ?, ?, ?)');
+  for (const l of log.slice(-5000)) {
+    const id = newId.get(l?.automation_id);
+    if (id && time(l.at) && MISSES.includes(l.kind) && typeof l.reason === 'string') note.run(id, time(l.at), Number.isFinite(Date.parse(l.due_at)) ? new Date(l.due_at).toISOString() : null /* a run you skipped may still be ahead */, l.kind, l.reason.slice(0, 300));
   }
   const newest = db.prepare('SELECT MAX(task_id) AS id FROM automation_runs WHERE automation_id = ?');
   const save = db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = ? WHERE id = ?');
   for (const a of automations) {
     const id = newId.get(a?.id);
     if (!id) continue;
-    const at = typeof a.last_run_at === 'string' ? Date.parse(a.last_run_at) : NaN;
-    save.run(at <= Date.parse(now) ? new Date(at).toISOString() : null, owner.get(a.last_task_id) === id ? a.last_task_id : newest.get(id).id,
+    save.run(time(a.last_run_at), owner.get(a.last_task_id) === id ? a.last_task_id : newest.get(id).id,
       typeof a.last_error === 'string' && a.last_error.trim() ? a.last_error.slice(0, 500) : null, id);
   }
 }
@@ -291,7 +297,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
         /* a link that would loop or run too long is left off */
       }
     }
-    restoreRuns(arr(b.automation_runs, 'automation runs'), arr(b.automations, 'automations'), newId, now);
+    restoreRuns(arr(b.automation_runs, 'automation runs'), arr(b.automation_log, 'automation history'), arr(b.automations, 'automations'), newId, now);
     if (b.settings && typeof b.settings === 'object') {
       // Each value goes through the Settings page's checks; one that breaks them keeps your current value.
       const s = restoredSettings(getSettings(), b.settings);

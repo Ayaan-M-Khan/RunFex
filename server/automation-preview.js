@@ -1,0 +1,97 @@
+/**
+ * What an automation would do, before you save it: the same checks as saving and starting it, when it would next run,
+ * who would do it and what they may change. It saves nothing, starts nothing and asks no AI.
+ */
+import { MODES, PASSED, checkCanAsk, checkChain, clean, cleanSchedule, describeSchedule, nextRun } from './automations.js';
+import { fillBuiltIns, findBlanks } from './blanks.js';
+import { db, getSettings } from './db.js';
+import { chooseEngine, listEngines } from './engine-list.js';
+import { classify } from './router.js';
+import { standingFor } from './standing.js';
+import { cleanFolder, teamLineup } from './team.js';
+import { isUpdateInstalling } from './update-state.js';
+
+const RUNS = 5;
+const ALLOWED = { name: 'x', prompt: 'x', mode: 'task', schedule: { every: 'manual' }, folder: null };
+
+/** Who would take it if it ran now, as startClaudeTask and startTeamTask choose. Throws the reason nobody can. */
+function whoWouldRun(mode, text, folder) {
+  const one = (e, part = null) => ({ id: e.id, label: e.label, part, paid: e.kind === 'api' });
+  if (mode === 'compare') {
+    const ready = listEngines().filter((e) => e.ready).slice(0, 6);
+    if (!ready.length) throw new Error('Connect at least one AI first: an app signed in with your account, or a Claude API key.');
+    return { engines: ready.map((e) => one(e)), why: null, access: 'none' };
+  }
+  if (mode === 'team') {
+    const l = teamLineup({ folder: Boolean(folder), text });
+    if (!l) throw new Error(folder ? 'Working in a folder needs an AI app on this computer, connected and signed in.' : 'Connect at least one AI first: an app signed in with your account, or a Claude API key.');
+    return { engines: ['planner', 'builder', 'reviewer', 'debugger'].map((k) => one(l[k], k)), why: null, access: folder ? 'edit' : 'none' };
+  }
+  const git = Boolean(folder) && classify(text).category === 'git';
+  const e = chooseEngine(undefined, { text, needsTools: true, needsFiles: Boolean(folder), needsGit: git });
+  if (folder && e.kind !== 'cli') throw new Error('Working in a folder needs an AI app on this computer, not the Claude API.');
+  if (git && !e.git) throw new Error(`${e.label} can’t be limited to git commands. Use Automatic, GitHub Copilot or Claude Code for git work.`);
+  return { engines: [one(e)], why: e.route?.why ?? 'Your choice under Settings.', access: !folder ? 'none' : git ? 'git' : 'edit' };
+}
+
+export function previewAutomation(input, now = new Date()) {
+  const problems = []; // { field, message }: what stops it being saved or started
+  const warnings = [];
+  /** Runs one check; a refusal is listed instead of thrown, so you see everything that's wrong at once. */
+  const check = (field, fn, otherwise = null) => {
+    try {
+      return fn();
+    } catch (err) {
+      problems.push({ field, message: err.message });
+      return otherwise;
+    }
+  };
+  const settings = getSettings();
+  const cur = Number.isInteger(input.id) ? db.prepare('SELECT * FROM automations WHERE id = ?').get(input.id) : null;
+  check('name', () => clean({ ...ALLOWED, name: input.name }));
+  const prompt = check('prompt', () => clean({ ...ALLOWED, prompt: input.prompt }).prompt);
+  const mode = check('mode', () => clean({ ...ALLOWED, mode: input.mode }).mode);
+  const schedule = check('schedule', () => cleanSchedule(input.schedule));
+  const folder = mode === 'compare' ? null : check('folder', () => cleanFolder(input.folder));
+  if (prompt) {
+    check('prompt', () => checkCanAsk(prompt, schedule ?? { every: 'manual' }, cur?.id ?? null));
+    if (!findBlanks(prompt).length) check('prompt', () => fillBuiltIns(prompt, now));
+  }
+
+  // One you're editing keeps its next run, with any run you skipped, while its times are the same.
+  const same = schedule && cur?.enabled && JSON.stringify(schedule) === cur.schedule && Date.parse(cur.next_run_at) > now.getTime();
+  const runs = [];
+  for (let at = schedule ? (same ? new Date(cur.next_run_at) : nextRun(schedule, now)) : null; at && runs.length < RUNS; at = nextRun(schedule, at)) runs.push(at.toISOString());
+  const used = cur && schedule?.every === 'once' && !cur.enabled && JSON.stringify(schedule) === cur.schedule; // renaming one that ran is fine
+  if (schedule?.every === 'once' && !runs.length && !used) problems.push({ field: 'schedule', message: PASSED });
+
+  check('then_id', () => checkChain(cur?.id ?? null, input.then_id));
+  const chain = [];
+  for (let at = Number.isInteger(input.then_id) ? input.then_id : null; at && chain.length < 5;) {
+    const n = db.prepare('SELECT name, then_id, enabled FROM automations WHERE id = ?').get(at);
+    if (!n) break;
+    chain.push({ name: n.name, on: Boolean(n.enabled) });
+    at = n.then_id;
+  }
+
+  const who = prompt && mode ? check('ai', () => whoWouldRun(mode, prompt, folder)) : null;
+  if (db.prepare("SELECT enabled FROM integrations WHERE adapter = 'claude-assistant'").get()?.enabled === 0) problems.push({ field: 'ai', message: 'The built-in assistant tool is turned off on the AI Tools page.' });
+  if (who?.engines.some((e) => e.paid)) warnings.push('This would use your Claude API key, which is billed per request.');
+  const scheduled = schedule && schedule.every !== 'manual';
+  if (scheduled && settings.automations_paused) warnings.push('Automations are paused, so none of these runs happens until you resume them.');
+  if (cur && !cur.enabled && scheduled && !used) warnings.push('This automation is off. Turn it on for these runs to happen.');
+  if (chain.length && !chain[0].on) warnings.push(`“${chain[0].name}” is off, so it won’t run after this one.`);
+  if (isUpdateInstalling()) warnings.push('RunFex is installing an update. Nothing starts until it’s done.');
+
+  const standing = standingFor(folder);
+  return {
+    ok: !problems.length, problems, warnings, runs, manual: schedule?.every === 'manual',
+    schedule_text: schedule ? describeSchedule(schedule) : null,
+    zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
+    mode_label: mode ? MODES[mode] : null, engines: who?.engines ?? [], why: who?.why ?? null,
+    folder, access: who?.access ?? null,
+    instructions: { general: Boolean(standing?.general), project: Boolean(standing?.project) },
+    chain: chain.map((c) => c.name),
+    ceiling: settings.monthly_ceiling_usd != null ? { usd: settings.monthly_ceiling_usd, pauses: Boolean(settings.pause_at_ceiling) } : null,
+  };
+}
