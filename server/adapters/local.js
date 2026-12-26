@@ -80,6 +80,16 @@ const tryJson = (s) => {
   }
 };
 const firstLine = (s) => String(s ?? '').trim().split(/\r?\n/)[0]?.trim() || null;
+/**
+ * Whether an AI app's error is about signing in. Whole words only: "author" and "redesigning" are not.
+ */
+const SIGN_IN_ERROR = /\b(log(ged)?[ -]?(in|out)|sign(ed)?[ -]?(in|out)|api key|authenticat\w*|unauthenticated|unauthori[sz]ed|oauth)\b/i;
+/** What a sign-in check gives when the app didn't answer it: neither signed in nor signed out. */
+const unknownSignIn = (name, r = null) => ({
+  signed_in: null,
+  account: null,
+  detail: `Couldn’t check whether ${name} is signed in${r?.timedOut ? ': it took too long to answer' : r ? `: ${(errorLine(r.stderr) ?? `it stopped with code ${r.code}`).slice(0, 200)}` : ''}.`.replace(/\.\.$/, '.'),
+});
 export const FAKE_CALLS = /<function_calls>|<invoke name=/;
 
 function local({ id, statusCheck, ...def }) {
@@ -90,7 +100,10 @@ function local({ id, statusCheck, ...def }) {
     ...def,
     resolve: () => resolveCli(def.cli.bin, def.cli.candidates, def.cli.skip),
 
-    /** { installed, version, signed_in, account, detail, checked_at }. Cached for a minute unless fresh is set. */
+    /**
+     * { installed, version, signed_in, account, detail, checked_at }. Cached for a minute unless fresh is set.
+     * signed_in is null when the app couldn't be asked: that isn't the same as signed out.
+     */
     async status({ fresh = false } = {}) {
       const hit = statusCache.get(id);
       if (!fresh && hit && Date.now() - hit.at < STATUS_TTL_MS) return hit.value;
@@ -106,7 +119,7 @@ function local({ id, statusCheck, ...def }) {
           ]);
           value = { installed: true, version: ver?.code === 0 ? firstLine(ver.stdout)?.replace(/\s*\(.*\)$/, '') ?? null : null, ...st };
         } catch (err) {
-          value = { installed: true, version: null, signed_in: false, account: null, detail: `Couldn’t check the sign-in: ${err.message}` };
+          value = { installed: true, version: null, signed_in: null, account: null, detail: `Couldn’t check whether ${def.name} is signed in: ${err.message}` };
         }
       }
       value.checked_at = nowIso();
@@ -163,8 +176,8 @@ export const claudeCode = local({
   async statusCheck(cli) {
     const r = await runCli(cli, ['auth', 'status', '--json'], { timeoutMs: 20_000 });
     const j = tryJson(r.stdout.trim());
-    if (!j) return { signed_in: false, account: null, detail: firstLine(r.stderr) ?? 'Claude Code didn’t report its sign-in status.' };
-    const signedIn = j.loggedIn === true;
+    if (typeof j?.loggedIn !== 'boolean') return unknownSignIn('Claude Code', r);
+    const signedIn = j.loggedIn;
     const method = j.authMethod && j.authMethod !== 'none' ? String(j.authMethod) : null;
     return {
       signed_in: signedIn,
@@ -236,7 +249,7 @@ export const claudeCode = local({
           if (mcpProblem) emit({ type: 'notice', text: mcpProblem });
           if (result?.is_error || (result && result.subtype && result.subtype !== 'success')) {
             const msg = typeof result.result === 'string' && result.result ? result.result : `Claude Code stopped (${result.subtype ?? 'error'}).`;
-            return { error: /log ?in|sign ?in|api key|authenticat|oauth/i.test(msg) ? 'Claude Code isn’t signed in. Open Claude Code in the sidebar and choose Sign in.' : msg };
+            return { error: SIGN_IN_ERROR.test(msg) ? 'Claude Code isn’t signed in. Open Claude Code in the sidebar and choose Sign in.' : msg };
           }
           if (!result) return { error: firstLine(run.stderr) ?? `Claude Code exited without a reply (code ${run.code}).` };
           return { text: typeof result.result === 'string' && result.result ? result.result : texts.at(-1) ?? '' };
@@ -273,7 +286,9 @@ export const codex = local({
   async statusCheck(cli) {
     const r = await runCli(cli, ['login', 'status'], { timeoutMs: 20_000 });
     const text = `${r.stdout}\n${r.stderr}`.trim();
-    const signedIn = r.code === 0 && !/not logged in/i.test(text);
+    const signedOut = /not logged in/i.test(text);
+    if (r.code !== 0 && !signedOut) return unknownSignIn('Codex', r);
+    const signedIn = !signedOut;
     const method = /chatgpt/i.test(text) ? 'ChatGPT' : /api key/i.test(text) ? 'API key' : null;
     return {
       signed_in: signedIn,
@@ -322,7 +337,7 @@ export const codex = local({
           else if (o.type === 'turn.completed') done = true;
         },
         finish(run) {
-          if (failed) return { error: /log ?in|sign ?in|auth/i.test(failed) ? 'Codex isn’t signed in. Open Codex in the sidebar and choose Sign in.' : failed };
+          if (failed) return { error: SIGN_IN_ERROR.test(failed) ? 'Codex isn’t signed in. Open Codex in the sidebar and choose Sign in.' : failed };
           if (!texts.length) return { error: lastError ?? firstLine(run.stderr) ?? `Codex exited without a reply (code ${run.code}).` };
           if (!done && lastError) emit({ type: 'notice', text: lastError });
           return { text: texts.at(-1) };
@@ -444,12 +459,13 @@ async function antigravitySignIn(cli) {
     if (r && /antigravity/i.test(r.stdout)) return { signedIn: true };
   }
   const r = await runCli(cli, ['-p', '/model', '--output-format', 'json'], { timeoutMs: 25_000 }).catch(() => null);
-  if (!r) return { signedIn: false };
+  if (!r) return { signedIn: null };
   const all = `${r.stdout}\n${r.stderr}`;
   const start = r.stdout.indexOf('{');
   const j = start >= 0 ? tryJson(r.stdout.slice(start)) : null;
   if (/authentication required|not (logged|signed) in|sign in/i.test(all)) return { signedIn: false };
-  return { signedIn: r.code === 0 && (!j || j.status === 'SUCCESS' || !j.error) };
+  // Any other failure (no connection, say) doesn't tell whether you're signed in.
+  return r.code === 0 && (!j || j.status === 'SUCCESS' || !j.error) ? { signedIn: true } : { signedIn: null, run: r };
 }
 
 export const antigravityCli = local({
@@ -474,6 +490,7 @@ export const antigravityCli = local({
   },
   async statusCheck(cli) {
     const s = await antigravitySignIn(cli);
+    if (s.signedIn == null) return unknownSignIn('Gemini (Antigravity)', s.run);
     return {
       signed_in: s.signedIn,
       account: s.signedIn ? { email: null, plan: null, method: 'Google account', org: null } : null,
@@ -699,9 +716,12 @@ export const cursorCli = local({
     const start = r.stdout.indexOf('{');
     const j = start >= 0 ? tryJson(r.stdout.slice(start)) : null;
     const text = `${r.stdout}\n${r.stderr}`;
+    const known = j && ['isAuthenticated', 'authenticated', 'loggedIn', 'isLoggedIn', 'email', 'user', 'account'].some((k) => k in j);
     let signedIn;
-    if (j) signedIn = Boolean(j.isAuthenticated ?? j.authenticated ?? j.loggedIn ?? j.isLoggedIn ?? (j.email || j.user || j.account));
-    else signedIn = r.code === 0 && !/not (logged|signed) in|unauthenticated|not authenticated/i.test(text) && /logged in|signed in|authenticated/i.test(text);
+    if (known) signedIn = Boolean(j.isAuthenticated ?? j.authenticated ?? j.loggedIn ?? j.isLoggedIn ?? (j.email || j.user || j.account));
+    else if (/not (logged|signed) in|unauthenticated|not authenticated/i.test(text)) signedIn = false;
+    else if (r.code === 0 && /logged in|signed in|authenticated/i.test(text)) signedIn = true;
+    else return unknownSignIn('Cursor', r);
     const email = j?.email ?? j?.user?.email ?? j?.account?.email ?? text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0] ?? null;
     return {
       signed_in: signedIn,

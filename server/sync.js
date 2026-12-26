@@ -66,8 +66,8 @@ function logSync(id, r, ms) {
 }
 
 
-/** Installed and signed in: ok. Installed only: signin. Not found: missing. */
-export const localStatusOf = (st) => (!st?.installed ? 'missing' : !st.signed_in ? 'signin' : 'ok');
+/** Installed and signed in: ok. Signed out: signin. Not found: missing. Couldn't be checked: unknown. */
+export const localStatusOf = (st) => (!st?.installed ? 'missing' : st.signed_in == null ? 'unknown' : !st.signed_in ? 'signin' : 'ok');
 
 /**
  * Sessions read from a CLI's logs become tasks of kind 'session'. They are not announced in the feed. Their detail
@@ -128,7 +128,16 @@ async function runSync(id) {
     // Signed in, but a run found the account can't use the app (blocked.js): it stays not ready, with the reason.
     const blocked = isLocal && status === 'ok' ? stillBlocked(row, out.localStatus) : null;
     if (blocked) status = 'error';
-    const meta = out.meta ? JSON.stringify(blocked ? { ...out.meta, blocked } : out.meta) : row.meta;
+    let meta = out.meta ? JSON.stringify(blocked ? { ...out.meta, blocked } : out.meta) : row.meta;
+    let problem = blocked?.reason ?? null;
+    if (status === 'unknown') {
+      // The app didn't answer the check. One that was ready stays so, with the account it had; any other isn't ready.
+      const had = JSON.parse(row.meta ?? 'null') ?? {};
+      const kept = stillBlocked(row, out.localStatus);
+      status = row.status === 'ok' ? 'ok' : 'error';
+      problem = status === 'ok' ? null : kept?.reason ?? out.localStatus.detail;
+      meta = JSON.stringify({ ...out.meta, account: had.account ?? null, version: out.meta.version ?? had.version ?? null, ...(kept ? { blocked: kept } : {}), unchecked: out.localStatus.detail });
+    }
     tx(() => {
       db.prepare('DELETE FROM usage_daily WHERE integration_id = ? AND source = ? AND day >= ?').run(id, source, utcDay(since));
       const ins = db.prepare(
@@ -143,12 +152,12 @@ async function runSync(id) {
       if (out.sessions && privacy.read_sessions !== false) saveSessions(id, out.sessions, Date.now(), { titles: privacy.session_titles !== false, label: row.name });
       if (Array.isArray(out.tasks)) saveFeedTasks(row, out.tasks);
       db.prepare('UPDATE integrations SET status = ?, last_sync_at = ?, last_error = ?, data_refreshed_at = ?, meta = ? WHERE id = ?').run(
-        status, nowIso(), blocked?.reason ?? null, out.dataRefreshedAt ?? null, meta, id);
+        status, nowIso(), problem, out.dataRefreshedAt ?? null, meta, id);
     });
     if (row.status === 'error' && status === 'ok') addEvent(id, 'connection', `${row.name} reconnected`);
     if (isLocal && status !== row.status && row.status !== 'pending') {
       addEvent(id, 'connection', status === 'ok' ? `${row.name} is signed in and ready` : status === 'signin' ? `${row.name} is no longer signed in`
-        : status === 'error' ? `${row.name} can’t be used with this account: ${blocked?.reason ?? ''}` : `${row.name} was not found on this computer`);
+        : status === 'error' ? blocked ? `${row.name} can’t be used with this account: ${blocked.reason}` : problem : `${row.name} was not found on this computer`);
     }
     return { ok: true, rows: out.rows.length, status };
   } catch (err) {

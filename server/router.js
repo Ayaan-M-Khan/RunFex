@@ -72,9 +72,11 @@ const STRONGEST = { code: 'building', debug: 'debugging', git: 'git and version 
 function headroom(engineId, metas) {
   const limits = metas.get(engineId)?.limits;
   if (!limits) return { factor: 1, note: null };
+  // Use only grows until a limit resets, so a report counts until then, however old. One that names no reset time
+  // counts for a few hours.
   const fresh = limits.observed_at && Date.now() - Date.parse(limits.observed_at) < 6 * 3_600_000;
-  const used = Math.max(limits.primary?.used_percent ?? 0, fresh ? limits.secondary?.used_percent ?? 0 : 0);
-  if (!fresh && (limits.primary?.resets_at && Date.parse(limits.primary.resets_at) < Date.now())) return { factor: 1, note: null };
+  const counts = (w) => (w?.resets_at ? Date.parse(w.resets_at) > Date.now() : fresh);
+  const used = Math.max(0, ...[limits.primary, limits.secondary].filter(counts).map((w) => w?.used_percent ?? 0));
   if (used >= 95) return { factor: 0.05, note: `${Math.round(used)}% of its plan limit used` };
   if (used >= 85) return { factor: 0.5, note: `${Math.round(used)}% of its plan limit used` };
   if (used >= 70) return { factor: 0.8, note: `${Math.round(used)}% of its plan limit used` };
@@ -82,7 +84,8 @@ function headroom(engineId, metas) {
 }
 
 let reliabilityCache = { at: 0, value: new Map() };
-const CANCELLED = /^Cancelled/;
+// Not the AI's doing: you stopped it, or RunFex closed while it ran (recoverRuns in runner.js).
+const CANCELLED = /^(Cancelled|Stopped because RunFex was closed|The app was closed)/;
 
 /** How the AIs' recent runs here went: background tasks and AI team stages over the last week. */
 export function reliabilityByEngine() {

@@ -58,7 +58,7 @@ async function localView(a, { fresh = false } = {}) {
     vendor: a.vendor,
     account_kind: a.account,
     installed: st.installed,
-    signed_in: st.signed_in,
+    signed_in: st.signed_in, // null: couldn't be checked
     version: st.version,
     account: st.account,
     detail: st.detail,
