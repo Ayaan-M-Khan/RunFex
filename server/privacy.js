@@ -17,7 +17,7 @@ export const RETENTION_CHOICES = [0, 30, 90, 180, 365];
 export const DATA_FLOWS = [
   {
     to: 'The AI you use (Anthropic, OpenAI, Google, GitHub or Anysphere)',
-    what: 'Your chat messages, task instructions, automation prompts, and the dashboard data the AI asks for to answer (tool names, usage, tasks and their results). With a folder, an AI team reads and changes files in that folder only.',
+    what: 'Your chat messages and the text files you attach to them, task instructions, automation prompts, and the dashboard data the AI asks for to answer (tool names, usage, tasks and their results). With a folder, an AI team reads and changes files in that folder only.',
     when: 'Only when you chat, start a task, an automation runs, or the daily summary is written by AI. Ask all sends the same request to every connected AI, up to six.',
     terms: 'Under your own account with that provider, and its terms and privacy policy.',
   },
@@ -87,8 +87,8 @@ export function dataInventory() {
 
 /**
  * Deletes finished tasks, conversations, alerts, activity and routing notes older than `days`. Usage totals (numbers
- * per day, no content) are kept for the charts. Running, queued and scheduled tasks, and tasks you pinned, are never
- * touched.
+ * per day, no content) are kept for the charts. Running, queued and scheduled tasks, and tasks and
+ * conversations you pinned, are never touched.
  */
 export function pruneOldData(days, now = Date.now()) {
   if (!RETENTION_CHOICES.includes(days) || days === 0) return null;
@@ -103,7 +103,7 @@ export function pruneOldData(days, now = Date.now()) {
       delTask.run(id);
     }
     out.tasks = old.length;
-    out.conversations = Number(db.prepare('DELETE FROM assistant_threads WHERE updated_at < ?').run(cutoff).changes);
+    out.conversations = Number(db.prepare('DELETE FROM assistant_threads WHERE pinned IS NULL AND updated_at < ?').run(cutoff).changes);
     out.alerts = Number(db.prepare('DELETE FROM notifications WHERE created_at < ?').run(cutoff).changes);
     out.activity = Number(db.prepare('DELETE FROM events WHERE created_at < ?').run(cutoff).changes);
     out.routing = Number(db.prepare('DELETE FROM routing_log WHERE at < ?').run(cutoff).changes);

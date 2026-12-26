@@ -448,6 +448,7 @@ export const antigravityCli = local({
   },
   engine: {
     label: 'Gemini (Antigravity)',
+    argPrompt: true, // the prompt is an argument, so its length is limited (ARG_LIMIT)
     via: 'your Google account',
     modelArgs: (m) => ['--model', m],
     modelHint: 'a model from agy models',
@@ -479,11 +480,32 @@ export const antigravityCli = local({
 
 // ── Shared by the CLIs that take the prompt as an argument (Copilot, Cursor) ─
 // Windows limits a command line to 32,767 characters, so long prompts keep their start and end.
-const ARG_LIMIT = 26_000;
+export const ARG_LIMIT = 26_000;
+const ARG_LIMIT_QUOTED = 30_000; // as Windows gets it, leaving room for the run's other arguments
+
+/** An argument's length on a Windows command line: every quote gets a backslash, and backslashes before one double. */
+export function argLength(text) {
+  let extra = 2;
+  let slashes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 92) slashes++;
+    else {
+      if (c === 34) extra += slashes + 1;
+      slashes = 0;
+    }
+  }
+  return text.length + extra + slashes;
+}
+
 function clip(text) {
-  if (text.length <= ARG_LIMIT) return text;
-  const keep = ARG_LIMIT / 2 - 40;
-  return `${text.slice(0, keep)}\n\n[… ${text.length - 2 * keep} characters left out to fit …]\n\n${text.slice(-keep)}`;
+  if (text.length <= ARG_LIMIT && argLength(text) <= ARG_LIMIT_QUOTED) return text;
+  let keep = Math.min(ARG_LIMIT / 2 - 40, Math.floor(text.length / 2) - 1);
+  for (;;) {
+    const out = `${text.slice(0, keep)}\n\n[… ${text.length - 2 * keep} characters left out to fit …]\n\n${text.slice(-keep)}`;
+    if (argLength(out) <= ARG_LIMIT_QUOTED) return out;
+    keep = Math.floor(keep * 0.9);
+  }
 }
 const sys = (cmd) => ({ command: cmd, prefix: [], env: {} });
 const plainReply = (name, signInHint) => ({
@@ -584,6 +606,7 @@ export const copilotCli = local({
   readLogs: readCopilot,
   engine: {
     label: 'GitHub Copilot',
+    argPrompt: true,
     via: 'your GitHub account',
     modelArgs: (m) => [`--model=${m}`],
     modelHint: 'a model your Copilot plan offers',
@@ -648,6 +671,7 @@ export const cursorCli = local({
   },
   engine: {
     label: 'Cursor',
+    argPrompt: true,
     via: 'your Cursor account',
     modelArgs: (m) => ['--model', m],
     modelHint: 'a model from agent models',

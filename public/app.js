@@ -1,4 +1,5 @@
 import { mountMap, buildMapModel, mapListHtml } from './map.js';
+import { chatExtras } from './features/chat.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1145,8 +1146,12 @@ function replyRate(turn, r, label) {
   return btn(1, `Good reply${from}`, 'You rated this reply good') + btn(-1, `Not good reply${from}`, `You rated this reply not good${why}`);
 }
 
+// Attached files and "Ask another AI" (features/chat.js).
+const CHAT = chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, renderMsgs });
+
 function chatItem(it, i) {
-  if (it.role === 'user') return `<div class="msg user"><div class="bubble">${esc(it.text)}</div></div>${it.route ? routeNote(it.route) : ''}`;
+  if (it.role === 'user' && it.again) return CHAT.againLine(it);
+  if (it.role === 'user') return `<div class="msg user"><div class="bubble">${esc(it.text)}${CHAT.sentFiles(it)}</div></div>${it.route ? routeNote(it.route) : ''}`;
   if (it.role === 'assistant') {
     // The AI that wrote this reply: on Automatic, different requests in one conversation can go to different AIs.
     const tid = it.engine ?? S.chat.thread?.route?.engine ?? S.chat.thread?.engine;
@@ -1159,7 +1164,7 @@ function chatItem(it, i) {
     const why = rate && rating?.value === -1 && S.chat.why === it.turn
       ? `<div class="reply-why">${reasonChips(rating.reason, `data-action="reply-reason" data-turn="${it.turn}"`)}</div>` : '';
     const tools = copy || rate ? `<div class="bubble-tools${rating?.value ? ' rated' : ''}">${rate}${copy}</div>` : '';
-    return `<div class="msg ai">${e ? engineLogo(e, 'xs') : `<span class="logo xs hue-brand">${ICON.spark}</span>`}<div class="bubble md">${it.text ? md(it.text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>${tools}</div>${why}`;
+    return `<div class="msg ai">${e ? engineLogo(e, 'xs') : `<span class="logo xs hue-brand">${ICON.spark}</span>`}<div class="bubble md">${CHAT.byline(S.chat.thread?.items ?? [], i, e?.label)}${it.text ? md(it.text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>${tools}</div>${why}`;
   }
   if (it.role === 'action') {
     const icon = it.pending ? '<span class="spin"></span>' : it.ok ? ICON.check : ICON.x;
@@ -1177,8 +1182,9 @@ function renderMsgs() {
   // Conversations from before per-message routing have one route for the whole thread; show it at the top.
   const r = c.thread?.route;
   const top = r && !items.some((it) => it.route) ? routeNote(r) : '';
+  const askable = CHAT.askable(items);
   el.innerHTML = items.length
-    ? top + items.map(chatItem).join('')
+    ? top + items.map((it, i) => chatItem(it, i) + (i === askable ? CHAT.againRow(items) : '')).join('')
     : `<div class="chat-empty"><h3>What can I do for you?</h3>
         <div class="chips">${suggestions(S.data).map((p) => `<button class="chip" data-action="ask-here" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}</div></div>`;
   if (nearBottom || c.streaming) el.scrollTop = el.scrollHeight;
@@ -1205,25 +1211,38 @@ async function loadThreads() {
 async function openThread(id) {
   S.chat.thread = await api(`/api/assistant/threads/${id}`);
   S.chat.why = null;
+  S.chat.againOpen = false;
   if (chatOnScreen()) renderChat();
 }
 
-/** Sends a message and reads the reply as it streams in. */
-async function sendChat(text) {
+/**
+ * Sends a message, with any files attached to it, and reads the reply as it streams in. `again` (an AI's id) sends the
+ * last message once more, to that AI, instead of new text.
+ */
+async function sendChat(text, { files = [], again = null } = {}) {
   const c = S.chat;
   text = text.trim();
-  if (!text || c.streaming) return;
+  if ((!text && !again) || c.streaming) return;
   if (!c.thread) {
     c.thread = await api('/api/assistant/threads', { method: 'POST' });
     c.threads.unshift({ id: c.thread.id, title: 'New conversation', updated_at: c.thread.updated_at });
   }
   const thread = c.thread;
-  thread.items.push({ role: 'user', text });
+  const asked = { role: 'user', text, ...(again ? { again } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) };
+  thread.items.push(asked);
+  // A message that couldn't be sent goes back to the composer whole: its text and its files.
+  const giveBack = (unsent, { lost = true } = {}) => {
+    if (again || lost) thread.items = thread.items.filter((x) => x !== asked);
+    if (again) return;
+    c.draft = unsent;
+    if (files.length) c.files = [...files, ...(c.files ?? [])].slice(0, 4);
+  };
+  c.againOpen = false;
   c.streaming = true;
   c.draft = '';
   c.why = null; // a reply's 'Why?' chips close when you send the next message
   let current = null; // the assistant bubble being written
-  let turnEngine = null; // the AI this request went to, once the server says
+  let turnEngine = again; // the AI this request went to, once the server says
   const assistantBubble = () => {
     if (!current) {
       current = { role: 'assistant', text: '', engine: turnEngine };
@@ -1248,7 +1267,7 @@ async function sendChat(text) {
     const res = await fetch(`/api/assistant/threads/${thread.id}/messages`, {
       method: 'POST',
       headers: { 'x-acc-request': '1', 'content-type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(again ? { again: true, engine: again } : { text, ...(files.length ? { files: files.map(({ name, text: t }) => ({ name, text: t })) } : {}) }),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
@@ -1270,8 +1289,7 @@ async function sendChat(text) {
         if (ev.type === 'route') {
           thread.route = ev;
           turnEngine = ev.engine;
-          const asked = [...thread.items].reverse().find((x) => x.role === 'user');
-          if (asked) asked.route = ev;
+          asked.route = ev;
           if (current) current.engine = ev.engine;
         } else if (ev.type === 'text') {
           finishPending();
@@ -1291,7 +1309,7 @@ async function sendChat(text) {
         } else if (ev.type === 'notice' || ev.type === 'error') {
           dropEmpty();
           thread.items.push({ role: ev.type === 'error' ? 'error' : 'notice', text: ev.type === 'error' ? ev.message : ev.text, handoff: Boolean(ev.handoff) });
-          if (ev.unsent) c.draft = ev.unsent;
+          if (ev.unsent) giveBack(ev.unsent);
         } else if (ev.type === 'done') {
           if (S.chat.thread?.id === ev.thread.id) {
             const notes = thread.items.filter((x) => (x.role === 'error' || x.role === 'notice') && !x.handoff);
@@ -1306,11 +1324,12 @@ async function sendChat(text) {
   } catch (err) {
     dropEmpty();
     thread.items.push({ role: 'error', text: err.message });
-    c.draft = err.unsent ?? text;
+    giveBack(err.unsent ?? text, { lost: Boolean(err.unsent) }); // cut off midway: it may have arrived, so it stays
   } finally {
     c.streaming = false;
     finishPending();
     if (chatOnScreen()) {
+      c.draft ||= $('#chat-input')?.value ?? ''; // what you typed for your next message while this one was answered
       renderChat();
       $('#chat-input')?.focus();
     }
@@ -1961,7 +1980,7 @@ const VIEWS = {
         </section>
       </div>
       <section class="card"><div class="card-head">${ICON.gear}<h3>Controls</h3></div>
-        <div class="switch"><span><span class="switch-label">Keep finished work for</span><span class="faint small">Finished tasks and their results, conversations, alerts, activity and routing notes older than this are deleted once a day. Running work, automations, tools and usage totals are kept. ${esc(pruned)}</span></span>
+        <div class="switch"><span><span class="switch-label">Keep finished work for</span><span class="faint small">Finished tasks and their results, conversations, alerts, activity and routing notes older than this are deleted once a day. Running work, pinned tasks and conversations, automations, tools and usage totals are kept. ${esc(pruned)}</span></span>
           <select class="input pv-select" data-privacy="retention_days" aria-label="Keep finished work for" ${dis}>${p.retention_choices.map((n) => `<option value="${n}" ${st.retention_days === n ? 'selected' : ''}>${esc(days(n))}</option>`).join('')}</select></div>
         ${sw('read_sessions', 'List sessions from AI apps on this computer', 'Read from each app’s own logs: when and where it ran, the model and tokens. Off removes them here; the apps’ own history isn’t touched.')}
         ${sw('session_titles', 'Name sessions after their first message', 'Off lists them as “Claude Code session” and so on, without what you typed.')}
@@ -2929,19 +2948,24 @@ function chatBody(d, { docked = false } = {}) {
   const auto = d.engine_choice === 'auto';
   const answering = auto && c.thread?.engine ? d.engines.find((x) => x.id === c.thread.engine) ?? null : null;
   const e = answering ?? d.engine;
-  const options = c.threads.map((t) => `<option value="${t.id}" ${c.thread?.id === t.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('');
+  const option = (t) => `<option value="${t.id}" ${c.thread?.id === t.id ? 'selected' : ''}>${esc(t.title)}</option>`;
+  const pins = c.threads.filter((t) => t.pinned);
+  const options = pins.length ? `<optgroup label="Pinned">${pins.map(option).join('')}</optgroup><optgroup label="Recent">${c.threads.filter((t) => !t.pinned).map(option).join('')}</optgroup>` : c.threads.map(option).join('');
   return `<div class="chat-bar">
       <label class="engine-pick">${engineLogo(e, 'xs')}<select class="input" id="engine-pick" data-action-change="pick-engine" aria-label="Which AI answers" ${c.streaming ? 'disabled' : ''}>${engineOptions(d, answering)}</select></label>
       <select class="input" id="thread-pick" data-action-change="pick-thread" aria-label="Conversation" ${c.streaming ? 'disabled' : ''}>
         ${c.thread ? '' : '<option value="" selected>New conversation</option>'}${options}</select>
       <button class="btn ${docked ? 'icon-btn' : ''}" data-action="new-chat" title="New chat" aria-label="New chat" ${c.streaming ? 'disabled' : ''}>${ICON.plus}${docked ? '' : '<span class="hide-sm">New chat</span>'}</button>
-      ${c.thread ? `<button class="btn icon-btn ghost" data-action="rename-chat" aria-label="Rename this conversation" title="Rename" ${c.streaming ? 'disabled' : ''}>${ICON.pencil}</button>
+      ${c.thread ? `<button class="btn icon-btn ghost" data-action="pin-chat" aria-pressed="${Boolean(c.thread.pinned)}" aria-label="Pin this conversation" title="${c.thread.pinned ? 'Unpin' : 'Pin: listed first, and never cleaned up'}" ${c.streaming ? 'disabled' : ''}>${ICON.pin}</button>
+        <button class="btn icon-btn ghost" data-action="rename-chat" aria-label="Rename this conversation" title="Rename" ${c.streaming ? 'disabled' : ''}>${ICON.pencil}</button>
         <button class="btn icon-btn ghost" data-action="save-chat" aria-label="Save this conversation as a Markdown file" title="Save as a file" ${c.streaming || !c.thread.items?.length ? 'disabled' : ''}>${ICON.download}</button>
         <button class="btn icon-btn ghost" data-action="delete-chat" aria-label="Delete this conversation" title="Delete this conversation" ${c.streaming ? 'disabled' : ''}>${ICON.trash}</button>` : ''}
     </div>
     <section class="card chat">
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <form class="composer" id="chat-form" data-form="chat">
+        ${CHAT.composerFiles()}
+        ${CHAT.clipButton()}
         <textarea class="input" id="chat-input" name="text" rows="1" maxlength="8000" placeholder="${auto && !answering ? 'Message the assistant…' : `Message ${esc(e.label)}…`}" aria-label="Message the assistant">${esc(c.draft)}</textarea>
         <button class="btn primary icon-btn" type="submit" data-role="send" aria-label="Send">${ICON.send}</button>
         <button class="btn icon-btn" type="button" data-action="stop-chat" data-role="stop" aria-label="Stop" hidden>${ICON.stop}</button>
@@ -2955,7 +2979,8 @@ function chatMarkdown(th) {
   const name = (id) => S.data?.engines.find((e) => e.id === id)?.label ?? 'The assistant';
   const out = [`# ${th.title}`, '', `Saved from RunFex on ${new Date().toLocaleString()}. Replies are AI-generated and can be wrong.`, ''];
   for (const it of th.items ?? []) {
-    if (it.role === 'user') out.push(`**You:** ${it.text}`, '');
+    if (it.role === 'user' && it.again) out.push(`> The same message, asked ${CHAT.engineName(it.again)}`, '');
+    else if (it.role === 'user') out.push(`**You:** ${it.text}`, '', ...CHAT.markdownFiles(it));
     else if (it.role === 'assistant') {
       if (it.text) out.push(`**${name(it.engine ?? th.route?.engine ?? th.engine)}:**`, '', it.text, '');
     } else if (it.role === 'action') out.push(`> ${it.ok === false ? 'Didn’t work' : 'Done'}: ${it.label}${it.error ? ` (${it.error})` : ''}`, '');
@@ -3012,7 +3037,9 @@ function mountChat() {
     ready
       .then(() => {
         if (!chatOnScreen()) return;
-        if (!S.chat.thread && S.chat.threads[0] && !S.chat.streaming) return openThread(S.chat.threads[0].id);
+        // The one you used last, not the first in the list: pinned ones are listed first.
+        const last = S.chat.threads.reduce((a, t) => (!a || t.updated_at > a.updated_at ? t : a), null);
+        if (!S.chat.thread && last && !S.chat.streaming) return openThread(last.id);
         renderChat();
       })
       .catch((err) => toast(err.message, true));
@@ -4767,7 +4794,10 @@ async function onSubmit(e) {
   }
   if (kind === 'ask' || kind === 'chat' || kind === 'ask-tool') {
     const text = String(new FormData(form).get('text') ?? '').trim();
-    if (!text) return;
+    if (!text) {
+      if (kind === 'chat' && S.chat.files?.length) toast('Say what to do with the attached files.');
+      return;
+    }
     if (kind === 'ask') return askAssistant(text);
     if (kind === 'ask-tool') {
       try {
@@ -4780,7 +4810,15 @@ async function onSubmit(e) {
     if (S.chat.streaming) return;
     form.reset();
     autosize($('#chat-input'));
-    return sendChat(text).catch((err) => toast(err.message, true));
+    const files = S.chat.files ?? [];
+    S.chat.files = [];
+    CHAT.redrawFiles();
+    return sendChat(text, { files }).catch((err) => {
+      // The conversation couldn't even be started: nothing was sent.
+      Object.assign(S.chat, { files, draft: text });
+      renderChat();
+      toast(err.message, true);
+    });
   }
   const btn = form.querySelector('button[type="submit"]');
   const errEl = form.querySelector('[data-error]');
@@ -5077,6 +5115,8 @@ const ACTIONS = {
   'new-chat'() {
     S.chat.thread = null;
     S.chat.draft = '';
+    S.chat.files = [];
+    if ($('#chat-input')) $('#chat-input').value = ''; // the side panel keeps what's typed across a redraw
     renderChat();
     $('#chat-input')?.focus();
   },
@@ -5092,6 +5132,21 @@ const ACTIONS = {
     S.chat.thread = null;
     toast('Conversation deleted');
     renderChat();
+  },
+  ...CHAT.actions,
+  'ask-again': (el) => sendChat('', { again: el.dataset.engine }),
+  async 'pin-chat'() {
+    const th = S.chat.thread;
+    if (!th) return;
+    const r = await api(`/api/assistant/threads/${th.id}`, { method: 'PATCH', body: { pinned: !th.pinned } });
+    th.pinned = r.pinned;
+    const entry = S.chat.threads.find((x) => x.id === r.id);
+    if (entry) entry.pinned = r.pinned;
+    S.palThreads = null;
+    S.chat.draft = $('#chat-input')?.value ?? S.chat.draft;
+    renderChat();
+    $('[data-action="pin-chat"]')?.focus();
+    toast(r.pinned ? 'Pinned. It’s listed first and never cleaned up.' : 'Unpinned');
   },
   async 'stop-chat'() {
     if (S.chat.thread) await api(`/api/assistant/threads/${S.chat.thread.id}/stop`, { method: 'POST' });
@@ -6114,6 +6169,11 @@ async function onChange(e) {
     $(`[data-action-change="${act}"]`)?.focus();
     return;
   }
+  if (act === 'chat-files') {
+    const picked = [...el.files];
+    el.value = '';
+    return CHAT.add(picked);
+  }
   if (act === 'pick-thread') {
     if (el.value) openThread(el.value).catch((err) => toast(err.message, true));
     return;
@@ -6317,6 +6377,7 @@ async function boot() {
       closeTab(tab.querySelector('[data-action="close-tab"]').dataset.key);
     });
     document.addEventListener('submit', onSubmit);
+    CHAT.listen();
     document.addEventListener('change', onChange);
     // An open Snooze menu closes when you click elsewhere or press Escape.
     const closeSnooze = (keep) => document.querySelectorAll('details.snooze[open]').forEach((x) => x !== keep && x.removeAttribute('open'));

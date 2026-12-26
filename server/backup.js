@@ -12,6 +12,7 @@ import { encrypt } from './crypto.js';
 import { HttpError, NOTE_MAX, nowIso, storedTags } from './util.js';
 import { cleanSchedule, setChain } from './automations.js';
 import { cleanFolder } from './team.js';
+import { restoredThread } from './attachments.js';
 import { restoredSettings } from './settings-rules.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
@@ -162,7 +163,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
     insertRows('task_progress', arr(b.task_progress, 'progress').filter((p) => taskIds.has(p.task_id)));
     // Never what Put back writes: a restored task's changes can be read, not put back.
     insertRows('task_changes', arr(b.task_changes, 'changes').filter((c) => c && taskIds.has(c.task_id)), ['after_hash', 'before_text']);
-    insertRows('assistant_threads', arr(b.assistant_threads, 'conversations'));
+    insertRows('assistant_threads', arr(b.assistant_threads, 'conversations').map(restoredThread));
     restoreRatings(arr(b.ratings, 'ratings'), now);
     insertRows('notifications', arr(b.notifications, 'alerts'));
     db.prepare('DELETE FROM automations').run();
