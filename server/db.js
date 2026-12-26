@@ -275,6 +275,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS sync_log (
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_sync_log_tool ON sync_log(integration_id, id)');
 
+//   tasks.standing: a copy of the standing instructions the task ran with (standing.js), for its panel; never sent to an
+//   AI as part of the task.
+addColumns('tasks', [['standing', 'TEXT']]);
+
 export function tx(fn) {
   db.exec('BEGIN');
   try {

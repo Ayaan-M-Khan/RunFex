@@ -8,6 +8,7 @@ import { finishedRate, listAutomations } from './automations.js';
 import { updateView } from './updates.js';
 import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
+import { standingUsed } from './standing.js';
 import { lastNDays, nowIso, rowTokens, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 /** A tool's recent syncs: how many of the last ones worked, how long one usually takes (median), and the last failure. */
@@ -93,6 +94,7 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     handoff: detail?.handoff ?? null,
     route_why: detail?.why ?? null,
     changes: changeSummary(t.changes),
+    standing: standingUsed(t.standing), // which standing instructions it ran with; the texts load with the task
     controls: !builtin ? (session || t.status === 'running' || t.status === 'queued' ? [] : ['delete'])
       : t.status === 'running' || t.status === 'queued' ? ['cancel'] : ['retry', 'follow_up', 'delete'],
   };

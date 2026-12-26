@@ -13,6 +13,7 @@ import { chooseEngine, listEngines } from './engine-list.js';
 import { classify, logRoute, routeTask } from './router.js';
 import { engineHasTools, runCliEngine } from './engines.js';
 import { FAKE_CALLS } from './adapters/local.js';
+import { standingFor, withStanding } from './standing.js';
 import { replyRatings, saveReplyRating } from './ratings.js';
 
 /** For engines that can't call the app's functions: what they'd otherwise look up, as read-only text. */
@@ -284,7 +285,8 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
   // Only what the person typed counts as their words (tool results come back as user turns too, as arrays).
   const personTexts = messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content);
   const tools = toolsForConversation([...READ_TOOLS, ...ACTION_TOOLS], personTexts);
-  const system = `${SYSTEM}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`;
+  // Your standing instructions: the general ones, since a conversation has no folder.
+  const system = `${withStanding(SYSTEM, standingFor())}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`;
 
   const ctrl = new AbortController();
   running.set(row.id, ctrl);

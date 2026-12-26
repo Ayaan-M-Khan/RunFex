@@ -19,6 +19,7 @@ import { randomToken } from './crypto.js';
 import { cancelTeamTask, cleanFolder, previousContext, retryTeamTask, startTeamTask } from './team.js';
 import { forgetChanges, recordChanges, trackChanges } from './changes.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
+import { packStanding, standingFor, withStanding } from './standing.js';
 import { HttpError, nowIso } from './util.js';
 
 const MAX_PARALLEL = 2;
@@ -160,6 +161,10 @@ async function execute(id) {
   const tools = [...READ_TOOLS, progressTool(id)];
   const previous = readPrevious(task);
   const work = readWork(task);
+  // Your standing instructions as they are now, with a copy kept on the task (standing.js).
+  const standing = standingFor(work.folder);
+  save(id, { standing: packStanding(standing) });
+  const system = withStanding(SYSTEM, standing);
   const brief = `Task: ${task.name}\n\nInstructions:\n${task.description}${previous ? `\n\n---\n\n${previousContext(previous)}` : ''}`;
 
   if (task.runner && task.runner !== 'claude-api') {
@@ -169,7 +174,7 @@ async function execute(id) {
       // An engine without the app's functions gets a snapshot of the dashboard and can't report progress itself.
       const hasTools = engineHasTools(task.runner);
       const out = await runCliEngine(task.runner, {
-        system: `${SYSTEM}\n\n${work.folder ? FOLDER_NOTE(work.access, work.folder) : hasTools ? CLI_NOTE : 'You can’t call this app’s functions here; a snapshot of the dashboard comes with the task. Don’t run commands or touch files.'}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`,
+        system: `${system}\n\n${work.folder ? FOLDER_NOTE(work.access, work.folder) : hasTools ? CLI_NOTE : 'You can’t call this app’s functions here; a snapshot of the dashboard comes with the task. Don’t run commands or touch files.'}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`,
         prompt: hasTools ? brief : `Dashboard snapshot (read-only):\n${dashboardSnapshot()}\n\n---\n\n${brief}`,
         tools,
         signal: ctrl.signal,
@@ -211,7 +216,7 @@ async function execute(id) {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (!taskRow(id)) return; // removed while running
       const msg = await client.messages
-        .stream({ model: MODEL, max_tokens: 32000, system: SYSTEM, tools: defs, messages, cache_control: { type: 'ephemeral' } }, { signal: ctrl.signal })
+        .stream({ model: MODEL, max_tokens: 32000, system, tools: defs, messages, cache_control: { type: 'ephemeral' } }, { signal: ctrl.signal })
         .finalMessage();
       recordUsage(msg.usage, msg.model);
       messages.push({ role: 'assistant', content: msg.content });

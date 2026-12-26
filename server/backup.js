@@ -2,7 +2,8 @@
  * Backups of your data as one JSON file, and restoring from one.
  *
  * Included: settings, your tools (names, budgets, on/off), usage you logged or your scripts reported, tasks and their
- * results (with the files they changed in their folders), assistant conversations, alerts and automations. Left out on purpose: your password, API keys and ingest tokens (so a
+ * results (with the files they changed in their folders), assistant conversations, alerts, automations and standing
+ * instructions. Left out on purpose: your password, API keys and ingest tokens (so a
  * backup file is safe to keep anywhere), and anything the app reads again on its own (synced API usage, usage and
  * sessions from AI apps on this computer).
  */
@@ -12,6 +13,7 @@ import { encrypt } from './crypto.js';
 import { HttpError, NOTE_MAX, nowIso, storedTags } from './util.js';
 import { cleanSchedule, setChain } from './automations.js';
 import { cleanFolder } from './team.js';
+import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
 import { restoredSettings } from './settings-rules.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
@@ -36,6 +38,7 @@ export function makeBackup(appVersion = null) {
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
     automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, created_at FROM automations ORDER BY id').all(),
+    standing: backupStanding(),
   };
 }
 
@@ -153,7 +156,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
           changes = JSON.stringify({ ...summary, imported: true, new_dirs: [] });
         }
       } catch { /* malformed history has no filesystem authority */ }
-      return { ...t, changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null };
+      return { ...t, changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null, standing: packStanding(taskStanding(t.standing)) };
     };
     insertRows('tasks', tasks.map((t) => clean(t.status === 'running' || t.status === 'queued'
       ? { ...t, status: 'failed', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
@@ -205,10 +208,11 @@ export function restoreBackup(b, { keep = [] } = {}) {
       const s = restoredSettings(getSettings(), b.settings);
       setRaw('settings', s);
     }
+    counts.instructions = restoreStanding(b.standing);
     setRaw('summary_cache', undefined);
     setRaw('summary_ai_attempt', undefined);
   });
   forgetRatings(); // routing uses the restored ratings (and settings) from now on
-  addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations`);
+  addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations${counts.instructions ? ', with standing instructions' : ''}`);
   return counts;
 }

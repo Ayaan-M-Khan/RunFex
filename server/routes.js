@@ -18,6 +18,7 @@ import { openConsole, forgetResolved } from './local/cli.js';
 import { createThread, deleteThread, listThreads, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
 import { answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
+import { saveGeneral, saveProject, standingView, taskStanding } from './standing.js';
 import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating, undoRemove } from './ratings.js';
 import { searchEverything } from './search.js';
 import { makeBackup, restoreBackup } from './backup.js';
@@ -103,7 +104,7 @@ function issueIngestToken(id) {
 }
 
 export function apiRoutes(app) {
-  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief() }));
+  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief(), standing: standingView() }));
   app.get('/api/demo', (req, res) => res.json(demoState()));
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
@@ -296,6 +297,10 @@ export function apiRoutes(app) {
     res.json(publicSettings());
   });
 
+  // ── Standing instructions (standing.js): one text for everything, one per project folder. An empty text removes it. ──
+  app.put('/api/standing', (req, res) => res.json(saveGeneral(req.body?.text)));
+  app.put('/api/standing/project', (req, res) => res.json(saveProject(req.body?.folder, req.body?.text)));
+
   app.post('/api/summary/refresh', async (req, res) => res.json(await refreshSummary()));
 
   // ── Automations ──
@@ -459,7 +464,7 @@ export function apiRoutes(app) {
     res.json({ ok: true, remind_at: iso });
   });
   app.get('/api/tasks/:id', (req, res) => {
-    const t = db.prepare('SELECT id, description, result, detail, runner, status, category FROM tasks WHERE id = ?').get(Number(req.params.id));
+    const t = db.prepare('SELECT id, description, result, detail, runner, status, category, standing FROM tasks WHERE id = ?').get(Number(req.params.id));
     if (!t) throw new HttpError(404, 'That task no longer exists.');
     const progress = db.prepare('SELECT at, progress FROM task_progress WHERE task_id = ? ORDER BY at').all(t.id);
     let detail = null;
@@ -468,7 +473,7 @@ export function apiRoutes(app) {
     } catch {
       detail = null;
     }
-    res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), rateable: rateable(t), ratings: ratingsFor(t.id) });
+    res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
   });
   /**
    * Good (1), Not good (-1) or clear (0) for one AI's part of a task: its result, an Ask all answer, or in an AI team
