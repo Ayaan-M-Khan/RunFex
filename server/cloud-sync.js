@@ -32,7 +32,7 @@ import { promisify } from 'node:util';
 import { db, getRaw, setRaw, addEvent, notify } from './db.js';
 import { encrypt, decrypt, sha256 } from './crypto.js';
 import { parseConnection } from './adapters/cloud-runner.js';
-import { makeBackup, restoreBackup } from './backup.js';
+import { makeBackup, previewBackup, restoreBackup } from './backup.js';
 import { APP_VERSION } from './version.js';
 import { AdapterError, HttpError, nowIso, utcDay } from './util.js';
 import { readLimitedText, ResponseTooLargeError } from './http-limits.js';
@@ -148,7 +148,7 @@ const passing = (err) => Object.assign(err, { transient: true });
 /** An error only you can fix, with the one thing to do about it (the card shows it). */
 const needs = (err, action) => Object.assign(err, { action });
 const TOO_LARGE = () => needs(new HttpError(413, 'Your data is too large for the runner to keep (over 16 MB once compressed).'),
-  'Keep finished work for less time (Privacy & data), or delete large tasks and conversations. Until then, download a backup file in Settings → Backup.');
+  'Keep finished work for less time (Privacy & data), or delete large tasks and conversations. Until then, make a backup on this computer in Settings → Backup.');
 const SIGN_IN = 'Sign in to your runner again on this card.';
 const CONNECT = 'Connect your Cloud Runner again: Connect a tool, then Cloud Runner (AI Studio).';
 
@@ -225,7 +225,7 @@ function stopUpload() {
 }
 
 // What changed, not when it was made: an unchanged app isn't uploaded again.
-const hashOf = (backup) => sha256(JSON.stringify({ ...backup, exported_at: null }));
+export const hashOf = (backup) => sha256(JSON.stringify({ ...backup, exported_at: null }));
 
 /** Whether this computer has anything the newest copy in the cloud doesn't. */
 export function hasChanges(cfg = config()) {
@@ -606,12 +606,8 @@ export function keepThroughRestore() {
   return row ? [kept(row)].filter(Boolean) : [];
 }
 
-/**
- * Replaces everything here with a copy from the cloud, like restoring a backup file, keeping the Cloud Runner
- * connection. keepSyncing turns sync on (or keeps it on) with the copy's passphrase. beforeReplace runs once the copy is
- * open and checked, just before anything here is replaced, and can refuse by throwing.
- */
-export async function restoreFromCloud({ id, passphrase, keepSyncing = true, beforeReplace = () => {} } = {}) {
+/** Fetches a copy, checks it arrived whole and opens it with its passphrase. */
+async function openCopy({ id, passphrase }) {
   if (typeof id !== 'string' || !ID.test(id)) throw new HttpError(400, 'Choose a backup to restore.');
   checkPassphrase(passphrase);
   const conn = connection();
@@ -633,6 +629,22 @@ export async function restoreFromCloud({ id, passphrase, keepSyncing = true, bef
   } catch {
     throw new HttpError(400, 'That backup can’t be read.');
   }
+  return { backup, conn, salt, kdf, key, device: str(r.device, 80) };
+}
+
+/** What restoring a copy would bring and replace, without changing anything. */
+export async function previewFromCloud({ id, passphrase } = {}) {
+  const { backup, device } = await openCopy({ id, passphrase });
+  return { ...previewBackup(backup), from: device };
+}
+
+/**
+ * Replaces everything here with a copy from the cloud, like restoring a backup file, keeping the Cloud Runner
+ * connection. keepSyncing turns sync on (or keeps it on) with the copy's passphrase. beforeReplace runs once the copy is
+ * open and checked, just before anything here is replaced, and can refuse by throwing.
+ */
+export async function restoreFromCloud({ id, passphrase, keepSyncing = true, beforeReplace = () => {} } = {}) {
+  const { backup, conn, salt, kdf, key, device } = await openCopy({ id, passphrase });
   await beforeReplace(backup);
   const counts = restoreBackup(backup, { keep: [kept(conn.row)].filter(Boolean) });
   if (keepSyncing) {
@@ -640,5 +652,5 @@ export async function restoreFromCloud({ id, passphrase, keepSyncing = true, bef
     setRaw(CONFIG, keyConfig(isOn(prev) ? prev.device : defaultDevice(), salt, kdf, key));
     stopUpload();
   }
-  return { ...counts, from: str(r.device, 80) };
+  return { ...counts, from: device };
 }

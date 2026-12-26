@@ -3,6 +3,7 @@ import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedu
 import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
+import { createBackups } from './features/backups.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -2031,7 +2032,7 @@ const VIEWS = {
         <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a copy</button>
           ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
         ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">
-          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations and settings. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
+          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, and the backups and recovery points on this computer. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
           <div class="form-row"><div class="field"><label for="er-pass">Your password</label><input class="input" id="er-pass" name="password" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="er-confirm">Type DELETE to confirm</label><input class="input" id="er-confirm" name="confirm" autocomplete="off" required pattern="DELETE" spellcheck="false"></div></div>
           <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
@@ -2173,6 +2174,7 @@ const VIEWS = {
           <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a backup</button>
             <label class="btn ${d.demo ? 'disabled' : ''}">${ICON.folder}Restore from a backup…<input type="file" accept="application/json,.json" data-action-change="backup-file" hidden ${dis}></label></div>
           <div id="restore-confirm"></div>
+          ${localBackups.block(d)}
         </section>
 
         ${cloudSyncCard(d)}
@@ -2588,7 +2590,7 @@ function syncFacts(c) {
     ['Not backed up yet', s.running ? 'Checking…' : s.changes ? 'Changes since the last copy' : 'Nothing'],
     [s.failed ? 'Tries again' : 'Next check', s.running ? 'Running now' : esc(dueIn(s.next_at))],
     ['Size', s.size == null ? 'Not known yet' : `${esc(fmtBytes(s.size))} of ${esc(fmtBytes(s.max_size))} at most`],
-    ['You need to', s.action ? esc(s.action) : 'Do nothing'],
+    ['What you need to do', s.action ? esc(s.action) : 'Nothing'],
   ];
   return `<dl class="sync-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${s.near_limit ? '<div class="callout warn small">This copy is close to the most your runner keeps. Keep finished work for less time in Privacy &amp; data, or delete large tasks and conversations.</div>' : ''}`;
@@ -2773,7 +2775,8 @@ function cloudRestoreForm(b) {
       <div class="field"><label for="cr-password">Your RunFex password</label><input class="input" id="cr-password" name="password" type="password" autocomplete="current-password" required></div>
     </div>
     <label class="switch"><span><span class="switch-label">Keep backing up this computer</span><span class="faint small">With the same passphrase, so your computers share one set of copies.</span></span><input type="checkbox" name="keep_syncing" checked></label>
-    <div class="form-actions"><button class="btn danger" type="submit">Replace with this copy</button><button class="btn ghost" type="button" data-action="cloud-restore-cancel">Cancel</button></div>
+    <div data-preview></div>
+    <div class="form-actions"><button class="btn danger" type="submit">Replace with this copy</button><button class="btn" type="button" data-action="cloud-preview">See what’s inside</button><button class="btn ghost" type="button" data-action="cloud-restore-cancel">Cancel</button></div>
     <div class="error-text" data-error></div>
   </form>`;
 }
@@ -4819,11 +4822,7 @@ const FORMS = {
     S.cloudSyncAt = Date.now();
     S.cloudRestoreId = null;
     S.cloudBackups = null;
-    S.local = null;
-    S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
-    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
-    await load({ force: true });
-    renderPage();
+    await afterRestore(r);
   },
   async erase(fd) {
     if (fd.confirm !== 'DELETE') throw new Error('Type DELETE, in capitals, to confirm.');
@@ -5363,11 +5362,7 @@ const ACTIONS = {
       throw err;
     }
     S.pendingRestore = null;
-    S.local = null;
-    S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
-    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${standing.restoredNote(r)}`);
-    await load({ force: true });
-    renderPage();
+    await afterRestore(r);
   },
   'cancel-restore'() {
     S.pendingRestore = null;
@@ -6278,6 +6273,21 @@ const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel,
 Object.assign(ACTIONS, standing.actions);
 Object.assign(FORMS, standing.forms);
 
+// Backups on this computer, and the preview before a restore (features/backups.js).
+const localBackups = createBackups({ S, esc, ICON, api, toast, plural, rel, when, fmtBytes, dueIn, restored: afterRestore });
+Object.assign(ACTIONS, localBackups.actions);
+Object.assign(FORMS, localBackups.forms);
+
+/** After everything was replaced with a backup: nothing read earlier is kept, and the page is drawn again. */
+async function afterRestore(r) {
+  localBackups.changed();
+  S.local = null;
+  S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
+  toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
+  await load({ force: true });
+  renderPage();
+}
+
 async function onClick(e) {
   const pal = e.target.closest('[data-pal]');
   if (pal) {
@@ -6364,9 +6374,11 @@ async function onChange(e) {
         <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
         It has ${plural(b.integrations?.length ?? 0, 'tool')}, ${plural(b.tasks?.length ?? 0, 'task')} and ${plural(b.assistant_threads?.length ?? 0, 'conversation')}.
         They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
+        <div data-preview></div>
         ${standing.restoreNote(b.standing)}
         <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
         <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
+      localBackups.previewFile($('#restore-confirm [data-preview]'), b);
     } catch (err) {
       toast(err instanceof SyntaxError ? 'That file isn’t valid JSON.' : err.message, true);
     }

@@ -22,8 +22,9 @@ import { checkFor } from './checks.js';
 import { saveGeneral, saveProject, standingView, taskStanding } from './standing.js';
 import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating, undoRemove } from './ratings.js';
 import { searchEverything } from './search.js';
-import { makeBackup, restoreBackup } from './backup.js';
-import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, restoreFromCloud } from './cloud-sync.js';
+import { makeBackup, previewBackup, restoreBackup } from './backup.js';
+import { checkLocalBackup, createLocalBackup, deleteLocalBackup, goBackTo, keepRecoveryPoint, localBackupsView, readLocalBackup, setLocalSchedule } from './local-backups.js';
+import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCloudSync, enableCloudSync, keepThroughRestore, listCloudBackups, previewFromCloud, restoreFromCloud } from './cloud-sync.js';
 import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.js';
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
@@ -369,10 +370,54 @@ export function apiRoutes(app) {
   app.post('/api/restore', async (req, res) => {
     const { password, backup } = req.body ?? {};
     await checkPassword(req.user.id, password);
+    const counts = restoreHere(backup);
+    res.json({ ok: true, ...counts });
+  });
+  /** Before anything is replaced: no work running, a backup this version can read, and an exact copy of what's here. */
+  const beforeReplace = (backup) => {
     assertIdle();
+    const p = previewBackup(backup);
+    if (!p.compatible) throw new HttpError(400, p.problem);
+    keepRecoveryPoint('before-restore');
+  };
+  const restoreHere = (backup) => {
+    beforeReplace(backup);
     const counts = restoreBackup(backup, { keep: keepThroughRestore() });
     afterRestore();
+    return counts;
+  };
+  app.post('/api/restore/preview', (req, res) => res.json(previewBackup(req.body?.backup)));
+
+  // ── Backups on this computer (local-backups.js) ──
+  app.get('/api/local-backups', (req, res) => res.json(localBackupsView()));
+  app.post('/api/local-backups/create', (req, res) => {
+    const id = createLocalBackup();
+    res.json({ id, ...localBackupsView() });
+  });
+  app.put('/api/local-backups/schedule', (req, res) => {
+    setLocalSchedule(req.body ?? {});
+    res.json(localBackupsView());
+  });
+  app.post('/api/local-backups/check', (req, res) => {
+    const check = checkLocalBackup(req.body?.id);
+    res.json({ check, ...localBackupsView() });
+  });
+  app.post('/api/local-backups/preview', (req, res) => res.json(previewBackup(readLocalBackup(req.body?.id))));
+  app.post('/api/local-backups/restore', async (req, res) => {
+    await checkPassword(req.user.id, req.body?.password);
+    const counts = restoreHere(readLocalBackup(req.body?.id));
     res.json({ ok: true, ...counts });
+  });
+  app.post('/api/local-backups/delete', async (req, res) => {
+    await checkPassword(req.user.id, req.body?.password);
+    deleteLocalBackup(req.body?.id);
+    res.json(localBackupsView());
+  });
+  // Going back to a recovery point waits for the next start: the database can't be swapped while it's in use.
+  app.post('/api/local-backups/go-back', async (req, res) => {
+    if (req.body?.id !== null) await checkPassword(req.user.id, req.body?.password);
+    goBackTo(req.body?.id ?? null);
+    res.json(localBackupsView());
   });
 
   // ── Connecting the Cloud Runner by signing in with Google (cloud-link.js) ──
@@ -402,6 +447,7 @@ export function apiRoutes(app) {
     res.json(syncView());
   });
   app.get('/api/cloud-sync/backups', async (req, res) => res.json({ backups: await listCloudBackups() }));
+  app.post('/api/cloud-sync/preview', async (req, res) => res.json(await previewFromCloud({ id: req.body?.id, passphrase: req.body?.passphrase })));
   // Deleting the cloud copies can't be undone, so like restoring it asks for your password again.
   app.post('/api/cloud-sync/delete', async (req, res) => {
     await checkPassword(req.user.id, req.body?.password);
@@ -410,7 +456,7 @@ export function apiRoutes(app) {
   app.post('/api/cloud-sync/restore', async (req, res) => {
     const { password, id, passphrase, keep_syncing } = req.body ?? {};
     await checkPassword(req.user.id, password);
-    const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false, beforeReplace: assertIdle });
+    const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false, beforeReplace });
     afterRestore();
     res.json({ ok: true, ...counts, cloud_sync: syncView() });
   });

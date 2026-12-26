@@ -2,12 +2,15 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nowIso } from './util.js';
+import { goBackIfAsked, makePoint } from './recovery.js';
 
 export const DATA_DIR = path.resolve(process.env.ACC_DATA_DIR || 'data');
 // Only your own account may look inside (Windows keeps app data private to you already).
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 
 const DB_FILE = process.env.ACC_DB_PATH || path.join(DATA_DIR, 'acc.db');
+// You asked to go back to an earlier copy of the database (Settings → Backup): it's put in place before anything opens it.
+if (DB_FILE !== ':memory:') goBackIfAsked(DATA_DIR, DB_FILE);
 export const db = new DatabaseSync(DB_FILE);
 if (process.platform !== 'win32') {
   // SQLite gives its -wal and -shm files the database's own permissions; ones left by an earlier run are set too.
@@ -17,6 +20,20 @@ if (process.platform !== 'win32') {
     } catch {
       /* not there, or a file system without permissions */
     }
+  }
+}
+
+// How the data is stored. Raise it with any change below that rewrites, moves or drops existing data, or adds tables or
+// columns: the first start of that version then keeps an exact copy of the database first (recovery.js). Older versions
+// of the app ignore this number.
+export const SCHEMA_VERSION = 1;
+const storedVersion = db.prepare('PRAGMA user_version').get().user_version;
+if (storedVersion < SCHEMA_VERSION && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tasks'").get()) {
+  try {
+    makePoint(db, DATA_DIR, { reason: 'before-update' });
+  } catch (err) {
+    // Every change so far only adds, so a full disk doesn't keep you out of the app.
+    console.error('[acc] Couldn’t keep a copy of the database before updating it:', err.message);
   }
 }
 
@@ -294,6 +311,9 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_sync_log_tool ON sync_log(integration_id
 //   tasks.standing: a copy of the standing instructions the task ran with (standing.js), for its panel; never sent to an
 //   AI as part of the task.
 addColumns('tasks', [['standing', 'TEXT']]);
+
+// Last, so a start that failed partway keeps a copy again next time.
+if (storedVersion < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
 export function tx(fn) {
   db.exec('BEGIN');

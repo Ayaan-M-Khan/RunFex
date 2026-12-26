@@ -18,6 +18,7 @@ import { TASK_STATUSES } from './ingest.js';
 import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
 import { restoredThread } from './attachments.js';
 import { restoredSettings } from './settings-rules.js';
+import { APP_VERSION } from './version.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
 export const BACKUP_FORMAT = 'ai-command-center-backup';
@@ -43,6 +44,53 @@ export function makeBackup(appVersion = null) {
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
     automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, created_at FROM automations ORDER BY id').all(),
     standing: backupStanding(),
+  };
+}
+
+/** How much a backup holds, by kind. A list that isn't one counts as none. */
+export function backupCounts(b) {
+  const n = (v) => (Array.isArray(v) ? v.length : 0);
+  return {
+    tools: n(b.integrations), tasks: n(b.tasks), conversations: n(b.assistant_threads), automations: n(b.automations), alerts: n(b.notifications),
+    ratings: n(b.ratings), instructions: (typeof b.standing?.general === 'string' && b.standing.general.trim() ? 1 : 0) + n(b.standing?.projects),
+  };
+}
+
+/** The same counts for what's in the app now, which a restore replaces. */
+export function currentCounts() {
+  const n = (from) => db.prepare(`SELECT COUNT(*) AS n FROM ${from}`).get().n;
+  const st = backupStanding();
+  return {
+    tools: n('integrations'), tasks: n("tasks WHERE kind IS NULL OR kind != 'session'"), conversations: n('assistant_threads'), automations: n('automations'), alerts: n('notifications'),
+    ratings: n('ratings'), instructions: (st?.general ? 1 : 0) + (st?.projects?.length ?? 0),
+  };
+}
+
+const versionParts = (v) => (/^\d+\.\d+\.\d+$/.test(v ?? '') ? v.split('.').map(Number) : null);
+/** Below 0 when a is older than b, above when newer, 0 when the same or unknown. */
+function compareVersions(a, b) {
+  const [x, y] = [versionParts(a), versionParts(b)];
+  if (!x || !y) return 0;
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+}
+
+/** What restoring a backup would bring and replace, and whether this version can read it. Changes nothing. */
+export function previewBackup(b) {
+  const isBackup = Boolean(b) && typeof b === 'object' && b.format === BACKUP_FORMAT;
+  const problem = !isBackup ? 'That file isn’t a RunFex backup.' : b.version !== 1 ? 'This backup was made by a newer version of RunFex. Update the app first.' : null;
+  if (problem) return { compatible: false, problem };
+  const list = Array.isArray(b.integrations) ? b.integrations.filter((i) => i && typeof i === 'object') : [];
+  const known = list.filter((i) => Object.hasOwn(adapters, i.adapter));
+  const newer = compareVersions(b.app_version, APP_VERSION) > 0;
+  const notes = [];
+  if (newer) notes.push(`It was made by RunFex ${b.app_version}, newer than this one (${APP_VERSION}). Anything this version doesn’t know is left out.`);
+  if (known.length < list.length) notes.push(`${list.length - known.length} of its tools ${list.length - known.length === 1 ? 'isn’t' : 'aren’t'} in this version, so ${list.length - known.length === 1 ? 'it and its' : 'they and their'} tasks are left out.`);
+  const keys = known.filter((i) => adapters[i.adapter].credential).length;
+  if (keys) notes.push(`${keys} of its tools ${keys === 1 ? 'needs its key' : 'need their keys'} added again. Backups never hold keys.`);
+  if (Array.isArray(b.automations) && b.automations.length) notes.push('Its automations come back switched off, so nothing runs until you turn them on.');
+  return {
+    compatible: true, problem: null, notes, exported_at: typeof b.exported_at === 'string' && Number.isFinite(Date.parse(b.exported_at)) ? new Date(b.exported_at).toISOString() : null,
+    app_version: versionParts(b.app_version) ? b.app_version : null, counts: backupCounts(b), now: currentCounts(),
   };
 }
 
