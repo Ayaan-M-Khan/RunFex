@@ -31,14 +31,14 @@ function runEntry(r) {
   const took = r.started_at && r.finished_at ? Date.parse(r.finished_at) - Date.parse(r.started_at) : NaN;
   return {
     kind: 'run', at: r.at, due_at: r.due_at, started_by: r.started_by,
-    task_id: r.id, status: r.status, started_at: r.started_at, finished_at: r.finished_at,
+    task_id: r.id, status: r.status, outcome: r.outcome ?? null, started_at: r.started_at, finished_at: r.finished_at,
     duration_ms: took >= 0 ? took : null,
     ran_by: whoRan(r, detail),
     error: r.status === 'failed' ? r.error ?? null : null,
     // Only a run in a folder has files to report; `partial`: some of the folder couldn't be read.
     files: changes ? { files: changes.files ?? 0, added: changes.added ?? 0, removed: changes.removed ?? 0, partial: Boolean(changes.partial) } : null,
     // What it needs from you, if anything.
-    attention: r.status === 'running' && detail?.stages?.some((s) => s.status === 'waiting') ? 'answer' : r.status === 'failed' ? 'failed' : rate && rate.current == null ? 'rate' : null,
+    attention: r.status === 'running' && detail?.stages?.some((s) => s.status === 'waiting') ? 'answer' : r.status === 'failed' && !r.outcome ? 'failed' : rate && rate.current == null ? 'rate' : null,
     rating: rate?.current ?? null,
   };
 }
@@ -54,7 +54,7 @@ export function automationTimeline(id, { before = null, limit = PAGE } = {}) {
       UNION ALL SELECT 'l', id, at FROM automation_log WHERE automation_id = :a
     ) ${m ? 'WHERE (at, src, id) < (:at, :src, :id)' : ''} ORDER BY at DESC, src DESC, id DESC LIMIT :n`)
     .all({ a: a.id, n: limit + 1, ...(m ? { at: m[1], src: m[2], id: Number(m[3]) } : {}) });
-  const run = db.prepare(`SELECT ar.due_at, ar.started_by, t.created_at AS at, t.id, t.status, t.started_at, t.finished_at, t.runner, t.detail, t.category, t.changes, t.error
+  const run = db.prepare(`SELECT ar.due_at, ar.started_by, t.created_at AS at, t.id, t.status, t.started_at, t.finished_at, t.runner, t.detail, t.category, t.changes, t.error, t.outcome
     FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE ar.automation_id = ? AND t.id = ?`);
   const miss = db.prepare('SELECT kind, at, due_at, reason FROM automation_log WHERE id = ?');
   const shown = rows.slice(0, limit);

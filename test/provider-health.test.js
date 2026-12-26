@@ -151,7 +151,7 @@ test('an app that couldn’t be started counts as not having run, so another may
   }
 });
 
-test('an AI that takes over a build another one had started is told to carry on from it', async () => {
+test('a build that already changed files isn’t handed to another AI to redo', async () => {
   const { setTeamTestHooks, startTeamTask } = await import('../server/team.js');
   const ids = [add('claude-code', 'Claude Code'), add('codex', 'Codex')];
   const folder = path.join(tmp, 'project');
@@ -177,12 +177,10 @@ test('an AI that takes over a build another one had started is told to carry on 
       row = db.prepare('SELECT * FROM tasks WHERE id = ?').get(t.id);
       if (row.status === 'completed' || row.status === 'failed') break;
     }
-    assert.equal(row.status, 'completed', row.error ?? '');
-    assert.equal(builds.length, 2);
-    assert.notEqual(builds[0].engine, builds[1].engine);
-    assert.doesNotMatch(builds[0].prompt, /started this step/);
-    assert.match(builds[1].prompt, /Another AI started this step[\s\S]*half\.txt[\s\S]*Don’t repeat work/);
-    assert.match(JSON.parse(row.detail).stages.find((s) => s.key === 'build').note, /took over\. Files in the folder had already changed, so it carried on from there\./);
+    assert.equal(row.status, 'failed');
+    assert.match(row.error, /already changed 1 file, so no other AI was asked to redo this step/);
+    assert.equal(builds.length, 1);
+    assert.equal(fs.readFileSync(path.join(folder, 'half.txt'), 'utf8'), 'half\n', 'what it did is left for you to decide on');
   } finally {
     setTeamTestHooks({ runStage: null });
     remove(...ids);

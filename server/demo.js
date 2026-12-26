@@ -114,7 +114,7 @@ export function demoProjects(now = new Date()) {
     team: { id: 'team', name: 'AI team', vendor: 'RunFex' },
   };
   const item = (task_id, kind, app, name, status, from, to, tokens, model, resume) => ({
-    task_id, kind, app, name, status, started_at: ago(from), last_at: ago(to), tokens, model,
+    task_id, kind, app, name, status, outcome: null, started_at: ago(from), last_at: ago(to), tokens, model,
     resume: resume ? { command: resume } : null, resume_why: null, rated: null, rate: null,
   });
   const project = (name, folder, list) => {
@@ -248,7 +248,7 @@ export function demoState(now = new Date()) {
   ];
 
   const T = (id, tool, name, status, extra = {}) => ({
-    id, integration_id: tool, tool_name: tools.find((t) => t.id === tool).name, external_id: `demo-${id}`, name, status,
+    id, integration_id: tool, tool_name: tools.find((t) => t.id === tool).name, external_id: `demo-${id}`, name, status, outcome: null, stopping: false,
     description: null, progress: null, step: null, started_at: null, eta: null,
     eta_at: null, eta_source: null, stalled: false, overdue: false, longer_than_usual: false, typical_ms: null,
     scheduled_for: null, finished_at: null, error: null, has_result: false, pinned: false, note: null, tags: [], remind_at: null,

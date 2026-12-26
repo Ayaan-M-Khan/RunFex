@@ -85,7 +85,7 @@ export function activityDays(now = new Date(), weeks = 12) {
  */
 export function tagStats() {
   const by = new Map();
-  for (const t of db.prepare("SELECT tags, status, runner, error, updated_at FROM tasks WHERE tags IS NOT NULL AND tags != '[]'").all()) {
+  for (const t of db.prepare("SELECT tags, status, outcome, updated_at FROM tasks WHERE tags IS NOT NULL AND tags != '[]'").all()) {
     let list;
     try {
       list = JSON.parse(t.tags);

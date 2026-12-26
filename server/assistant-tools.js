@@ -46,7 +46,7 @@ function toolBrief(t) {
 
 export function taskBrief(t) {
   return {
-    id: t.id, name: t.name, tool: t.tool_name, status: t.status, progress_pct: t.progress, current_step: t.step,
+    id: t.id, name: t.name, tool: t.tool_name, status: t.outcome ?? t.status, progress_pct: t.progress, current_step: t.step,
     started_at: t.started_at, expected_finish: t.eta_at, finish_estimate_basis: t.eta_source,
     stalled: t.stalled || undefined, overdue: t.overdue || undefined, longer_than_usual: t.longer_than_usual || undefined,
     typical_duration_min: t.typical_ms == null ? undefined : Math.round(t.typical_ms / 60_000),
@@ -94,7 +94,7 @@ export const READ_TOOLS = [
       const status = input.status ?? 'all';
       if (!TASK_FILTERS.includes(status)) throw new ToolInputError(`status must be one of ${TASK_FILTERS.join(', ')}.`);
       const limit = Math.min(100, Math.max(1, Number(input.limit) || 30));
-      const match = { all: () => true, upcoming: (t) => t.status === 'queued' || t.status === 'scheduled' }[status] ?? ((t) => t.status === status);
+      const match = { all: () => true, upcoming: (t) => t.status === 'queued' || t.status === 'scheduled' }[status] ?? ((t) => t.status === status && !t.outcome);
       const tasks = buildState().tasks.filter(match);
       return { total: tasks.length, tasks: tasks.slice(0, limit).map(taskBrief) };
     },

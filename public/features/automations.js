@@ -159,13 +159,13 @@ const STARTED = { schedule: 'on schedule', chain: 'after another automation', yo
 const MISS = { missed: 'Missed', skipped: 'Skipped', paused: 'Missed while paused', chain: 'Didn’t follow on', failed: 'Couldn’t start' };
 const ATTENTION = { answer: 'Waiting for your answer', failed: 'Look at what went wrong', rate: 'Not rated yet' };
 
-function historyRow(x, { statuses, esc, ICON, when, dur, plural }) {
+function historyRow(x, { taskStatus, esc, ICON, when, dur, plural }) {
   if (x.kind !== 'run') {
     return `<li class="ah-row"><span class="status-ico ${x.kind === 'failed' ? 's-failed' : 's-queued'}">${x.kind === 'failed' ? ICON.x : ICON.clock}</span>
       <div class="ah-main"><b>${MISS[x.kind] ?? 'Didn’t run'}</b><span class="ah-why">${esc(x.reason)}</span>
         <span class="ah-facts">${x.due_at ? `${Date.parse(x.due_at) > Date.now() ? 'Due' : 'Was due'} ${esc(when(x.due_at))}` : esc(when(x.at))}</span></div></li>`;
   }
-  const s = statuses[x.status] ?? { label: x.status, icon: 'clock', pill: 's-queued' };
+  const s = taskStatus(x);
   const f = x.files;
   const facts = [
     x.due_at ? `Due ${when(x.due_at)}` : '',

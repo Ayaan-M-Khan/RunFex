@@ -32,6 +32,7 @@ import { changedSoFar, forgetChanges, recordChanges, trackChanges } from './chan
 import { checkFor, definesCheck, parseCommand, runCheck, saveCheck } from './checks.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
+import { CANCELLED, throwIfStopped } from './outcome.js';
 import { HttpError, nowIso } from './util.js';
 
 export const ROLES = {
@@ -281,14 +282,12 @@ function setStatus(id, status, fields = {}) {
   const t = taskRow(id);
   if (!t) return null;
   announce({ id: t.integration_id, name: t.tool_name }, id, t, { quiet: true });
-  if (fields.error !== CANCELLED) notifyMine(id, t, 'AI team');
+  if (fields.outcome !== 'cancelled') notifyMine(id, t, 'AI team');
   evaluateAlerts();
   return t;
 }
 
 export const teamRunningCount = () => active.size + queue.length;
-
-const CANCELLED = 'Cancelled from RunFex.';
 
 const MAX_COMPARE = 6;
 
@@ -447,6 +446,12 @@ export function verdictOf(text) {
   return /\n[ \t]*\d+[.)]\s|problem|issue|bug|missing|incorrect|wrong/i.test(String(text ?? '')) ? 'changes' : 'approve';
 }
 
+/** How many files changed between two readings of the task's folder (changes.js changedSoFar). */
+function newlyChanged(before, after) {
+  const was = new Map((before.files ?? []).map((f) => [f.path, f.hash]));
+  return (after.files ?? []).filter((f) => was.get(f.path) !== f.hash).length + [...was.keys()].filter((p) => !after.paths.includes(p)).length;
+}
+
 async function runStage(engineId, { system, prompt, access, folder, signal }) {
   if (hooks.runStage) return hooks.runStage(engineId, { system, prompt, access, folder, signal });
   if (engineId !== 'claude-api') {
@@ -480,6 +485,7 @@ async function execute(id) {
   if (d.mode === 'compare') return executeCompare(id, d, ctrl, standing);
 
   const run = async (key, prompt) => {
+    throwIfStopped(ctrl.signal);
     const def = stagesFor(d).find((s) => s.key === key);
     const s = stage(key);
     // Picked up from an earlier attempt: a step it finished is kept, not run again.
@@ -498,27 +504,38 @@ async function execute(id) {
     const system = `${withStanding(TEAM(ROLES[def.role].title, d.folder), standing)}\n\nYour part now: ${ROLE_TASK[key](d.folder)}${checked}`;
     const tried = [];
     let begun = ''; // for an AI that takes over a step another one had started in the folder
+    const filesBefore = access === 'edit' ? await changedSoFar(id) : null;
     for (;;) {
       try {
+        throwIfStopped(ctrl.signal);
         stillReady(s);
         const output = await runStage(s.engine, { system, prompt: `${prompt}${begun}`, access, folder: d.folder, signal: ctrl.signal });
         if (!output) throw new Error(`${s.engine_label} returned nothing.`);
         Object.assign(s, { status: 'done', finished_at: nowIso(), output: output.slice(0, OUTPUT_LIMIT) });
         break;
       } catch (err) {
-        const message = isAbort(err) ? 'Cancelled.' : claudeErrorMessage(err);
+        const stopped = isAbort(err) || ctrl.signal.aborted;
+        let message = stopped ? 'Cancelled.' : claudeErrorMessage(err);
         tried.push(s.engine);
+        // One that got as far as changing files isn't replaced: another AI would repeat work that's half done. You see
+        // what changed, and decide whether to put it back or pick up from this step.
+        const touched = filesBefore && !stopped ? newlyChanged(filesBefore, await changedSoFar(id)) : 0;
+        if (touched) {
+          message = `${message.replace(/[.\s]+$/, '')}. It had already changed ${touched} file${touched === 1 ? '' : 's'}, so no other AI was asked to redo this step.`;
+          Object.assign(s, { status: 'failed', finished_at: nowIso(), error: message });
+          throw new Error(message);
+        }
         // If an AI can't do its part (signed out, blocked, timed out), the next one suited to the role takes over.
-        const next = isAbort(err) || tried.length > MAX_HANDOFFS ? null : fallbackFor(def.role, tried, d.folder);
+        const next = stopped || ctrl.signal.aborted || tried.length > MAX_HANDOFFS ? null : fallbackFor(def.role, tried, d.folder);
         if (!next) {
           Object.assign(s, { status: 'failed', finished_at: nowIso(), error: message });
           throw err;
         }
         s.note = `${s.note ? `${s.note} ` : ''}${s.engine_label} couldn’t do it (${message.slice(0, 160)}), so ${next.label} took over.`;
-        // If it may have changed files before it failed, the next AI carries on from them instead of doing it all again.
+        // Part of the folder couldn't be read, so whether it changed files isn't known: the next AI looks before it works.
         const now = access === 'edit' && !err.unusable ? await changedSoFar(id) : null;
-        if (now && (now.paths.length || now.partial)) {
-          s.note += ' Files in the folder had already changed, so it carried on from there.';
+        if (now?.partial) {
+          s.note += ' RunFex couldn’t read the whole folder, so it was told to check for work already done.';
           begun = `\n\n---\n\nAnother AI started this step and stopped before finishing, so some of it may already be done in the folder${now.paths.length ? `. Files changed so far in this task: ${now.paths.slice(0, 40).join(', ')}${now.paths.length > 40 ? ` and ${now.paths.length - 40} more` : ''}` : ''}. Read what’s there first, keep what’s right, and finish the rest. Don’t repeat work that’s already done.`;
         }
         Object.assign(s, { engine: next.id, engine_label: next.label });
@@ -623,12 +640,13 @@ async function execute(id) {
   } catch (err) {
     for (const s of d.stages) {
       if (s.status === 'pending') Object.assign(s, { status: 'skipped', note: 'Not reached.' });
-      else if (s.role === 'check' && (s.status === 'running' || s.status === 'waiting')) Object.assign(s, { status: 'skipped', finished_at: nowIso(), note: isAbort(err) ? 'Cancelled.' : 'Not reached.' });
+      else if (s.role === 'check' && (s.status === 'running' || s.status === 'waiting')) Object.assign(s, { status: 'skipped', finished_at: nowIso(), note: isAbort(err) || ctrl.signal.aborted ? 'Cancelled.' : 'Not reached.' });
     }
     const failed = d.stages.find((s) => s.status === 'failed');
-    const error = isAbort(err) ? CANCELLED : `${failed ? `${failed.label} (${failed.engine_label}) failed: ` : ''}${claudeErrorMessage(err)}`;
+    const stopped = isAbort(err) || ctrl.signal.aborted;
+    const error = stopped ? CANCELLED : `${failed ? `${failed.label} (${failed.engine_label}) failed: ` : ''}${claudeErrorMessage(err)}`;
     await recordChanges(id); // a stage that failed or was cancelled may have changed files already
-    if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error, detail: d });
+    if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error, outcome: stopped ? 'cancelled' : null, detail: d });
   } finally {
     active.delete(id);
     pump();
@@ -713,6 +731,7 @@ async function executeCompare(id, d, ctrl, standing) {
           break;
         } catch (err) {
           if (isAbort(err)) throw err;
+          throwIfStopped(ctrl.signal);
           const message = claudeErrorMessage(err);
           tried.push(merge.engine);
           // Like a team stage, the next AI suited to it combines the answers.
@@ -732,7 +751,7 @@ async function executeCompare(id, d, ctrl, standing) {
     setStatus(id, 'completed', { progress: 100, step: null, result: compareResult(d).slice(0, 100_000), finished_at: nowIso(), error: null, detail: d });
   } catch (err) {
     for (const s of d.stages) if (s.status === 'pending' || s.status === 'running') Object.assign(s, { status: 'skipped', note: isAbort(err) ? 'Cancelled.' : 'Not reached.' });
-    if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error: isAbort(err) ? CANCELLED : claudeErrorMessage(err), detail: d });
+    if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error: isAbort(err) ? CANCELLED : claudeErrorMessage(err), outcome: isAbort(err) ? 'cancelled' : null, detail: d });
   } finally {
     clearTimeout(cutoff);
     ctrl.signal.removeEventListener('abort', stopAll);
@@ -791,6 +810,7 @@ export function teamView(t) {
 
 export function cancelTeamTask(id) {
   if (active.has(id)) {
+    if (!taskRow(id)?.cancel_requested_at) save(id, { cancel_requested_at: nowIso(), step: 'Stopping' });
     active.get(id).abort();
     return { ok: true, task_id: id, note: 'Stopping.' };
   }
@@ -800,7 +820,7 @@ export function cancelTeamTask(id) {
     const t = taskRow(id);
     const d = readDetail(t);
     if (d) for (const s of d.stages) Object.assign(s, { status: 'skipped', note: 'Cancelled.' });
-    setStatus(id, 'failed', { finished_at: nowIso(), error: CANCELLED, detail: d });
+    setStatus(id, 'failed', { finished_at: nowIso(), step: null, error: CANCELLED, outcome: 'cancelled', detail: d });
     return { ok: true, task_id: id };
   }
   throw new HttpError(400, 'That team task is not running.');

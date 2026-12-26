@@ -1,3 +1,4 @@
+import { once } from './once.js';
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters, catalog } from './adapters/index.js';
 import { encrypt, secretHint, sha256, randomToken } from './crypto.js';
@@ -327,7 +328,7 @@ export function apiRoutes(app) {
   app.post('/api/automations/preview', (req, res) => res.json(previewAutomation(req.body ?? {})));
   /** Its runs, and the times it didn't run with why, newest first; `before` (an entry's `at`) gets older ones. */
   app.get('/api/automations/:id/timeline', (req, res) => res.json(automationTimeline(req.params.id, { before: req.query.before })));
-  app.post('/api/automations/:id/run', (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null })));
+  app.post('/api/automations/:id/run', once, (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null })));
   app.post('/api/automations/:id/skip', (req, res) => res.json(skipNextRun(req.params.id, { undo: req.body?.undo === true })));
 
   // ── Your data ──
@@ -337,13 +338,17 @@ export function apiRoutes(app) {
     await globalThis.accOpenDataFolder();
     res.json({ ok: true });
   });
+  /** A running task writes to its own row, which erasing or restoring would take away or give to another task. */
+  const notWhileRunning = (what) => {
+    const busy = runningCount() + teamRunningCount();
+    if (busy) throw new HttpError(409, `${busy} task${busy === 1 ? ' is' : 's are'} running. Cancel ${busy === 1 ? 'it' : 'them'} first, then ${what}.`);
+  };
   /** Erases everything after checking your password again. The app then starts over with a new setup code. */
   app.post('/api/privacy/erase', async (req, res) => {
     const { password, confirm } = req.body ?? {};
     if (confirm !== 'DELETE') throw new HttpError(400, 'Type DELETE to confirm.');
     await confirmPassword(req.user.id, password);
-    const busy = runningCount() + teamRunningCount();
-    if (busy) throw new HttpError(409, `${busy} task${busy === 1 ? ' is' : 's are'} running. Cancel ${busy === 1 ? 'it' : 'them'} first, then erase.`);
+    notWhileRunning('erase');
     eraseEverything();
     res.setHeader('Set-Cookie', 'acc_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
     res.json({ ok: true, setup_code: issueSetupCode() });
@@ -374,11 +379,6 @@ export function apiRoutes(app) {
       if (adapters[r.adapter]?.kind === 'local') syncIntegration(r.id).catch(() => {});
     }
   };
-  /** Restoring gives tasks the backup's ids, so work still running could write its result into a restored task. */
-  const assertIdle = () => {
-    const busy = runningCount() + teamRunningCount();
-    if (busy) throw new HttpError(409, `${busy} task${busy === 1 ? ' is' : 's are'} running. Cancel ${busy === 1 ? 'it' : 'them'} or let ${busy === 1 ? 'it' : 'them'} finish first, then restore.`);
-  };
   app.post('/api/restore', async (req, res) => {
     const { password, backup } = req.body ?? {};
     await checkPassword(req.user.id, password);
@@ -387,7 +387,7 @@ export function apiRoutes(app) {
   });
   /** Before anything is replaced: no work running, a backup this version can read, and an exact copy of what's here. */
   const beforeReplace = (backup) => {
-    assertIdle();
+    notWhileRunning('restore');
     const p = previewBackup(backup);
     if (!p.compatible) throw new HttpError(400, p.problem);
     keepRecoveryPoint('before-restore');
@@ -633,7 +633,7 @@ export function apiRoutes(app) {
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     res.json(previewRoute(text, { engine, folder: typeof req.body?.folder === 'string' ? req.body.folder.trim() : null }));
   });
-  app.post('/api/team-tasks', (req, res) => {
+  app.post('/api/team-tasks', once, (req, res) => {
     // `check`: the folder's check command (remembered for it); absent runs the one saved for the folder, if any.
     const check = typeof req.body?.check === 'string' ? req.body.check : undefined;
     const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check });
@@ -658,7 +658,7 @@ export function apiRoutes(app) {
     res.json({ path: (await globalThis.accPickFolder()) ?? null });
   });
 
-  app.post('/api/claude-tasks', (req, res) => {
+  app.post('/api/claude-tasks', once, (req, res) => {
     const { name, instructions, folder, engine = null } = req.body ?? {};
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give the task a name of 1–80 characters.');
@@ -676,7 +676,7 @@ export function apiRoutes(app) {
     }
   };
   app.post('/api/tasks/:id/cancel', control(cancelClaudeTask));
-  app.post('/api/tasks/:id/retry', (req, res) => {
+  app.post('/api/tasks/:id/retry', once, (req, res) => {
     const engine = req.body?.engine ?? null;
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     try {
@@ -686,7 +686,7 @@ export function apiRoutes(app) {
       throw err;
     }
   });
-  app.post('/api/tasks/:id/follow-up', (req, res) => {
+  app.post('/api/tasks/:id/follow-up', once, (req, res) => {
     const engine = req.body?.engine ?? null;
     if (engine != null && (engine === 'auto' || !ENGINE_CHOICES.includes(engine))) throw new HttpError(400, 'Choose one of the AIs that answered.');
     try {

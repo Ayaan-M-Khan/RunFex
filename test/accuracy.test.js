@@ -110,7 +110,7 @@ test('Completed and failed today follow this computer’s day, and stopping a ta
   addTask(a, 'completed', { runner: 'codex', finished_at: '2026-10-06T01:00:00.000Z' });
   addTask(a, 'completed', { runner: 'codex', finished_at: '2026-10-05T03:00:00.000Z' }); // the evening before
   addTask(a, 'failed', { runner: 'codex', finished_at: '2026-10-05T16:00:00.000Z', error: 'Broke.' });
-  addTask(a, 'failed', { runner: 'codex', finished_at: '2026-10-05T16:00:00.000Z', error: 'Cancelled from RunFex.' });
+  addTask(a, 'failed', { runner: 'codex', finished_at: '2026-10-05T16:00:00.000Z', error: 'Cancelled from RunFex.', outcome: 'cancelled' });
   const s = buildState(night).stats;
   assert.deepEqual([s.completed_today, s.failed_today], [2, 1]);
   const st = buildStats(night);

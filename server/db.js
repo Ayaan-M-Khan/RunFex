@@ -329,13 +329,24 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_sync_log_tool ON sync_log(integration_id
 //   AI as part of the task.
 addColumns('tasks', [['standing', 'TEXT']]);
 
+
+//   tasks.outcome  why a 'failed' task isn't a failure of the AI: 'cancelled' (you stopped it) or 'interrupted' (RunFex
+//   closed while it ran, or before it started). The status stays 'failed', so older versions still read it.
+//   tasks.cancel_requested_at  when you pressed Cancel; it's only cancelled once the AI has stopped.
+if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'outcome')) {
+  addColumns('tasks', [['outcome', 'TEXT'], ['cancel_requested_at', 'TEXT']]);
+  // Earlier versions only said so in the error.
+  db.exec(`UPDATE tasks SET outcome = CASE WHEN error LIKE 'Cancelled from %' THEN 'cancelled' ELSE 'interrupted' END
+    WHERE status = 'failed' AND runner IS NOT NULL AND (error LIKE 'Cancelled from %' OR error LIKE 'Stopped because % was closed while it ran.')`);
+}
+
 // For the dashboard and Statistics, which count over every task (measured with 100,000: docs/performance.md).
 // SQLite uses idx_tasks_live only for a query that repeats its condition word for word (LIVE in state.js). A full index
 // on status would be chosen for finished work too, where reading by date is much faster. idx_tasks_finished also holds
 // what Statistics counts by, because those columns come after a task's result, which is slow to read past.
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_tasks_live ON tasks(status, updated_at) WHERE status IN ('running', 'queued', 'scheduled');
-CREATE INDEX IF NOT EXISTS idx_tasks_finished ON tasks(finished_at, status, runner, kind, started_at, error);
+CREATE INDEX IF NOT EXISTS idx_tasks_finished ON tasks(finished_at, status, runner, kind, started_at, outcome);
 CREATE INDEX IF NOT EXISTS idx_tasks_tool ON tasks(integration_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_pinned ON tasks(updated_at) WHERE pinned = 1;
 `);

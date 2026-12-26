@@ -424,9 +424,12 @@ export async function recordChanges(taskId) {
 /** Include scan coverage so the team can ask before running a check on incomplete information. */
 export async function changedSoFar(taskId) {
   const before = active.get(taskId);
-  if (!before) return { paths: [], partial: true, unread: [] };
+  if (!before) return { paths: [], files: [], partial: true, unread: [] };
   const after = await snapshot(before.root);
-  return { paths: compare(before, after).map((c) => c.path), partial: isPartial(before, after), unread: [...new Set([...before.unread, ...after.unread])] };
+  const list = compare(before, after);
+  // `files` also says what each file holds now, so two readings tell which files changed in between (team.js).
+  const files = list.map((c) => ({ path: c.path, hash: c.b ? c.b.hash ?? `${c.b.size}:${c.b.mtime}` : 'deleted' }));
+  return { paths: list.map((c) => c.path), files, partial: isPartial(before, after), unread: [...new Set([...before.unread, ...after.unread])] };
 }
 
 /** Drops a reading without keeping anything, for a task that never ran (handed to another AI before it started). */

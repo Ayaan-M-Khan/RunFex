@@ -203,7 +203,7 @@ const isSkipped = (r, schedule, now = new Date()) => Boolean(r.enabled && r.next
 
 const view = (r, ratings = runRatings(r.id)) => {
   const schedule = JSON.parse(r.schedule);
-  const last = r.last_task_id ? db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
+  const last = r.last_task_id ? db.prepare('SELECT id, status, outcome, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
   // Its last run, once finished: the part to rate on the card, who did it, and your rating of it so far.
   const rate = last ? finishedRate(last) : null;
   return {
@@ -214,7 +214,7 @@ const view = (r, ratings = runRatings(r.id)) => {
     // A one-time automation that has had its run: kept, with its result, until you delete it or give it a new time.
     done: schedule.every === 'once' && !r.enabled && Boolean(r.last_run_at) && !(localTime(schedule.date, schedule.at) > new Date()),
     enabled: Boolean(r.enabled), next_run_at: r.enabled ? r.next_run_at : null, last_run_at: r.last_run_at, last_error: r.last_error,
-    last_task: last ? { id: last.id, status: last.status, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
+    last_task: last ? { id: last.id, status: last.status, outcome: last.outcome ?? null, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
     skipped: isSkipped(r, schedule),
     run_ratings: ratings.get(r.id) ?? { good: 0, poor: 0, to_rate: 0 },
     run_record: runRecord(r.id),
@@ -331,13 +331,13 @@ export const FAIL_LIMIT = 3;
  * it doesn't keep spending on runs that fail. Turning it back on clears the note. Stopped runs don't count.
  */
 function stopAfterFailures(taskId, t) {
-  if (t.status !== 'failed') return;
+  if (t.status !== 'failed' || t.outcome) return;
   const a = db.prepare('SELECT a.* FROM automation_runs ar JOIN automations a ON a.id = ar.automation_id WHERE ar.task_id = ?').get(Number(taskId));
   if (!a?.enabled) return;
   const every = JSON.parse(a.schedule).every;
   if (every === 'manual' || every === 'once') return;
   const before = db.prepare(`SELECT t.status FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id
-    WHERE ar.automation_id = ? AND ar.task_id != ? AND t.status IN ('completed', 'failed') ORDER BY ar.task_id DESC LIMIT ?`).all(a.id, Number(taskId), FAIL_LIMIT - 1);
+    WHERE ar.automation_id = ? AND ar.task_id != ? AND t.status IN ('completed', 'failed') AND ${notCancelledSql('t')} ORDER BY ar.task_id DESC LIMIT ?`).all(a.id, Number(taskId), FAIL_LIMIT - 1);
   if (before.length < FAIL_LIMIT - 1 || before.some((r) => r.status !== 'failed')) return;
   db.prepare('UPDATE automations SET enabled = 0, next_run_at = NULL, last_error = ? WHERE id = ?')
     .run(`Turned off after ${FAIL_LIMIT} failed runs in a row. Look at the last one, then turn it back on.`, a.id);
