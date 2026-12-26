@@ -1,6 +1,7 @@
 import { mountMap, buildMapModel, mapListHtml } from './map.js';
 import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
+import { createStatistics } from './features/statistics.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
 
@@ -1767,6 +1768,7 @@ const VIEWS = {
         ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'In tokens', { na: 'No usage yet' })}
       </div>
       ${st.week ? weekCard(st.week) : ''}
+      ${statistics.html()}
       <div class="stats-pair">
         ${activityCard(st.activity)}
         <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
@@ -3538,6 +3540,8 @@ function chartBase(text, grid) {
 
 // Usage & Costs, month by month (features/months.js).
 const months = createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortDay, plural, tile, bar, barCls, logo, emptyBlock, focusSpot, saveFile, toast });
+// Statistics over a period you choose (features/statistics.js).
+const statistics = createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, plural, dur, rel, emptyBlock, engineById, logo, focusSpot, saveFile, toast });
 
 const AFTER = {
   tasks() {
@@ -3603,6 +3607,7 @@ const AFTER = {
       .finally(() => (S.privacyLoading = false));
   },
   stats() {
+    statistics.load();
     const fresh = S.stats && S.stats.demo === S.demo && Date.now() - S.statsAt < 60_000;
     if (!fresh) {
       if (S.statsLoading) return;
@@ -5295,6 +5300,7 @@ const ACTIONS = {
     if (S.chat.thread) await api(`/api/assistant/threads/${S.chat.thread.id}/stop`, { method: 'POST' });
   },
   ...months.actions,
+  ...statistics.actions,
   'usage-csv'() {
     // One row per tool per day for the last 30 days. Empty cells mean the tool didn't report that figure.
     const d = S.data;

@@ -7,7 +7,7 @@ import { adapters } from './adapters/index.js';
 import { CATEGORIES, ROUTES_KEPT } from './router.js';
 import { PARTS, RATING_WEIGHT, REASONS, WINDOW_DAYS, leanOf, waitingForRating, windowStart } from './ratings.js';
 import { counting, enabledTools, firstDays, usageBetween } from './usage.js';
-import { lastNDays, median, notCancelledSql, rowTokens, runMs, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
+import { lastNDays, mean, median, notCancelledSql, rowTokens, runMs, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 import { activityDays, tagStats, weekReview } from './review.js';
 
 const nz = (v) => v ?? 0;
@@ -95,7 +95,7 @@ export function listRatings({ engine = null, value = null, kind = null, offset =
 export const csvCell = (v) => {
   if (v == null) return '';
   let s = String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
@@ -154,6 +154,77 @@ export function ratingsCard() {
   };
 }
 
+/**
+ * How your AIs did on work run here (background tasks, each stage of an AI team, Ask all answers), out of finished
+ * tasks, with your ratings from `since` up to `before` (UTC days). `teams`: AI team and Ask all tasks as a whole.
+ */
+export function performanceOf(tasks, since, before = '9999-12-31') {
+  const perf = new Map();
+  const entry = (id) => {
+    if (!perf.has(id)) perf.set(id, { id, label: ENGINE_LABEL(id), vendor: ENGINE_VENDOR(id), runs: 0, ok: 0, failed: 0, durations: [], reviews: 0, approved: 0, reviewed: 0, passed: 0 });
+    return perf.get(id);
+  };
+  let teamRuns = 0;
+  const teamDurations = [];
+  for (const t of tasks) {
+    if (t.runner !== 'team') {
+      const e = entry(t.runner);
+      e.runs += 1;
+      if (t.status === 'completed') e.ok += 1;
+      else e.failed += 1;
+      e.durations.push(runMs(t));
+      continue;
+    }
+    teamRuns += 1;
+    if (t.status === 'completed') teamDurations.push(runMs(t));
+    let d = null;
+    try {
+      d = JSON.parse(t.detail ?? 'null');
+    } catch {
+      d = null;
+    }
+    const builder = d?.stages?.find((s) => s.key === 'build')?.engine;
+    for (const s of d?.stages ?? []) {
+      if (s.status !== 'done' && s.status !== 'failed') continue;
+      if (s.kept) continue; // done in an earlier attempt, which counted it
+      if (s.role === 'check') continue; // the check step is RunFex running your command, not an AI
+      const e = entry(s.engine);
+      e.runs += 1;
+      if (s.status === 'done') e.ok += 1;
+      else e.failed += 1;
+      e.durations.push(runMs(s));
+      // The first review says how the builder's work held up, and how often this reviewer asks for changes.
+      if (s.key === 'review' && s.verdict) {
+        e.reviews += 1;
+        if (s.verdict === 'approve') e.approved += 1;
+        if (builder) {
+          const b = entry(builder);
+          b.reviewed += 1;
+          if (s.verdict === 'approve') b.passed += 1;
+        }
+      }
+    }
+  }
+  // Your Good / Not good ratings of each AI's work over the same days (ratings.js).
+  for (const r of db.prepare('SELECT engine, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? AND at < ? GROUP BY engine').all(`${since}T00:00:00.000Z`, `${before}T00:00:00.000Z`)) {
+    const e = perf.get(r.engine);
+    if (e) Object.assign(e, { rated_good: r.up, rated_poor: r.down });
+  }
+  const ais = [...perf.values()]
+    .filter((e) => e.runs)
+    .map(({ durations, ...e }) => ({
+      rated_good: 0,
+      rated_poor: 0,
+      ...e,
+      success_pct: (100 * e.ok) / e.runs,
+      median_ms: median(durations),
+      mean_ms: mean(durations),
+      passed_review_pct: e.reviewed ? (100 * e.passed) / e.reviewed : null,
+    }))
+    .sort((a, b) => b.runs - a.runs);
+  return { ais, teams: { runs: teamRuns, median_ms: median(teamDurations) } };
+}
+
 export function buildStats(now = new Date()) {
   const monthStart = utcDay(startOfUtcMonth(now));
   const days = lastNDays(30, now);
@@ -195,73 +266,11 @@ export function buildStats(now = new Date()) {
 
   // ── How your AIs did on work run here: background tasks, AI team stages, Ask all answers ──
   const since = days[0];
-  const perf = new Map();
-  const entry = (id) => {
-    if (!perf.has(id)) perf.set(id, { id, label: ENGINE_LABEL(id), vendor: ENGINE_VENDOR(id), runs: 0, ok: 0, failed: 0, durations: [], reviews: 0, approved: 0, reviewed: 0, passed: 0 });
-    return perf.get(id);
-  };
   const RAN = `finished_at >= ? AND runner IS NOT NULL AND status IN ('completed', 'failed') AND ${notCancelledSql()}`;
   const tasks = db.prepare(`SELECT status, runner, started_at, finished_at FROM tasks WHERE ${RAN} AND runner != 'team'`).all(from)
     // Only an AI team's detail is read: it holds the stages.
     .concat(db.prepare(`SELECT status, runner, started_at, finished_at, detail FROM tasks WHERE ${RAN} AND runner = 'team'`).all(from));
-  let teamRuns = 0;
-  const teamDurations = [];
-  for (const t of tasks) {
-    if (t.finished_at < since) continue; // early this month, before the last 30 days
-    if (t.runner !== 'team') {
-      const e = entry(t.runner);
-      e.runs += 1;
-      if (t.status === 'completed') e.ok += 1;
-      else e.failed += 1;
-      e.durations.push(runMs(t));
-      continue;
-    }
-    teamRuns += 1;
-    if (t.status === 'completed') teamDurations.push(runMs(t));
-    let d = null;
-    try {
-      d = JSON.parse(t.detail ?? 'null');
-    } catch {
-      d = null;
-    }
-    const builder = d?.stages?.find((s) => s.key === 'build')?.engine;
-    for (const s of d?.stages ?? []) {
-      if (s.status !== 'done' && s.status !== 'failed') continue;
-      if (s.kept) continue; // done in an earlier attempt, which counted it
-      if (s.role === 'check') continue; // the check step is RunFex running your command, not an AI
-      const e = entry(s.engine);
-      e.runs += 1;
-      if (s.status === 'done') e.ok += 1;
-      else e.failed += 1;
-      e.durations.push(runMs(s));
-      // The first review says how the builder's work held up, and how often this reviewer asks for changes.
-      if (s.key === 'review' && s.verdict) {
-        e.reviews += 1;
-        if (s.verdict === 'approve') e.approved += 1;
-        if (builder) {
-          const b = entry(builder);
-          b.reviewed += 1;
-          if (s.verdict === 'approve') b.passed += 1;
-        }
-      }
-    }
-  }
-  // Your Good / Not good ratings of each AI's work over the same days (ratings.js).
-  for (const r of db.prepare('SELECT engine, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? GROUP BY engine').all(`${since}T00:00:00.000Z`)) {
-    const e = perf.get(r.engine);
-    if (e) Object.assign(e, { rated_good: r.up, rated_poor: r.down });
-  }
-  const performance = [...perf.values()]
-    .filter((e) => e.runs)
-    .map(({ durations, ...e }) => ({
-      rated_good: 0,
-      rated_poor: 0,
-      ...e,
-      success_pct: (100 * e.ok) / e.runs,
-      median_ms: median(durations),
-      passed_review_pct: e.reviewed ? (100 * e.passed) / e.reviewed : null,
-    }))
-    .sort((a, b) => b.runs - a.runs);
+  const { ais: performance, teams } = performanceOf(tasks.filter((t) => t.finished_at >= since), since); // tasks also has this month's earlier ones, on the 31st
 
   // ── What you ask for, and where Automatic sent it ──
   const log = db.prepare('SELECT * FROM routing_log WHERE at >= ? ORDER BY id DESC').all(`${since}T00:00:00.000Z`);
@@ -281,8 +290,8 @@ export function buildStats(now = new Date()) {
       requests_mtd: sumField(month, 'requests'),
       runs_mtd: runsThisMonth.length,
       success_pct: runsThisMonth.length ? (100 * done) / runsThisMonth.length : null,
-      team_runs: teamRuns,
-      team_median_ms: median(teamDurations),
+      team_runs: teams.runs,
+      team_median_ms: teams.median_ms,
       busiest_day: busiest,
     },
     share,

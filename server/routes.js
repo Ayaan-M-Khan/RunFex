@@ -29,6 +29,7 @@ import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
 import { classify, routeTask } from './router.js';
 import { monthRoutes } from './months.js';
+import { periodRoutes } from './period.js';
 import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
@@ -111,6 +112,7 @@ export function apiRoutes(app) {
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
   monthRoutes(app); // Usage & Costs, month by month
+  periodRoutes(app); // Statistics over a period, and its CSV files
   app.get('/api/demo/projects', (req, res) => res.json(demoProjects()));
   app.get('/api/catalog', (req, res) => res.json(catalog()));
   app.get('/api/engines', (req, res) => res.json(listEngines()));

@@ -90,6 +90,12 @@ export function median(xs) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
+/** The average of a list, or null for none; what isn't a real number is left out. */
+export function mean(xs) {
+  const s = xs.filter(Number.isFinite);
+  return s.length ? s.reduce((a, b) => a + b, 0) / s.length : null;
+}
+
 /**
  * How long a run took in ms, or null when its times can't say: one is missing, or it "ended" at or before its start
  * (a tool that reports the same time for both didn't time it, so that's no zero-length run).
