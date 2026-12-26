@@ -3,6 +3,7 @@ import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedu
 import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
+import { latestOnly } from './features/routing-preview.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1134,23 +1135,10 @@ function heroCommand(d) {
     <p class="hero-foot">Each AI does the part it’s best at, in the background. Follow it on the Tasks page. <button class="link" type="button" data-action="team-folder">${ICON.folder}Work on files in a folder</button> · <a href="#settings">Change who does what</a></p>`;
 }
 
-let routeTimer = 0;
-let routeSeq = 0;
-/** As you type in the command bar, shows where the request would go. No AI is asked, so it costs nothing. */
-function previewRoute(input) {
-  clearTimeout(routeTimer);
-  const text = input.value.trim();
-  const mode = input.dataset.route;
-  const hint = $('#route-hint');
-  if (!hint) return;
-  if (text.length < 4) {
-    hint.innerHTML = '';
-    return;
-  }
-  routeTimer = setTimeout(async () => {
-    const seq = ++routeSeq;
-    const r = await api('/api/route', { method: 'POST', body: { text, mode } }).catch(() => null);
-    if (seq !== routeSeq || !r || !$('#route-hint')) return;
+const routePreview = latestOnly({
+  ask: (text, mode) => api('/api/route', { method: 'POST', body: { text, mode } }),
+  show(r, text, mode, input) {
+    if (!input.isConnected || !$('#route-hint')) return; // the form was switched or redrawn meanwhile
     if (mode === 'team') {
       if (r.lineup) $('#team-lineup').innerHTML = lineupStrip(r.lineup);
       $('#route-hint').innerHTML = `<span class="route-kind">${esc(r.label)}</span><span class="faint">Roles picked for this kind of task</span>`;
@@ -1162,7 +1150,19 @@ function previewRoute(input) {
       const logoBox = $('#route-logo');
       if (logoBox) logoBox.innerHTML = engineLogo({ id: r.engine.id, label: r.engine.label, vendor: r.engine.vendor }, 'sm');
     }
-  }, 280);
+  },
+});
+/** As you type in the command bar, shows where the request would go. No AI is asked, so it costs nothing. */
+function previewRoute(input) {
+  const text = input.value.trim();
+  const hint = $('#route-hint');
+  if (!hint) return;
+  if (text.length < 4) {
+    routePreview.cancel();
+    hint.innerHTML = '';
+    return;
+  }
+  routePreview.ask(text, input.dataset.route, input);
 }
 
 function routeNote(r) {
@@ -1545,7 +1545,7 @@ const VIEWS = {
         <ol class="steps">
           <li class="${t.status !== 'missing' ? 'done' : 'now'}"><b>Install ${esc(t.adapter_name)}</b>
             <span>${t.status !== 'missing' ? `Installed${t.version ? ` (version ${esc(t.version)})` : ''}.` : `Run <code>${esc(t.cli?.install)}</code>, or choose Install and the app opens a window that does it.`}</span></li>
-          <li class="${t.status === 'signin' ? 'now' : t.status === 'missing' ? '' : 'done'}"><b>Sign in with your ${esc(t.account_kind ?? 'account')}</b>
+          <li class="${t.status === 'signin' ? 'now' : t.status === 'missing' || t.status === 'error' ? '' : 'done'}"><b>Sign in with your ${esc(t.account_kind ?? 'account')}</b>
             <span>${esc(t.cli?.login_help ?? '')} No API key is needed.</span></li>
           <li><b>Use it here</b><span>Its usage and sessions appear on this page, and the assistant can run through it.</span></li>
         </ol>
@@ -2062,7 +2062,7 @@ const VIEWS = {
       const l = onPc(e);
       if (!l) return here(e.reason);
       if (l.installed && l.signed_in) return 'Signed in on this computer. One click connects it.';
-      if (l.installed) return 'Installed, not signed in. Connect, then sign in.';
+      if (l.installed) return l.signed_in == null ? 'Installed. Its sign-in couldn’t be checked.' : 'Installed, not signed in. Connect, then sign in.';
       return 'Not installed. Connect to see how to install it.';
     };
     return `<div class="page-head"><div><h2>Settings</h2><p>The assistant, alerts, appearance and your account.</p></div></div>
@@ -3393,7 +3393,7 @@ function welcome() {
   const local = S.local;
   const first = local?.find((l) => l.installed && !l.connected_id); // the one primary button
   const item = (l) => {
-    const state = !l.installed ? 'Not installed' : l.signed_in ? 'Installed and signed in' : 'Installed, not signed in';
+    const state = !l.installed ? 'Not installed' : l.signed_in ? 'Installed and signed in' : l.signed_in == null ? 'Installed, sign-in not checked' : 'Installed, not signed in';
     return `<div class="welcome-app">${logo({ vendor: l.vendor, name: l.name, adapter: l.id }, 'sm')}<div class="min0"><b>${esc(l.name)}</b><span class="faint small block">${esc(state)} · ${esc(l.account_kind)}</span></div>
       ${l.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}">Open</a>` : `<button class="btn small ${l === first ? 'primary' : ''}" data-action="connect-local" data-id="${esc(l.id)}">Connect</button>`}</div>`;
   };
@@ -4584,7 +4584,7 @@ function renderAdd() {
       const state = !l ? '<span class="faint small"><span class="spin"></span> Checking this computer…</span>'
         : l.connected_id ? '<span class="state ok">Already connected</span>'
           : !l.installed ? '<span class="faint small">Not installed yet</span>'
-            : l.signed_in ? `<span class="state ok">Installed and signed in${l.account?.email ? ` as ${esc(l.account.email)}` : ''}</span>` : '<span class="faint small">Installed, not signed in yet</span>';
+            : l.signed_in ? `<span class="state ok">Installed and signed in${l.account?.email ? ` as ${esc(l.account.email)}` : ''}</span>` : l.signed_in == null ? '<span class="faint small">Installed, sign-in couldn’t be checked</span>' : '<span class="faint small">Installed, not signed in yet</span>';
       const action = l?.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}" data-action="close">Open</a>` : `<button class="btn small ${l?.installed ? 'primary' : ''}" data-action="connect-local" data-id="${esc(c.id)}" ${l ? '' : 'disabled'}>Connect</button>`;
       return `<div class="cat-item local">${logo({ ...c, adapter: c.id })}<div class="min0"><div class="cat-top"><b>${esc(c.name)}</b> <span class="faint small">${esc(c.account)}</span>${state}</div><p>${esc(c.description.replace(' No API key.', ''))}</p></div>${action}</div>`;
     };
