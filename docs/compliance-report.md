@@ -1,6 +1,6 @@
 # Licensing, privacy and provider review: final report
 
-26 December 2026. It covers RunFex **1.34.0 as published** (commit `82bcaf4` and
+26 December 2026. It covers RunFex **1.34.0 as published** (commit `7e62d21` and
 its Windows installer) and **this branch** (1.35.0, not yet released).
 
 **This is an engineering review. It isn't legal advice, and it doesn't guarantee
@@ -87,7 +87,7 @@ given yet.
 | V5 | Text-only use of Antigravity as a possible "raw model proxy" | Medium | `server/assistant.js` | Google | Antigravity terms, section 6 | [Terms](https://antigravity.google/terms/)† | Potential | That use might not be allowed | Disclosed | No | Read again for this report | Google hasn't answered |
 | V6 | Google's "G" on buttons that don't open Google sign-in | Medium | `public/app.js` (1.34.0) | Google | Branding guidelines | [Guidelines](https://developers.google.com/identity/branding-guidelines)† | Confirmed | Against Google's button rules | Only on "Continue with Google" | Yes | `test/provider-terms.test.js` | None known |
 | V7 | The name RunFex was not cleared | Medium | Name and logo | runx, RUNFLEX and others | Trademark law | [USPTO guidance](https://www.uspto.gov/trademarks/search/likelihood-confusion) | Potential | A later conflict could force a new name | Preliminary search only | No | Official registers could not be read | Needs a clearance search |
-| V8 | Two short functions closely match an MIT package | Low | `server/totp.js` | base32-encode, base32-decode | MIT | [Package](https://www.npmjs.com/package/base32-encode) | Potential | A notice may be missing | Add the notice or rewrite them | No | [Provenance](provenance.md) | Can't be told from the history |
+| V8 | Two short functions closely match an MIT package | Low | `server/totp.js` | base32-encode, base32-decode | MIT | [Package](https://www.npmjs.com/package/base32-encode) | Potential | A notice may have been missing | Add the notice | Yes, as a precaution | [Provenance](provenance.md) | Can't be told from the history |
 | V9 | About three quarters of commits name an AI as author or co-author | Low | Whole repository | Claude | US copyright law | [Copyright Office report](https://www.copyright.gov/ai/Copyright-and-Artificial-Intelligence-Part-2-Copyrightability-Report.pdf)† | Confirmed count; effect potential | Enforcing any license could be harder | Disclosed; keep MIT | Yes, disclosed | Counted from git | Needs a lawyer |
 
 ## What was checked for this report

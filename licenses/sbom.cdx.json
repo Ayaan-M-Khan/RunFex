@@ -12474,6 +12474,37 @@
     },
     {
       "type": "framework",
+      "bom-ref": "runtime:base32@2.0.0",
+      "name": "base32-encode and base32-decode",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "copyright": "Copyright (c) 2016-2021 Linus Unnebäck",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/LinusU/base32-encode"
+        }
+      ],
+      "properties": [
+        {
+          "name": "runfex:kind",
+          "value": "runtime"
+        },
+        {
+          "name": "runfex:distributed",
+          "value": "true"
+        }
+      ]
+    },
+    {
+      "type": "framework",
       "bom-ref": "runtime:chromium@156.0.8078.159",
       "name": "Chromium",
       "version": "156.0.8078.159",
@@ -12672,6 +12703,7 @@
         "pkg:npm/electron@45.8.2#node_modules/electron",
         "pkg:npm/express@5.3.0#node_modules/express",
         "pkg:npm/qrcode-svg@1.1.0#node_modules/qrcode-svg",
+        "runtime:base32@2.0.0",
         "runtime:chromium@156.0.8078.159",
         "runtime:d3dcompiler@10.0.28000.2270",
         "runtime:electron@45.8.2",
@@ -14691,6 +14723,9 @@
         "pkg:npm/y18n@5.0.8#node_modules/y18n",
         "pkg:npm/yargs-parser@21.1.1#node_modules/yargs-parser"
       ]
+    },
+    {
+      "ref": "runtime:base32@2.0.0"
     },
     {
       "ref": "runtime:chromium@156.0.8078.159"

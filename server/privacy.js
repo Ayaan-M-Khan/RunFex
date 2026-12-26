@@ -177,12 +177,14 @@ export function eraseEverything() {
   } catch {
     /* a busy database is vacuumed on a later start */
   }
+  const left = []; // copies of your data that another program held on to
   for (const dir of ['assistant-workspace', 'bridge', 'backups']) {
     try {
       fs.rmSync(path.join(DATA_DIR, dir), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     } catch {
-      /* a run that still holds a file; the folder holds no data of yours once its run ends */
+      // A run that still holds a file: its folder holds no data of yours once it ends. Backups do, so you're told.
+      if (dir === 'backups') left.push(path.join(DATA_DIR, dir));
     }
   }
-  return { ok: true, at: nowIso(), tables: tables.length };
+  return { ok: true, at: nowIso(), tables: tables.length, left };
 }

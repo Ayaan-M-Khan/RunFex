@@ -229,6 +229,15 @@
       "reason": "The author's page puts the source code under the MIT License. No licence file was found in the repository or the download. The file's copyright line names nobody; its company field reads Johannes Passing.",
       "reviewed": "2026-12-26",
       "note": "elevate.exe, added by the installer, unchanged."
+    },
+    {
+      "id": "runtime:base32", "name": "base32-encode and base32-decode", "version": "2.0.0", "kind": "runtime", "license": "MIT",
+      "repository": "https://github.com/LinusU/base32-encode", "author": "Linus Unnebäck",
+      "texts": [{ "label": "LICENSE", "file": "base32.txt" }],
+      "files": ["server/totp.js"], "license_location": "texts/base32.txt",
+      "modified": true, "source": "https://registry.npmjs.org/base32-encode/2.0.0",
+      "reason": "Two short functions in server/totp.js closely match these packages. The history doesn't show whether they were copied, so the notice is given as a precaution (docs/provenance.md).",
+      "reviewed": "2026-12-26", "note": "RunFex's own code for two-step verification has two short functions that closely match these packages. The notice is given as a precaution."
     }
   ]
 }

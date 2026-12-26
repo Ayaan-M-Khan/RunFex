@@ -4,7 +4,7 @@
  * Included: settings, your tools (names, budgets, on/off), usage you logged or your scripts reported, tasks and their
  * results (with the files they changed in their folders), assistant conversations, alerts, automations (and their runs) and standing
  * instructions. Left out on purpose: your password, API keys and ingest tokens (so a
- * backup file is safe to keep anywhere), and anything the app reads again on its own (synced API usage, usage and
+ * backup file holds no secrets, though it does hold your work in plain text), and anything the app reads again on its own (synced API usage, usage and
  * sessions from AI apps on this computer).
  */
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';

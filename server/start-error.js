@@ -12,7 +12,7 @@ export const databaseFile = (env = process.env) => env.ACC_DB_PATH || path.join(
 const text = (err) => `${err?.errstr ?? ''} ${err?.message ?? ''}`;
 const CASES = [
   { kind: 'damaged', codes: [11, 26], match: /malformed|not a database/i, what: 'The file that holds your RunFex data is damaged, so it can’t be read.',
-    steps: ['Close RunFex and copy the whole data folder somewhere safe. Don’t delete anything.', 'If you have a backup (Settings → Your data, or cloud sync), move acc.db, acc.db-wal and acc.db-shm out of the data folder, start RunFex, create your account again and restore the backup.', 'No backup? Keep the copy: a SQLite recovery tool can often read most of it.'] },
+    steps: ['Close RunFex and copy the whole data folder somewhere safe. Don’t delete anything.', 'If you have a backup (Settings → Backup, or cloud sync), move acc.db, acc.db-wal and acc.db-shm out of the data folder, start RunFex, create your account again and restore the backup.', 'No backup? Keep the copy: a SQLite recovery tool can often read most of it.'] },
   { kind: 'busy', codes: [5, 6], match: /database (table )?is locked/i, what: 'Another program is using RunFex’s data.',
     steps: ['Close any other RunFex window, including one in the system tray, and any backup or sync program working on the data folder.', 'Start RunFex again. If it still happens, restart the computer.'] },
   { kind: 'full', codes: [13], match: /disk is full|ENOSPC/i, what: 'The disk is full, so RunFex can’t save anything.', steps: ['Free some space on the disk that holds the data folder, then start RunFex again.'] },

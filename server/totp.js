@@ -13,6 +13,7 @@ const QRCode = require('qrcode-svg');
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const STEP = 30;
 
+// These two closely match Linus Unnebäck's base32-encode and base32-decode (MIT); his notice is in THIRD_PARTY_NOTICES.md.
 export function base32Encode(buf) {
   let bits = 0;
   let value = 0;

@@ -84,8 +84,8 @@ yet.
     identification of Claude need Anthropic's approval under its guidelines?
 27. Does the look of the app, its colours and type, come too close to another
     company's?
-28. Do the two base32 functions need the notice of the package they resemble, if
-    the owner doesn't simply add it?
+28. Two base32 functions resemble an MIT package, and its notice is now included as
+    a precaution. Is anything more needed?
 29. Are the statements on their authors' pages enough for `UAC.dll` (zlib) and
     `elevate.exe` (MIT), which came with no licence file?
 
@@ -145,10 +145,8 @@ yet.
 2. Who is named as responsible for the project, and whether to give a private
    contact.
 3. An effective date for PRIVACY.md and TERMS.md, once reviewed.
-4. Whether to add the base32 packages' MIT notice, or write those two functions
-   again.
-5. Whether to change the background colour that equals Anthropic's (`#faf9f5`).
-6. Whether to switch on private vulnerability reporting on GitHub, which
+4. Whether to change the background colour that equals Anthropic's (`#faf9f5`).
+5. Whether to switch on private vulnerability reporting on GitHub, which
    [SECURITY.md](../SECURITY.md) tells people to look for.
-7. How the logo was made. The repository doesn't record it.
-8. The choices listed in [licensing-strategy.md](licensing-strategy.md#your-decisions).
+6. How the logo was made. The repository doesn't record it.
+7. The choices listed in [licensing-strategy.md](licensing-strategy.md#your-decisions).

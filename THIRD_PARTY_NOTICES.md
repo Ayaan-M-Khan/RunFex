@@ -10,6 +10,7 @@ Electron and Chromium include many more projects. Their notices are in `LICENSES
 
 | Name | Version | Licence | Source |
 | --- | --- | --- | --- |
+| base32-encode and base32-decode | 2.0.0 | MIT | https://github.com/LinusU/base32-encode |
 | Chromium | 156.0.8078.159 | BSD-3-Clause | https://chromium.googlesource.com/chromium/src |
 | Direct3D HLSL Compiler | 10.0.28000.2270 | LicenseRef-Microsoft-Proprietary |  |
 | Electron | 45.8.2 | MIT | https://github.com/electron/electron |
@@ -117,6 +118,40 @@ Electron and Chromium include many more projects. Their notices are in `LICENSES
 | WinShell plug-in for NSIS | 20121005 | LicenseRef-WinShell-Freeware | https://nsis.sourceforge.io/WinShell_plug-in |
 
 # Notices and licence texts
+
+## base32-encode and base32-decode 2.0.0
+
+Licence: MIT
+
+- Copyright (c) 2016-2021 Linus Unnebäck
+
+RunFex's own code for two-step verification has two short functions that closely match these packages. The notice is given as a precaution.
+
+LICENSE:
+
+```text
+MIT License
+
+Copyright (c) 2016-2021 Linus Unnebäck
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Chromium 156.0.8078.159
 

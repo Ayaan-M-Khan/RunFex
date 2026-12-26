@@ -350,7 +350,7 @@ function renderAuth() {
       ${remember}
       <button class="si-btn primary" type="submit">Create account</button>
       ${errorBox}
-      <p class="si-fine">RunFex keeps its database on the computer it runs on, and has no analytics or advertising of its own. What you ask an AI goes to its provider, under your own account and its policies. Once an AI is connected, it also writes a daily summary from your dashboard data, unless you turn that off in Settings. Privacy &amp; data lists what’s sent and where.</p>
+      <p class="si-fine">RunFex keeps its database on the computer it runs on, and has no analytics or advertising of its own. What you ask an AI goes to its provider, under your own account and its policies. Before anything is sent, RunFex shows what goes where. Privacy &amp; data lists what’s sent and where.</p>
       <details class="si-more"><summary>Moving from another computer?</summary><p>Create your account here first, then bring your data over from your Cloud Runner. RunFex shows you how once you’re in.</p></details>
     </form>`;
   } else if (a.view === 'verify') {
@@ -4755,14 +4755,20 @@ const FORMS = {
     S.cloudBackups = null;
     await afterRestore(r);
   },
-  async erase(fd) {
+  async erase(fd, form) {
     if (fd.confirm !== 'DELETE') throw new Error('Type DELETE, in capitals, to confirm.');
     const r = await api('/api/privacy/erase', { method: 'POST', body: { password: fd.password, confirm: fd.confirm } });
     clearTimeout(S.timer);
     S.user = null;
     S.data = null;
     forgetAll(); // the account is gone, and so is what this window remembered: who signed in, open projects, what you typed
-    location.replace(r.setup_code ? `/?setup=${encodeURIComponent(r.setup_code)}` : '/');
+    const next = r.setup_code ? `/?setup=${encodeURIComponent(r.setup_code)}` : '/';
+    if (r.left?.length) { // said here, because the page after this one starts from nothing
+      form.innerHTML = `<div class="callout warn" role="alert"><b>Your backups are still there.</b> Everything else was erased, but another program was using the backups folder. Close it, then delete this folder yourself: ${esc(r.left.join(', '))}</div>
+        <div class="form-actions"><a class="btn primary" href="${esc(next)}">Continue</a></div>`;
+      return;
+    }
+    location.replace(next);
   },
   async 'follow-up'(fd, form) {
     // After Ask all, "Go on with" picks one of the AIs that answered; empty asks them all again.

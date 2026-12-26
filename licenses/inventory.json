@@ -10,7 +10,7 @@
       "LGPL-2.1-or-later AND BSD-3-Clause": 1,
       "LicenseRef-Microsoft-Proprietary": 1,
       "LicenseRef-WinShell-Freeware": 1,
-      "MIT": 72,
+      "MIT": 73,
       "OFL-1.1": 2,
       "Unlicense": 1,
       "Zlib": 2
@@ -2877,6 +2877,40 @@
       "commercial_use_permitted": true,
       "unresolved": false,
       "vendored": []
+    },
+    {
+      "id": "runtime:base32@2.0.0",
+      "name": "base32-encode and base32-decode",
+      "version": "2.0.0",
+      "kind": "runtime",
+      "path": null,
+      "files": [
+        "server/totp.js"
+      ],
+      "repository": "https://github.com/LinusU/base32-encode",
+      "author": "Linus Unnebäck",
+      "license": "MIT",
+      "license_location": [
+        "texts/base32.txt"
+      ],
+      "copyright": [
+        "Copyright (c) 2016-2021 Linus Unnebäck"
+      ],
+      "attribution": "Keep the copyright notice and licence text with every copy.",
+      "notice_file": null,
+      "distributed": true,
+      "stays_installed": true,
+      "modified": true,
+      "source_disclosure": false,
+      "redistribution_permitted": true,
+      "commercial_use_permitted": true,
+      "unresolved": false,
+      "vendored": [],
+      "checked": {
+        "source": "https://registry.npmjs.org/base32-encode/2.0.0",
+        "reason": "Two short functions in server/totp.js closely match these packages. The history doesn't show whether they were copied, so the notice is given as a precaution (docs/provenance.md).",
+        "date": "2026-12-26"
+      }
     },
     {
       "id": "runtime:chromium@156.0.8078.159",

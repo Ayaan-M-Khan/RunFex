@@ -131,11 +131,24 @@ function keepLimits(live, next) {
   }
 }
 
+/** Copies that were cut off part-way (the computer lost power, say). No list shows them, yet they can hold your data. */
+function clearUnfinished(dataDir) {
+  const dir = path.join(dataDir, FOLDER);
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((n) => /^(recovery|backup)-\d{8}-\d{6}-[0-9a-f]{4}\.(db|json)(\.info\.json)?\.part$/.test(n));
+  } catch {
+    return; // no backups folder yet
+  }
+  for (const n of names) fs.rmSync(path.join(dir, n), { force: true });
+}
+
 /**
  * As the app starts, before its database is opened: puts the chosen recovery point in place. What was there becomes a
  * recovery point itself, so this can be undone the same way. If anything goes wrong, the database stays as it was.
  */
 export function goBackIfAsked(dataDir, dbFile) {
+  clearUnfinished(dataDir);
   const name = goingBackTo(dataDir);
   if (!name) return null;
   const next = `${dbFile}.next`;

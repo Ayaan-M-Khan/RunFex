@@ -369,9 +369,9 @@ export function apiRoutes(app) {
     if (confirm !== 'DELETE') throw new HttpError(400, 'Type DELETE to confirm.');
     await confirmPassword(req.user.id, password);
     notWhileRunning('erase');
-    eraseEverything();
+    const { left } = eraseEverything();
     res.setHeader('Set-Cookie', 'acc_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
-    res.json({ ok: true, setup_code: issueSetupCode() });
+    res.json({ ok: true, setup_code: issueSetupCode(), left });
   });
 
   // ── Updates ──

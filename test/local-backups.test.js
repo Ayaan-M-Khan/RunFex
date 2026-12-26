@@ -279,6 +279,30 @@ test('going back never loosens what may leave this computer, and keeps the point
   assert.match(fs.readFileSync(new URL('../server/app.js', import.meta.url), 'utf8'), /export function startServer\([^\n]*\n\s*finishGoingBack\(\);/);
 });
 
+test('a copy that was cut off part-way is removed at the next start, and nothing else is', async () => {
+  const { goBackIfAsked } = await import('../server/recovery.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-test-part-'));
+  const files = ['recovery-20261226-185301-4f0a.db', 'recovery-20261226-185301-4f0b.db.part', 'mine.part'];
+  fs.mkdirSync(path.join(dir, 'backups'));
+  for (const f of files) fs.writeFileSync(path.join(dir, 'backups', f), 'x');
+  assert.equal(goBackIfAsked(dir, path.join(dir, 'acc.db')), null);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'backups')).sort(), ['mine.part', files[0]]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('erasing says so when the backups folder can’t be removed', () => {
+  const rm = fs.rmSync;
+  fs.rmSync = (p, ...a) => {
+    if (p === DIR) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return rm(p, ...a);
+  };
+  try {
+    assert.deepEqual(eraseEverything().left, [DIR]);
+  } finally {
+    fs.rmSync = rm;
+  }
+});
+
 test('erasing everything also removes the backups on this computer', () => {
   assert.ok(lb.listLocalBackups().length > 0);
   eraseEverything();
