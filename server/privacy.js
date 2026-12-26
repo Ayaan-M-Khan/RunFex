@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, getRaw, setRaw, getSettings, DATA_DIR } from './db.js';
 import { dropOldCopies } from './changes.js';
-import { nowIso } from './util.js';
+import { HttpError, nowIso } from './util.js';
 
 export const RETENTION_CHOICES = [0, 30, 90, 180, 365];
 
@@ -85,6 +85,15 @@ export function dataInventory() {
   };
 }
 
+const OLD = `${ownTasks} AND status IN ('completed', 'failed') AND pinned IS NULL AND COALESCE(finished_at, updated_at) < ?`;
+const cutoffFor = (days, now) => new Date(now - days * 86_400_000).toISOString();
+
+/** How many tasks pruneOldData would delete now. */
+export function countOldTasks(days, now = Date.now()) {
+  if (!RETENTION_CHOICES.includes(days) || days === 0) throw new HttpError(400, 'Choose one of the listed times.');
+  return db.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE ${OLD}`).get(cutoffFor(days, now)).n;
+}
+
 /**
  * Deletes finished tasks, conversations, alerts, activity and routing notes older than `days`. Usage totals (numbers
  * per day, no content) are kept for the charts. Running, queued and scheduled tasks, and tasks and
@@ -92,10 +101,10 @@ export function dataInventory() {
  */
 export function pruneOldData(days, now = Date.now()) {
   if (!RETENTION_CHOICES.includes(days) || days === 0) return null;
-  const cutoff = new Date(now - days * 86_400_000).toISOString();
+  const cutoff = cutoffFor(days, now);
   const out = {};
   tx(() => {
-    const old = db.prepare(`SELECT id FROM tasks WHERE ${ownTasks} AND status IN ('completed', 'failed') AND pinned IS NULL AND COALESCE(finished_at, updated_at) < ?`).all(cutoff).map((r) => r.id);
+    const old = db.prepare(`SELECT id FROM tasks WHERE ${OLD}`).all(cutoff).map((r) => r.id);
     const delProgress = db.prepare('DELETE FROM task_progress WHERE task_id = ?');
     const delTask = db.prepare('DELETE FROM tasks WHERE id = ?');
     for (const id of old) {

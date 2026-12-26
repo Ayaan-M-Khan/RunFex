@@ -1,12 +1,12 @@
 /**
  * Search inside everything RunFex keeps: tasks (their names, instructions, results and errors), what each AI wrote
- * in an AI team or Ask all, conversations, the files tasks changed and the lines in them, automations and standing
- * instructions. For Ctrl+P. It all stays on this
- * computer: the search runs in the app's own database.
+ * in an AI team or Ask all, conversations, the files tasks changed and the lines in them, automations and why they
+ * didn't run, projects, AIs by name and standing instructions. For Ctrl+P. It all stays on this computer: the search
+ * runs in the app's own database. It reads through the rows (LIKE); docs/performance.md says how long that takes.
  */
 import { db } from './db.js';
 import { filesOf } from './attachments.js';
-import { labelOf, taskWhere } from './history.js';
+import { historyChoices, labelOf, taskWhere } from './history.js';
 import { holds, likeOf, matchIn, parseQuery, taskMatch } from './query.js';
 import { standingView } from './standing.js';
 
@@ -127,11 +127,22 @@ export function searchEverything(query) {
       const inName = holds(a.name, terms);
       results.push({ kind: 'automation', id: a.id, title: a.name, where: inName ? 'Automation' : 'Automation prompt', snippet: inName ? null : matchIn(a.prompt, terms), at: a.created_at });
     }
+    // Times one didn't run, and why. Its runs are tasks, found above.
+    const l = sqlFor(['l.reason'], 'l.at');
+    for (const x of db.prepare(`SELECT a.id, a.name, l.reason, MAX(l.at) AS at FROM automation_log l JOIN automations a ON a.id = l.automation_id
+      WHERE ${l.sql} GROUP BY a.id ORDER BY at DESC LIMIT 5`).all(...l.vals)) {
+      results.push({ kind: 'automation-history', id: x.id, title: x.name, where: 'Automation history', snippet: matchIn(x.reason, terms), at: x.at });
+    }
     if (!fields.length) {
+      const every = (text) => terms.every((t) => holds(text, [t])) && !p.not.some((t) => holds(text, [t]));
+      const { ais, folders } = historyChoices();
+      const count = (n) => `${n} ${n === 1 ? 'task' : 'tasks'}`;
+      for (const a of ais.filter((x) => every(x.label))) results.push({ kind: 'ai', id: a.id, title: `Work by ${a.label}`, where: count(a.n), snippet: null, at: null });
+      // A project by its folder's own name: a word in the path above it would match every project there.
+      for (const f of folders.filter((x) => every(x.folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop())).slice(0, 5)) results.push({ kind: 'project', id: f.folder, title: f.folder, where: `Project, ${count(f.n)}`, snippet: null, at: null });
       const st = standingView();
       for (const e of [{ folder: null, text: st.general }, ...st.projects]) {
-        const all = `${e.folder ?? ''}\n${e.text ?? ''}`;
-        if (e.text && terms.every((t) => holds(all, [t])) && !p.not.some((t) => holds(all, [t]))) {
+        if (e.text && every(`${e.folder ?? ''}\n${e.text}`)) {
           results.push({ kind: 'standing', id: e.folder, title: e.folder ?? 'Standing instructions', where: e.folder ? 'Project instructions' : 'For every AI', snippet: matchIn(e.text, terms), at: null });
         }
       }

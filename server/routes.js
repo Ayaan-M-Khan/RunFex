@@ -40,7 +40,7 @@ import { automationTimeline } from './automation-timeline.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
-import { DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
+import { countOldTasks, DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
 import { confirmPassword, issueSetupCode } from './auth.js';
 import { renameTag } from './tags.js';
 
@@ -334,6 +334,8 @@ export function apiRoutes(app) {
 
   // ── Your data ──
   app.get('/api/privacy', (req, res) => res.json({ ...dataInventory(), flows: DATA_FLOWS, retention_choices: RETENTION_CHOICES, settings: getSettings().privacy, desktop_app: Boolean(globalThis.accDesktop) }));
+  // How many finished tasks a clean-up choice would delete now, for its question.
+  app.get('/api/privacy/old-work', (req, res) => res.json({ tasks: countOldTasks(Number(req.query.days)) }));
   app.post('/api/privacy/open-folder', async (req, res) => {
     if (typeof globalThis.accOpenDataFolder !== 'function') throw new HttpError(501, 'Open the folder from your file manager.');
     await globalThis.accOpenDataFolder();
@@ -534,7 +536,7 @@ export function apiRoutes(app) {
     res.json({ ok: true, remind_at: iso });
   });
   /**
-   * All your tasks, a page at a time (history.js): group, q, ai, tool, folder, tag, rated, automation, changed, remind,
+   * All your tasks, a page at a time (history.js): group, status, q, ai, tool, folder, tag, rated, automation, changed, remind,
    * from, to, sort, limit, cursor. With `about=1`, also how many each group has and what there is to filter by.
    */
   app.get('/api/tasks', (req, res) => {

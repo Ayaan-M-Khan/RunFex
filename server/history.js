@@ -10,7 +10,7 @@ import { db } from './db.js';
 import { adapters } from './adapters/index.js';
 import { FAILED } from './outcome.js';
 import { likeOf, parseQuery, taskMatch } from './query.js';
-import { REASONS } from './ratings.js';
+import { REASONS, rateable } from './ratings.js';
 import { viewTasks } from './state.js';
 import { COUNT_MAX, HttpError, storedTags } from './util.js';
 
@@ -125,6 +125,7 @@ export function taskWhere(p, f = {}, { wide = true } = {}) {
     }
   }
   if (f.group && f.group !== 'all') add(GROUPS[f.group]);
+  if (f.status) add(STATUS[f.status]);
   if (f.tool) add('t.integration_id = ?', f.tool);
   if (f.ai) {
     const a = byAi([f.ai]);
@@ -173,6 +174,7 @@ export function historyFilters(q) {
   return {
     group: oneOf(q.group, Object.keys(GROUPS), 'filters') ?? 'all',
     sort: oneOf(q.sort, Object.keys(SORTS), 'orders') ?? 'updated',
+    status: oneOf(q.status, ['running', 'queued', 'scheduled', 'completed', 'failed', 'cancelled', 'interrupted'], 'statuses'),
     ai,
     tool: idOf(q.tool, 'one of your tools'),
     folder: textOf(q.folder, 'a folder', 1000),
@@ -254,29 +256,44 @@ export function listHistory(query = {}) {
   };
 }
 
+// Whether a finished AI team task has a part you can rate, by task and when it finished: its steps don't change after.
+const canRate = new Map();
+function teamsToRate() {
+  const now = new Map();
+  let n = 0;
+  for (const t of db.prepare(`SELECT id, finished_at FROM tasks t WHERE t.runner = 'team' AND ${GROUPS.torate}`).all()) {
+    const key = `${t.id} ${t.finished_at}`;
+    const can = canRate.get(key) ?? rateable(db.prepare('SELECT * FROM tasks WHERE id = ?').get(t.id)).length > 0;
+    now.set(key, can);
+    if (can) n++;
+  }
+  canRate.clear();
+  for (const [k, v] of now) canRate.set(k, v);
+  return n;
+}
+
 /** How many tasks each group has, across everything. */
 export function historyCounts() {
   const out = db.prepare(`SELECT COUNT(*) AS "all", ${Object.entries(GROUPS).filter(([k]) => !['all', 'torate', 'notgood'].includes(k)).map(([k, s]) => `COUNT(*) FILTER (WHERE ${s}) AS ${k}`).join(', ')}
     FROM tasks t`).get();
-  const teams = db.prepare(`SELECT ${LIST_COLS}, NULL AS tool_name FROM tasks t WHERE t.runner = 'team' AND ${GROUPS.torate}`).all();
   return {
     ...out,
-    torate: db.prepare(`SELECT COUNT(*) AS n FROM tasks t WHERE t.runner != 'team' AND ${GROUPS.torate}`).get().n + viewTasks(teams).filter((t) => t.to_rate).length,
+    torate: db.prepare(`SELECT COUNT(*) AS n FROM tasks t WHERE t.runner != 'team' AND ${GROUPS.torate}`).get().n + teamsToRate(),
     notgood: db.prepare('SELECT COUNT(DISTINCT task_id) AS n FROM ratings WHERE task_id IS NOT NULL AND value < 0').get().n,
     reminders: db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE remind_at IS NOT NULL').get().n,
   };
 }
 
 let choices = { key: null, at: 0, value: null };
-/** What there is to filter by: AIs with work here, project folders (the 100 most used), tags and automations. */
+/** What there is to filter by: AIs with work here, project folders (the 500 most used), tags and automations. */
 export function historyChoices() {
-  const last = db.prepare('SELECT MAX(id) AS id FROM tasks').get().id;
+  const last = Object.values(db.prepare('SELECT MAX(id) AS id, COUNT(*) AS n FROM tasks').get()).join();
   if (choices.key !== last || Date.now() - choices.at > 60_000) {
     const ais = db.prepare(`SELECT CASE WHEN t.kind = 'team' THEN CASE WHEN ${MODE} = 'compare' THEN 'compare' ELSE 'team' END ELSE COALESCE(t.runner, i.adapter) END AS id, COUNT(*) AS n
       FROM tasks t JOIN integrations i ON i.id = t.integration_id GROUP BY 1 ORDER BY n DESC`).all()
       .filter((a) => ['team', 'compare', 'claude-api'].includes(a.id) || Object.hasOwn(adapters, a.id))
       .map((a) => ({ id: a.id, label: a.id === 'team' ? 'AI team' : a.id === 'compare' ? 'Ask all' : labelOf(a.id), n: a.n }));
-    const folders = db.prepare(`SELECT ${FOLDER} AS folder, COUNT(*) AS n FROM tasks t WHERE t.detail IS NOT NULL GROUP BY 1 HAVING typeof(folder) = 'text' AND folder != '' ORDER BY n DESC LIMIT 100`).all();
+    const folders = db.prepare(`SELECT ${FOLDER} AS folder, COUNT(*) AS n FROM tasks t WHERE t.detail IS NOT NULL GROUP BY 1 HAVING typeof(folder) = 'text' AND folder != '' ORDER BY n DESC LIMIT 500`).all();
     choices = { key: last, at: Date.now(), value: { ais, folders } };
   }
   // One of each tag whatever its case, spelled as on the newest task. Few tasks have any, and they change often.

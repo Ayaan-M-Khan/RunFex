@@ -130,6 +130,7 @@ test('filters and orders', () => {
   const ids = (q) => walk(q);
   assert.deepEqual(ids({ group: 'failed' }), [b]);
   assert.deepEqual(ids({ group: 'stopped' }), [c, d]);
+  assert.deepEqual([ids({ status: 'cancelled' }), ids({ status: 'interrupted' }), ids({ status: 'failed' })], [[c], [d], [b]]);
   assert.deepEqual(ids({ group: 'sessions' }), [e, s2]);
   assert.deepEqual(ids({ group: 'completed' }), [a, team, all]);
   assert.deepEqual(ids({ group: 'team' }), [team, all]);
@@ -228,6 +229,36 @@ test('a search box’s words, phrases, exclusions and operators', () => {
   assert.deepEqual(find('danish'), [['standing', null, 'For every AI']]);
   assert.deepEqual(find('tabs never'), [['standing', '/work/shop', 'Project instructions']]);
   assert.deepEqual(searchEverything('danish').terms, ['danish']);
+});
+
+test('search finds projects, AIs by name, and why an automation didn’t run', () => {
+  clear();
+  setRaw('standing', { general: '', projects: [] });
+  add('A', 0, { runner: 'codex', detail: { folder: '/work/heron-site' } });
+  add('B', 5, { runner: 'codex', detail: { folder: '/work/heron-site' } });
+  add('C', 9, { detail: { folder: 'C:\\Code\\Otter\\' } });
+  add('D', 12);
+  const now = new Date().toISOString();
+  const auto = Number(db.prepare("INSERT INTO automations(name, prompt, mode, schedule, created_at) VALUES('Digest', 'x', 'task', '{\"every\":\"manual\"}', ?)").run(now).lastInsertRowid);
+  for (let i = 0; i < 3; i++) db.prepare("INSERT INTO automation_log(automation_id, at, kind, reason) VALUES(?, ?, 'missed', 'The computer was asleep.')").run(auto, now);
+  const find = (q) => searchEverything(q).results.map((r) => [r.kind, r.id, r.where]);
+  assert.deepEqual(find('heron'), [['project', '/work/heron-site', 'Project, 2 tasks']]);
+  assert.deepEqual(find('otter'), [['project', 'C:\\Code\\Otter\\', 'Project, 1 task']]);
+  assert.deepEqual(find('work'), [], 'not every project under a folder of that name');
+  assert.deepEqual(find('codex'), [['ai', 'codex', '2 tasks']]);
+  assert.deepEqual(find('asleep'), [['automation-history', auto, 'Automation history']], 'once per automation');
+  assert.deepEqual(find('heron -site'), []);
+});
+
+test('how many tasks a clean-up would delete is counted over all of them', async () => {
+  clear();
+  tx(() => { for (let i = 0; i < 700; i++) add(`N${i}`, i); });
+  add('Pinned', 0, { pinned: 1 });
+  add('Session', 0, { kind: 'session', runner: null });
+  db.prepare("UPDATE tasks SET finished_at = '2020-01-01T00:00:00.000Z'").run();
+  assert.deepEqual(await get('/api/privacy/old-work?days=90'), { status: 200, body: { tasks: 700 } });
+  assert.equal((await get('/api/privacy/old-work?days=0')).status, 400);
+  assert.equal((await get('/api/privacy/old-work?days=x')).status, 400);
 });
 
 test('a kind with many matches leaves room for the others', () => {
