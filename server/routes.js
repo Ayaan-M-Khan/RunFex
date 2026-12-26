@@ -34,6 +34,7 @@ import { classify } from './router.js';
 import { previewRoute } from './route-preview.js';
 import { diagnostics, runDiagnostics } from './diagnostics.js';
 import { monthRoutes } from './months.js';
+import { periodRoutes } from './period.js';
 import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
 import { previewAutomation } from './automation-preview.js';
 import { automationTimeline } from './automation-timeline.js';
@@ -118,6 +119,7 @@ export function apiRoutes(app) {
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
   monthRoutes(app); // Usage & Costs, month by month
+  periodRoutes(app); // Statistics over a period, and its CSV files
   app.get('/api/demo/projects', (req, res) => res.json(demoProjects()));
   app.get('/api/catalog', (req, res) => res.json(catalog()));
   app.get('/api/engines', (req, res) => res.json(listEngines()));

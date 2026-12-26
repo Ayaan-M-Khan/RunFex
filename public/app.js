@@ -1,6 +1,7 @@
 import { mountMap, buildMapModel, mapListHtml } from './map.js';
 import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mountPreview, previewBlock, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
+import { createStatistics } from './features/statistics.js';
 import { createInstructions } from './features/instructions.js';
 import { endNote, reallyFailed, taskStatus } from './features/tasks.js';
 import { chatExtras } from './features/chat.js';
@@ -231,14 +232,14 @@ async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30
 
 let toastTimer;
 /**
- * One CSV cell. Text that starts like a formula (= + - @, tab, return) gets a leading ' so a spreadsheet shows it
+ * One CSV cell, by the same rules as csvCell in server/stats.js. Text that starts like a formula (= + - @, tab, return) gets a leading ' so a spreadsheet shows it
  * as text instead of running it: a tool's name comes from you or from what a connected tool reports.
  */
 function csvCell(v) {
   if (v == null) return '';
   let t = String(v);
-  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`;
-  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  if (typeof v === 'string' && /^\s*[=+\-@＝＋－＠\t\r\n]/.test(t)) t = `'${t}`;
+  return /[",;\t\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
 window.accCsvCell = csvCell; // for the interface checks
 
@@ -1747,10 +1748,11 @@ const VIEWS = {
         ${tile('Tokens this month', fmtNum(t.tokens_mtd), 'All tools, cache included')}
         ${tile('Requests this month', t.requests_mtd?.toLocaleString() ?? null, 'Where tools report them')}
         ${tile('AI runs this month', t.runs_mtd, t.success_pct == null ? 'Tasks your AIs ran here' : `${pct(t.success_pct)} finished successfully`)}
-        ${tile('AI team tasks', t.team_runs, t.team_median_ms == null ? 'Last 30 days' : `Usually take ${dur(t.team_median_ms)}`)}
+        ${tile('AI team and Ask all', t.team_runs, t.team_median_ms == null ? 'Last 30 days' : `Usually take ${dur(t.team_median_ms)}`)}
         ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'In tokens', { na: 'No usage yet' })}
       </div>
       ${st.week ? weekCard(st.week) : ''}
+      ${statistics.html()}
       <div class="stats-pair">
         ${activityCard(st.activity)}
         <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
@@ -3545,6 +3547,8 @@ function chartBase(text, grid) {
 
 // Usage & Costs, month by month (features/months.js).
 const months = createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortDay, plural, tile, bar, barCls, logo, emptyBlock, focusSpot, saveFile, toast });
+// Statistics over a period you choose (features/statistics.js).
+const statistics = createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, plural, dur, rel, emptyBlock, engineById, logo, focusSpot, saveFile, toast });
 
 // Diagnostics (features/diagnostics.js).
 const diagnostics = createDiagnostics({ S, esc, ICON, api, toast, renderPage, rel, when, plural, logo });
@@ -3614,6 +3618,7 @@ const AFTER = {
       .finally(() => (S.privacyLoading = false));
   },
   stats() {
+    statistics.load();
     const fresh = S.stats && S.stats.demo === S.demo && Date.now() - S.statsAt < 60_000;
     if (!fresh) {
       if (S.statsLoading) return;
@@ -5243,6 +5248,7 @@ const ACTIONS = {
     if (S.chat.thread) await api(`/api/assistant/threads/${S.chat.thread.id}/stop`, { method: 'POST' });
   },
   ...months.actions,
+  ...statistics.actions,
   'usage-csv'() {
     // One row per tool per day for the last 30 days. Empty cells mean the tool didn't report that figure.
     const d = S.data;

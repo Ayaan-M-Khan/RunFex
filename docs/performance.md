@@ -13,6 +13,16 @@ Measured on 2026-12-26, before and after the changes below, on a shared 4-core L
 
 The dashboard lists more than it did in the "after" column (up to 250 each of running, queued, scheduled and pinned tasks), because the old single limit hid pinned tasks behind running ones.
 
+Measured again on 2026-12-26 after the Statistics period, backups and history work was added (same script, same kind of machine, quieter this time, so compare with "after" only for order of size):
+
+| Tasks | Dashboard | Statistics | Automations list | Over time, 30 days | Over time, 12 months | Task history file |
+|---|---|---|---|---|---|---|
+| 500 | 15 ms | 3 ms | 1.4 ms | 5 ms | 10 ms | 5 ms |
+| 25,000 | 46 ms | 84 ms | 14 ms | 143 ms | 331 ms | 262 ms |
+| 100,000 | 137 ms | 375 ms | 54 ms | 694 ms | 1,868 ms | 1,167 ms |
+
+"Over time" is not part of the dashboard's refresh. It is asked for when Statistics opens or you change the period, and kept for a minute. Most of its time goes to reading AI team steps, 12 KB a task here.
+
 What made the difference:
 
 - **Results aren't read for lists.** A result can be 100,000 characters. The dashboard only asks whether there is one.
