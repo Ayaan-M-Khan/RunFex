@@ -151,7 +151,7 @@ export function apiRoutes(app) {
 
   app.post('/api/integrations', async (req, res) => {
     const { adapter: adapterId, name, secret, budget_usd } = req.body ?? {};
-    const adapter = adapters[adapterId];
+    const adapter = typeof adapterId === 'string' && Object.hasOwn(adapters, adapterId) ? adapters[adapterId] : null;
     if (!adapter || adapter.kind === 'builtin') throw new HttpError(400, 'Choose a tool from the list.');
     if (adapter.kind === 'local' && connectedRow(adapter.id)) throw new HttpError(409, `${adapter.name} is already connected. It’s in the sidebar.`);
     const clean = { name: cleanName(name ?? adapter.name), budget: cleanBudget(budget_usd) };
@@ -373,7 +373,9 @@ export function apiRoutes(app) {
   // The card also shows usage stats on the runner's page (cloud-stats.js), so every answer carries both.
   const syncView = () => ({ ...cloudSyncView(), stats: cloudStatsView() });
   app.get('/api/cloud-sync', (req, res) => res.json(syncView()));
+  // Turning it on sends out a copy of everything, so like downloading a backup it asks for your password again.
   app.post('/api/cloud-sync/enable', async (req, res) => {
+    await checkPassword(req.user.id, req.body?.password);
     await enableCloudSync({ passphrase: req.body?.passphrase, device: req.body?.device, newPassphrase: req.body?.new_passphrase === true });
     res.json(syncView());
   });

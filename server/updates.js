@@ -17,6 +17,7 @@ import { db, getRaw, setRaw, notify } from './db.js';
 import { resolveCli, runCli } from './local/cli.js';
 import { APP_VERSION } from './version.js';
 import { HttpError, nowIso } from './util.js';
+import { readLimitedText } from './http-limits.js';
 
 export const REPO = 'Ayaan-M-Khan/RunFex';
 // Keep historical release aliases after the repository rename. Query the current repository by default.
@@ -72,7 +73,7 @@ async function latestRelease(fetchImpl, gh) {
     redirect: 'error',
     signal: AbortSignal.timeout(15_000),
   });
-  if (res.ok) return { release: await res.json(), via: 'web' };
+  if (res.ok) return { release: JSON.parse(await readLimitedText(res, 5 * 1024 * 1024)), via: 'web' };
   if (res.status === 404) {
     const r = await gh(['api', `repos/${REPO}/releases/latest`]);
     if (r?.code === 0) {

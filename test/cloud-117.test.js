@@ -335,10 +335,10 @@ test('over HTTP: the status bar’s line, the stats switch, and a change you mak
   assert.equal((await call('POST', '/api/auth/setup', { username: 'tester', password: 'a long test password', setupCode: app.setupCode })).status, 200);
   assert.deepEqual((await call('GET', '/api/state')).body.cloud_sync, { enabled: false });
 
-  const mismatch = await call('POST', '/api/cloud-sync/enable', { passphrase: PASS });
+  const mismatch = await call('POST', '/api/cloud-sync/enable', { password: 'a long test password', passphrase: PASS });
   assert.equal(mismatch.status, 409, 'the newest copy uses the other passphrase');
   assert.ok(mismatch.body.error.startsWith(cs.MISMATCH));
-  const on = await call('POST', '/api/cloud-sync/enable', { passphrase: PASS, device: 'Desk PC', new_passphrase: true });
+  const on = await call('POST', '/api/cloud-sync/enable', { password: 'a long test password', passphrase: PASS, device: 'Desk PC', new_passphrase: true });
   assert.equal(on.status, 200, JSON.stringify(on.body));
   assert.equal(on.body.enabled, true);
   assert.equal(on.body.stats.enabled, true, 'the card gets usage stats with cloud sync');

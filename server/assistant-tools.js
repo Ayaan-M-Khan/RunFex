@@ -313,10 +313,23 @@ export function mentionsFolder(said, folder) {
  */
 export function toolsForConversation(tools, personTexts) {
   const said = personTexts.map(normFolder).join('\n');
-  return tools.map((t) => (t.name !== 'start_claude_task' ? t : {
+  // Running a task again works in that task's folder, so it follows the same rule.
+  const folderOf = {
+    start_claude_task: (input) => (typeof input?.folder === 'string' ? input.folder.trim() : ''),
+    retry_claude_task: (input) => {
+      try {
+        const d = JSON.parse(db.prepare('SELECT detail FROM tasks WHERE id = ?').get(id(input?.task_id, 'task_id'))?.detail ?? 'null');
+        return typeof d?.folder === 'string' ? d.folder : '';
+      } catch (err) {
+        if (err instanceof ToolInputError) throw err;
+        return '';
+      }
+    },
+  };
+  return tools.map((t) => (!Object.hasOwn(folderOf, t.name) ? t : {
     ...t,
     run(input) {
-      const folder = typeof input?.folder === 'string' ? input.folder.trim() : '';
+      const folder = folderOf[t.name](input);
       if (folder && !mentionsFolder(said, normFolder(folder))) {
         throw new ToolInputError('For safety, a task in a folder starts from the chat only when you’ve written that folder’s path in this conversation yourself. Ask the person to type the folder’s full path, or start the task from the Tasks page.');
       }

@@ -19,9 +19,20 @@ const exists = (p) => {
 
 const expandHome = (p) => p.replace(/^~(?=$|[\\/])/, os.homedir()).replace(/%([A-Z_]+)%/gi, (m, v) => process.env[v] ?? m);
 
+// Only full paths: a relative entry (".") would mean whatever folder a program happens to run in.
 function pathDirs() {
-  return (process.env.PATH ?? process.env.Path ?? '').split(path.delimiter).filter(Boolean);
+  return (process.env.PATH ?? process.env.Path ?? '').split(path.delimiter).filter((d) => path.isAbsolute(d));
 }
+
+/**
+ * A Windows program by its full path in System32. Started by name alone, Windows looks in the folder the program is to
+ * run in before the system's, so a file of the same name in a project folder would run instead.
+ */
+export const systemExe = (name, { win = IS_WIN, root = process.env.SystemRoot } = {}) =>
+  (win ? path.win32.join(root && path.win32.isAbsolute(root) ? root : 'C:\\Windows', 'System32', name) : name);
+
+/** For programs run in one of your folders: Windows then finds the commands they start on PATH, never in that folder. */
+export const NO_FOLDER_PROGRAMS = Object.freeze({ NoDefaultCurrentDirectoryInExePath: '1' });
 
 /** Every match on PATH, in order. On Windows only real programs and .cmd launchers count, not npm's sh scripts. */
 export function findAllOnPath(name) {
@@ -120,7 +131,7 @@ export function childEnv(extra = {}) {
 export function killTree(child) {
   if (!child || child.exitCode != null || child.killed) return;
   if (IS_WIN && child.pid) {
-    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+    spawn(systemExe('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
   } else {
     child.kill('SIGTERM');
   }
@@ -216,9 +227,9 @@ export function openConsole(command, args, { title = 'RunFex', cwd = os.homedir(
   if (!IS_WIN) return false;
   const line = [command, ...args].map(quoteWin).join(' ');
   const script = `title ${title.replace(/[&|<>^"]/g, '')} & ${line} & echo. & echo You can close this window now.`;
-  const child = spawn('cmd.exe', ['/d', '/s', '/k', `"${script}"`], {
+  const child = spawn(systemExe('cmd.exe'), ['/d', '/s', '/k', `"${script}"`], {
     cwd,
-    env: childEnv(),
+    env: childEnv(NO_FOLDER_PROGRAMS),
     detached: true,
     stdio: 'ignore',
     windowsHide: false,

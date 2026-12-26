@@ -1848,7 +1848,7 @@ const VIEWS = {
     } else if (x.two_factor) {
       twoStep = `<p class="muted small">Signing in with your password also needs a code from your authenticator app. ${plural(x.recovery_left ?? 0, 'recovery code')} left.</p>
         ${S.secForm === '2fa-off' || S.secForm === '2fa-recovery' ? `<form class="form sec-inline" data-form="${S.secForm}">
-          <div class="form-row">${pwField('tf-pass', 'password', 'Your password', 'current-password')}${S.secForm === '2fa-off' ? '<div class="field"><label for="tf-code">Code or recovery code</label><input class="input" id="tf-code" name="code" inputmode="text" autocomplete="one-time-code" required maxlength="16"></div>' : ''}</div>
+          <div class="form-row">${pwField('tf-pass', 'password', 'Your password', 'current-password')}<div class="field"><label for="tf-code">Code or recovery code</label><input class="input" id="tf-code" name="code" inputmode="text" autocomplete="one-time-code" required maxlength="16"></div></div>
           <div class="form-actions"><button class="btn ${S.secForm === '2fa-off' ? 'danger' : 'primary'}" type="submit">${S.secForm === '2fa-off' ? 'Turn off two-step verification' : 'Make new recovery codes'}</button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div>
           ${S.secForm === '2fa-recovery' ? '<p class="fine">Your old recovery codes stop working.</p>' : ''}
           <div class="error-text" data-error></div></form>`
@@ -2629,6 +2629,7 @@ function cloudSetupForm(c) {
       <div class="field"><label for="cs-pass2">Passphrase again</label><input class="input" id="cs-pass2" name="confirm" type="password" autocomplete="new-password" required></div>
     </div>
     <div class="field"><label for="cs-device">Name for this computer</label><input class="input" id="cs-device" name="device" maxlength="80" value="${esc(c.device)}"></div>
+    ${pwField('cs-account', 'password', 'Your RunFex password', 'current-password')}
     <p class="fine">${from ? `Use the passphrase you chose on <b>${esc(from)}</b>, so your computers share one set of copies.` : `At least ${c.min_passphrase} characters. Use the same passphrase on your other computers.`} RunFex can’t recover it, and without it the copies in the cloud can’t be opened, so keep it somewhere safe.</p>
     <label class="switch" data-mismatch hidden><span><span class="switch-label">Start over with this passphrase</span><span class="faint small">Only if you’ve lost the old one. Copies made with the old one stay in the runner but won’t open with this one, so use this one on your other computers from now on.</span></span><input type="checkbox" name="new_passphrase"></label>
     <div class="form-actions"><button class="btn primary" type="submit">${ICON.shield}Turn on and back up</button><button class="btn ghost" type="button" data-action="cloud-setup-cancel">Cancel</button></div>
@@ -4291,7 +4292,7 @@ function teamTimeline(t) {
         ? (s.verdict === 'approve' ? 'Approved' : s.verdict === 'pass' ? 'Passed' : s.verdict === 'fail' ? 'Failed' : 'Asked for changes') : st.text;
       // A step that's working shows how long it has been at it, kept up to date while the panel is open.
       const since = s.status === 'running' && s.started_at ? ` · <span data-since="${esc(s.started_at)}">${esc(dur(Date.now() - Date.parse(s.started_at)))}</span>` : '';
-      return `<li class="tl ${s.status}">
+      return `<li class="tl ${esc(s.status)}">
         <span class="tl-dot">${st.icon ? ICON[st.icon] : '<span class="spin"></span>'}</span>
         <div class="min0">
           <div class="tl-head">${s.role === 'check' ? `<span class="logo xs hue-brand">${ICON.check}</span>` : engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.role === 'check' ? 'RunFex runs your command' : s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' || s.verdict === 'fail' || s.status === 'waiting' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
@@ -4576,7 +4577,7 @@ const FORMS = {
     await loadSecurity();
   },
   async '2fa-recovery'(fd) {
-    const r = await api('/api/security/2fa/recovery', { method: 'POST', body: { password: fd.password } });
+    const r = await api('/api/security/2fa/recovery', { method: 'POST', body: { code: fd.code, password: fd.password } });
     S.secForm = null;
     S.secCodes = r.recovery_codes;
     await loadSecurity();
@@ -4617,7 +4618,7 @@ const FORMS = {
     if (fd.passphrase !== fd.confirm) throw new Error('The two passphrases don’t match.');
     let r;
     try {
-      r = await api('/api/cloud-sync/enable', { method: 'POST', body: { passphrase: fd.passphrase, device: fd.device, new_passphrase: fd.new_passphrase === 'on' } });
+      r = await api('/api/cloud-sync/enable', { method: 'POST', body: { password: fd.password, passphrase: fd.passphrase, device: fd.device, new_passphrase: fd.new_passphrase === 'on' } });
     } catch (err) {
       // The copies already there use another passphrase: offer to start over, rather than quietly splitting your computers.
       const over = form.querySelector('[data-mismatch]');

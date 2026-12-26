@@ -282,7 +282,8 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
   const title = row.title === 'New conversation' ? text.replace(/\s+/g, ' ').trim().slice(0, 70) : row.title;
 
   // Only what the person typed counts as their words (tool results come back as user turns too, as arrays).
-  const personTexts = messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content);
+  // Nor do messages that came from a backup file, which anyone could have written.
+  const personTexts = messages.filter((m) => m.role === 'user' && !m.imported && typeof m.content === 'string').map((m) => m.content);
   const tools = toolsForConversation([...READ_TOOLS, ...ACTION_TOOLS], personTexts);
   const system = `${SYSTEM}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`;
 

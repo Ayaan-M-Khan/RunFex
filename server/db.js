@@ -4,9 +4,21 @@ import path from 'node:path';
 import { nowIso } from './util.js';
 
 export const DATA_DIR = path.resolve(process.env.ACC_DATA_DIR || 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
+// Only your own account may look inside (Windows keeps app data private to you already).
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 
-export const db = new DatabaseSync(process.env.ACC_DB_PATH || path.join(DATA_DIR, 'acc.db'));
+const DB_FILE = process.env.ACC_DB_PATH || path.join(DATA_DIR, 'acc.db');
+export const db = new DatabaseSync(DB_FILE);
+if (process.platform !== 'win32') {
+  // SQLite gives its -wal and -shm files the database's own permissions; ones left by an earlier run are set too.
+  for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) {
+    try {
+      fs.chmodSync(f, 0o600);
+    } catch {
+      /* not there, or a file system without permissions */
+    }
+  }
+}
 
 db.exec(`
 PRAGMA journal_mode = WAL;

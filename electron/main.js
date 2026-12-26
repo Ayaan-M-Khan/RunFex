@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder, moveProfile } from './migrate.js';
 import { startInstaller, startInstalledCopy } from './launch.js';
-import { guardNavigation } from './navigation.js';
+import { guardNavigation, guardPermissions } from './navigation.js';
+import { systemExe } from '../server/local/cli.js';
 import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from './identity.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,7 +38,7 @@ const realPath = (p) => {
 const INSTALL_DIR = (() => {
   if (process.platform !== 'win32' || !app.isPackaged) return null;
   try {
-    const dir = parseInstallLocation(execFileSync('reg', ['query', INSTALL_KEY, '/v', 'InstallLocation'], { encoding: 'utf8', windowsHide: true, timeout: 5000 }));
+    const dir = parseInstallLocation(execFileSync(systemExe('reg.exe'), ['query', INSTALL_KEY, '/v', 'InstallLocation'], { encoding: 'utf8', windowsHide: true, timeout: 5000 }));
     return dir ? realPath(dir) : null;
   } catch {
     return null;
@@ -133,12 +134,12 @@ moveDataFromOldName();
  */
 function syncInstalledAppsEntry() {
   if (!mayManageInstalledWindowsIntegration()) return;
-  execFile('reg', ['query', UNINSTALL_KEY], { windowsHide: true }, (err, out) => {
+  execFile(systemExe('reg.exe'), ['query', UNINSTALL_KEY], { windowsHide: true }, (err, out) => {
     if (err) return; // installed some other way: leave it alone
     const want = { DisplayName: `RunFex ${app.getVersion()}`, DisplayVersion: app.getVersion() };
     for (const [name, value] of Object.entries(want)) {
       const has = new RegExp(String.raw`\s${name}\s+REG_SZ\s+(.*)`).exec(out)?.[1]?.trim();
-      if (has !== value) execFile('reg', ['add', UNINSTALL_KEY, '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true }, () => {});
+      if (has !== value) execFile(systemExe('reg.exe'), ['add', UNINSTALL_KEY, '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true }, () => {});
     }
   });
 }
@@ -408,6 +409,7 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     }
 
     // Links to other sites open in the default browser, never inside the app window.
+    guardPermissions(win.webContents.session, origin);
     guardNavigation(win.webContents, origin, (url) => shell.openExternal(url));
 
     // If the page's scripts didn't load (Windows pauses the network around sleep, and a load caught in that fails), the

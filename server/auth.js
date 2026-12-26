@@ -17,7 +17,7 @@ import { HttpError, nowIso } from './util.js';
 import { APP_VERSION } from './version.js';
 import { findRecovery, newRecoveryCodes, newSecret, otpauthUri, qrSvg, verifyCode } from './totp.js';
 import {
-  cancelGoogleFlow, callbackPage, finishGoogleFlow, googleStatus, pollGoogleFlow, removeGoogleClient, saveGoogleClient, startGoogleFlow,
+  cancelGoogleFlow, callbackPage, endGoogleFlows, finishGoogleFlow, googleStatus, pollGoogleFlow, removeGoogleClient, saveGoogleClient, startGoogleFlow,
 } from './google-auth.js';
 
 const scrypt = promisify(crypto.scrypt);
@@ -114,6 +114,16 @@ function setCookie(req, res, value, maxAgeSec) {
   // Secure over HTTPS, and always when ACC_SECURE_COOKIE=1 (a server reached over the network behind HTTPS).
   if (req.secure || process.env.ACC_SECURE_COOKIE === '1') parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
+}
+
+const FLOW_COOKIE = 'acc_google_flow';
+/** Answers with Google's address; the browser that started keeps a cookie to finish with (Lax: Google sends it back). */
+function sendGoogleFlow(req, res, { browser, ...flow }) {
+  if (browser) {
+    const secure = req.secure || process.env.ACC_SECURE_COOKIE === '1' || /^https:/i.test(process.env.ACC_PUBLIC_URL ?? '');
+    res.setHeader('Set-Cookie', `${FLOW_COOKIE}=${browser}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600${secure ? '; Secure' : ''}`);
+  }
+  res.json(flow);
 }
 
 /** A short, readable description of where a session is, from its browser's user agent. */
@@ -228,6 +238,11 @@ function checkSecondFactor(user, code) {
 }
 
 const userRow = (id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+/** The account still has the password and authenticator it had when `row` was read. */
+const sameCredentials = (row) => {
+  const now = userRow(row.id);
+  return Boolean(now) && now.pass_hash === row.pass_hash && now.totp_secret_enc === row.totp_secret_enc;
+};
 
 /** A second-factor challenge after a right password or a Google sign-in; it lasts 5 minutes and allows 5 tries. */
 function newChallenge(userId, remember, via) {
@@ -255,6 +270,7 @@ async function requirePassword(user, password) {
     failed(user.id);
     throw new HttpError(403, 'That password isn’t right.');
   }
+  if (!sameCredentials(user)) throw new HttpError(409, 'Your sign-in settings just changed. Try again.');
 }
 
 // ── Public routes: status, setup, sign-in, Google ────────────────────────────────────────────────────────────────
@@ -293,7 +309,12 @@ export function authRoutes(app) {
       failed(who);
       throw new HttpError(401, 'Username or password is incorrect.');
     }
-    if (needsRehash(row.pass_hash)) db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(await hashPassword(password), row.id);
+    if (needsRehash(row.pass_hash)) {
+      const redone = await hashPassword(password);
+      if (db.prepare('UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?').run(redone, row.id, row.pass_hash).changes) row.pass_hash = redone;
+    }
+    // Checking takes a moment: a password or two-step change made meanwhile counts, not what was true before it.
+    if (!sameCredentials(row)) throw new HttpError(401, 'Your sign-in settings changed. Sign in again.');
     if (row.totp_secret_enc) {
       return res.json({ ok: true, twoFactor: true, challenge: newChallenge(row.id, Boolean(remember), 'password') });
     }
@@ -339,10 +360,10 @@ export function authRoutes(app) {
   // Google: start from the sign-in page, finish in the browser, collect the session in the window that started it.
   app.post('/api/auth/google/start', (req, res) => {
     throttle(`google:${req.ip}`, 20);
-    res.json(startGoogleFlow(req, { purpose: 'login', remember: Boolean(req.body?.remember) }));
+    sendGoogleFlow(req, res, startGoogleFlow(req, { purpose: 'login', remember: Boolean(req.body?.remember) }));
   });
   app.get('/api/auth/google/callback', async (req, res) => {
-    const out = await finishGoogleFlow({ state: req.query.state, code: req.query.code, error: req.query.error });
+    const out = await finishGoogleFlow({ state: req.query.state, code: req.query.code, error: req.query.error, browser: parseCookies(req.headers.cookie)[FLOW_COOKIE] });
     res.status(out.ok ? 200 : 400).type('html').send(callbackPage(out));
   });
   app.post('/api/auth/google/poll', (req, res) => {
@@ -397,7 +418,10 @@ export function securityRoutes(app) {
     const problem = passwordProblem(next, u.username);
     if (problem) throw new HttpError(400, problem);
     if (await verifyPassword(next, u.pass_hash)) throw new HttpError(400, 'Choose a password you haven’t used here.');
-    db.prepare('UPDATE users SET pass_hash = ?, password_changed_at = ? WHERE id = ?').run(await hashPassword(next), nowIso(), u.id);
+    const nextHash = await hashPassword(next);
+    if (!sameCredentials(u)) throw new HttpError(409, 'Your sign-in settings just changed. Try again.');
+    db.prepare('UPDATE users SET pass_hash = ?, password_changed_at = ? WHERE id = ?').run(nextHash, nowIso(), u.id);
+    endGoogleFlows();
     // Everyone else signed in with the old password is signed out.
     const ended = db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(u.id, req.user.session).changes;
     notify({ kind: 'security', severity: 'info', title: 'Password changed', body: ended ? `${ended} other session${ended === 1 ? ' was' : 's were'} signed out.` : 'Your other sessions, if any, were signed out.', dedupe: `pw:${Date.now()}` });
@@ -444,7 +468,7 @@ export function securityRoutes(app) {
     const u = userRow(req.user.id);
     if (!u.totp_secret_enc) throw new HttpError(400, 'Two-step verification is already off.');
     await requirePassword(u, req.body?.password);
-    if (!checkSecondFactor(u, req.body?.code)) throw new HttpError(400, 'That code isn’t right.');
+    if (!checkSecondFactor(userRow(u.id), req.body?.code)) throw new HttpError(400, 'That code isn’t right.');
     db.prepare('UPDATE users SET totp_secret_enc = NULL, totp_last_step = NULL, recovery_hashes = NULL WHERE id = ?').run(u.id);
     notify({ kind: 'security', severity: 'warn', title: 'Two-step verification is off', body: 'Signing in now needs only your password.', dedupe: `2fa-off:${Date.now()}` });
     res.json({ ok: true });
@@ -454,7 +478,13 @@ export function securityRoutes(app) {
     const u = userRow(req.user.id);
     if (!u.totp_secret_enc) throw new HttpError(400, 'Turn on two-step verification first.');
     await requirePassword(u, req.body?.password);
+    // New codes can turn two-step verification off, so making them needs the second step too.
+    if (!checkSecondFactor(userRow(u.id), req.body?.code)) {
+      failed(u.id);
+      throw new HttpError(400, 'That code isn’t right.');
+    }
     const { codes, hashes } = newRecoveryCodes();
+    notify({ kind: 'security', severity: 'info', title: 'New recovery codes were made', body: 'The old ones no longer work. If this wasn’t you, change your password.', dedupe: `recovery-new:${Date.now()}` });
     db.prepare('UPDATE users SET recovery_hashes = ? WHERE id = ?').run(JSON.stringify(hashes), u.id);
     res.json({ ok: true, recovery_codes: codes });
   });
@@ -467,6 +497,7 @@ export function securityRoutes(app) {
     if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
     await requirePassword(u, req.body?.password);
     saveGoogleClient(req.body ?? {});
+    endGoogleFlows();
     res.json(googleStatus(req.user.id));
   });
   app.delete('/api/security/google-client', async (req, res) => {
@@ -475,6 +506,7 @@ export function securityRoutes(app) {
     if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
     await requirePassword(u, req.body?.password);
     removeGoogleClient();
+    endGoogleFlows();
     res.json(googleStatus(req.user.id));
   });
   // Linking asks for your password: a linked Google account can sign in and set a new password without the old one.
@@ -483,12 +515,13 @@ export function securityRoutes(app) {
     const u = userRow(req.user.id);
     if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
     await requirePassword(u, req.body?.password);
-    res.json(startGoogleFlow(req, { purpose: 'link', userId: u.id }));
+    sendGoogleFlow(req, res, startGoogleFlow(req, { purpose: 'link', userId: u.id }));
   });
   app.post('/api/security/google/unlink', async (req, res) => {
     const u = userRow(req.user.id);
     await requirePassword(u, req.body?.password);
     db.prepare('UPDATE users SET google_sub = NULL, google_email = NULL WHERE id = ?').run(u.id);
+    endGoogleFlows();
     res.json(googleStatus(u.id));
   });
 }

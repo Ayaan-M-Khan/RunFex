@@ -259,7 +259,7 @@ test('over HTTP: signed in, and restoring asks for your password', async (t) => 
   };
   assert.equal((await call('GET', '/api/cloud-sync')).status, 401);
   assert.equal((await call('POST', '/api/auth/setup', { username: 'tester', password: 'a long test password', setupCode: app.setupCode })).status, 200);
-  const on = await call('POST', '/api/cloud-sync/enable', { passphrase: PASS, device: 'Desk PC' });
+  const on = await call('POST', '/api/cloud-sync/enable', { password: 'a long test password', passphrase: PASS, device: 'Desk PC' });
   assert.equal(on.status, 200, JSON.stringify(on.body));
   assert.equal(on.body.enabled, true);
   assert.equal(on.body.last_error, null);

@@ -416,7 +416,7 @@ function context(d, parts) {
 export function verdictOf(text) {
   const m = String(text ?? '').match(/VERDICT\W{0,3}\s*(APPROVE|CHANGES)/i);
   if (m) return m[1].toUpperCase() === 'APPROVE' ? 'approve' : 'changes';
-  return /\n\s*\d+[.)]\s|problem|issue|bug|missing|incorrect|wrong/i.test(String(text ?? '')) ? 'changes' : 'approve';
+  return /\n[ \t]*\d+[.)]\s|problem|issue|bug|missing|incorrect|wrong/i.test(String(text ?? '')) ? 'changes' : 'approve';
 }
 
 async function runStage(engineId, { system, prompt, access, folder, signal }) {
@@ -739,7 +739,7 @@ export function teamView(t) {
     folder: d.folder ?? null,
     mode: d.mode ?? 'team',
     check: d.check?.command ?? null,
-    stages: d.stages.map(({ key, label, role, engine, engine_label, status, started_at, finished_at, verdict, note, error }) => ({ key, label, role, engine, engine_label, status, started_at, finished_at, verdict, note, error })),
+    stages: (Array.isArray(d.stages) ? d.stages : []).map(({ key, label, role, engine, engine_label, status, started_at, finished_at, verdict, note, error }) => ({ key, label, role, engine, engine_label, status, started_at, finished_at, verdict, note, error })),
   };
 }
 

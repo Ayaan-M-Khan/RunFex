@@ -29,9 +29,11 @@ export function snippet(text, q, width = 140) {
 /** The text of a conversation's messages (what you wrote and what the AI answered), without tool calls. */
 function conversationText(messages) {
   const out = [];
-  for (const m of parse(messages) ?? []) {
+  const list = parse(messages);
+  for (const m of Array.isArray(list) ? list : []) {
+    if (!m) continue;
     if (typeof m.content === 'string') out.push(m.content);
-    else for (const b of m.content ?? []) if (b?.type === 'text' && typeof b.text === 'string') out.push(b.text);
+    else for (const b of Array.isArray(m.content) ? m.content : []) if (b?.type === 'text' && typeof b.text === 'string') out.push(b.text);
   }
   return out.join('\n');
 }

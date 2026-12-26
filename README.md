@@ -413,7 +413,7 @@ The sign-in page asks for your username and password, or offers **Continue with 
 - **Two-step verification.**
   - Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and others), or type in the key.
   - Signing in with your password then also needs the 6-digit code. Each code works once.
-  - You get ten recovery codes (like `7KQ4-M2XP-R9TB`), each working once, for when you don't have your phone. They're shown once, and only salted scrypt hashes of them are kept.
+  - You get ten recovery codes (like `7KQ4-M2XP-R9TB`), each working once, for when you don't have your phone. They're shown once, and only salted scrypt hashes of them are kept. Making new ones asks for your password and a code.
   - The authenticator secret is encrypted on this computer.
 - **Sign in with Google.** Google needs to know which app is asking, so you register the app once in your own Google Cloud account (free):
   1. Open [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials) and pick or create a project.
@@ -423,6 +423,7 @@ The sign-in page asks for your username and password, or offers **Continue with 
 - **How Google sign-in works:**
   - Google's page opens in your normal browser, because Google doesn't allow sign-in inside app windows. You pick your account there, and the app window signs you in.
   - It uses the authorization code flow with PKCE, a one-time state and nonce, and a direct code exchange with Google. It checks the ID token's RS256 signature against Google's published keys, and the issuer, audience, expiry and verified email.
+  - Without `ACC_PUBLIC_URL`, it can be started only on the computer RunFex runs on. With it, sign-in must finish in the browser that started it.
   - A Google account signs in only once it's linked to your account here; it never creates one. The browser tab that finishes sign-in never holds a session.
   - When two-step verification is on, signing in with Google asks for its code too.
   - **Forgot your password?** Right after signing in with Google (and its code, when two-step is on), you can set a new one without the old one.
@@ -433,7 +434,7 @@ The sign-in page asks for your username and password, or offers **Continue with 
   - Sign-in is limited to 10 tries per address per 15 minutes, and 20 wrong passwords lock the account for 15 minutes.
   - A wrong username takes as long to reject as a wrong password, and made-up usernames lock out the same way, so usernames can't be probed.
   - Wrong webhook (ingest) tokens are limited per address too.
-  - Downloading your data, restoring a backup and deleting everything each ask for your password again.
+  - Downloading your data, turning on cloud sync, restoring a backup and deleting everything each ask for your password again.
   - Running the server for other computers (`HOST=0.0.0.0`) over plain HTTP prints a warning: put it behind HTTPS and set `ACC_TRUST_PROXY=1` or `ACC_SECURE_COOKIE=1`, so the sign-in cookie is only sent over HTTPS.
   - Each new sign-in, password change and two-step change raises a **Sign-in and security** alert.
 
@@ -477,11 +478,12 @@ The interface loads nothing from other sites. Its typeface (Inter, SIL Open Font
 - Passwords are stored as salted scrypt hashes; sign-in is rate-limited per address and per account; session cookies are HttpOnly and SameSite=Strict (and Secure over HTTPS). Changing the password, turning off two-step verification, unlinking Google and erasing all data each ask for the password again.
 - Responses carry `Permissions-Policy` (no camera, microphone or location), `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, and API responses aren't cached.
 - The interface makes no requests to other sites: fonts and the chart library ship with the app.
-- Git tasks: the AI apps' own permission rules allow git and nothing else, and refuse `git reset`, `git clean` and history rewrites; they match command names, not flags. The push check is a git hook set through the environment of that one run (`GIT_CONFIG_COUNT` → `core.hooksPath`, `server/local/git-guard.js`), so nothing in your repository or git settings changes. These limits stop mistakes, not a determined program: `git push --no-verify` skips hooks, so the task's instructions forbid it and Claude Code refuses it up front, but GitHub Copilot's rules can't tell it apart from a normal push.
+- Git tasks: the AI apps' own permission rules allow the everyday git commands (status, diff, add, commit, pull, push, branches, merge, stash, tags and the like) and nothing else, and refuse `git reset`, `git clean` and history rewrites; they match command names, not flags. The push check is a git hook set through the environment of that one run (`GIT_CONFIG_COUNT` → `core.hooksPath`, `server/local/git-guard.js`), so nothing in your repository or git settings changes. These limits stop mistakes, not a determined program: `git push --no-verify` skips hooks, so the task's instructions forbid it and Claude Code refuses it up front, but GitHub Copilot's rules can't tell it apart from a normal push.
 - Prompt injection: text from other programs (task results, session titles, files) can try to steer an AI. Beyond telling the AIs to treat it as data, the riskiest action is blocked in code: the chat can start a task in a folder (which can change files or run git) only for a folder path you typed in that conversation yourself. Tested live with a planted "force-push this repository" instruction: nothing started.
 - AI apps are started without a shell (prompts can't become commands) and without RunFex's own settings in their environment (`ACC_*`, such as `ACC_MASTER_KEY`). The app's functions reach them through a per-run bridge with a random token that stops working when the run ends.
 - AI apps run as your Windows user, so whatever their own rules allow them to read, they can read; RunFex limits each run to the access the task needs (none, read, edit, or git) in the folder you chose. Keep API keys in RunFex (encrypted at rest) rather than in plain files in folders you give to AI tasks.
-- Restoring a backup replaces everything, so it asks for your password again, like erasing.
+- Claude Code runs with your own settings only (`--setting-sources user`), never a folder's `.claude/settings.json`, which can hold commands to run. It's told to read the folder's `CLAUDE.md` itself. Cursor has no such option, so it isn't used in a folder whose Cursor or Claude settings define hooks; another AI takes over.
+- Restoring a backup replaces everything, so it asks for your password again, like erasing. What the file holds is checked first: a restored task runs the goal it shows, restored messages never count as folder paths you typed, and network folders (`\\server\share`), impossible numbers and damaged rows are left out.
 - **The AI team's check** is the one place RunFex runs a program in your folder, and only the command you typed for that folder: no AI can set or change it, an AI team the chat starts has no folder (so no check), and the command runs without a shell. It does run the project's code, including the AI's changes, so it's off until you choose a command, and when the AI changed a file that decides what the command runs, the team waits for your OK. The check's output goes to the AIs as data, with instructions to treat it that way.
 - **What a task changed** is worked out by reading files, never by running git or anything else in the folder, so a repository's own settings (hooks, filters, `fsmonitor`) can't make RunFex run a program. Links and junctions are never followed out of the folder, and only the files' differences are kept, on this computer.
 - **Put back** writes only files it recorded for that task, only inside the task's folder, and only when each file is still exactly as the task left it. Recorded paths that could lead out of the folder (`..`, links, junctions, drive or stream names) or into `.git` are refused, and a backup can't supply what Put back writes.

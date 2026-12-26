@@ -89,7 +89,7 @@ export function describeSchedule(s) {
 function clean({ name, prompt, mode, schedule, folder }) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give it a name of 1–80 characters.');
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) throw new HttpError(400, 'Write what it should do, up to 4,000 characters.');
-  if (!MODES[mode]) throw new HttpError(400, 'Choose how it runs.');
+  if (typeof mode !== 'string' || !Object.hasOwn(MODES, mode)) throw new HttpError(400, 'Choose how it runs.');
   // An assistant task or an AI team can work in a folder (a git request there runs git); Ask all gives a text result.
   return { name: name.trim(), prompt: prompt.trim(), mode, schedule: cleanSchedule(schedule), folder: mode === 'compare' ? null : cleanFolder(folder) };
 }

@@ -1,4 +1,5 @@
 import { AdapterError, addDays } from '../util.js';
+import { readLimitedText } from '../http-limits.js';
 
 const BASE = 'https://api.openai.com/v1/organization';
 const dayOfUnix = (s) => new Date(s * 1000).toISOString().slice(0, 10);
@@ -49,10 +50,15 @@ async function getPages(path, params, key, fetchImpl = fetch) {
       throw new AdapterError('OpenAI rejected the key. Usage and costs need an Admin key (sk-admin…) from your organization settings.');
     if (res.status === 429) throw new AdapterError('OpenAI rate-limited the request. It will retry on the next sync.');
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
+      const body = await readLimitedText(res, 64 * 1024).catch(() => '');
       throw new AdapterError(`OpenAI returned an error (${res.status}): ${body.slice(0, 200)}`);
     }
-    const json = await res.json();
+    let json;
+    try {
+      json = JSON.parse(await readLimitedText(res, 16 * 1024 * 1024));
+    } catch {
+      throw new AdapterError('OpenAI sent a reply that couldn’t be read. It will retry on the next sync.');
+    }
     out.push(...(json.data ?? []));
     if (!json.has_more || !json.next_page) break;
     page = json.next_page;

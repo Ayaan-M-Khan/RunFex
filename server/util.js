@@ -68,6 +68,11 @@ export function failureLimiter({ max = 20, windowMs = 15 * 60_000 } = {}) {
   };
 }
 
+/** The most tokens or requests one row may report. Far above real use, and low enough that totals always stay exact. */
+export const COUNT_MAX = 1e12;
+/** A reported count, or null when it isn't one the app can keep. */
+export const cleanCount = (v) => (typeof v === 'number' && v >= 0 && v <= COUNT_MAX ? v : null);
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);

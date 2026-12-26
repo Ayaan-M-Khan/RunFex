@@ -9,7 +9,7 @@ import { runDueAutomations } from './automations.js';
 import { sendDueReminders, weeklyDigest } from './reminders.js';
 import { maybeCheckForUpdate } from './updates.js';
 import { maybePrune } from './privacy.js';
-import { AdapterError, addDays, nowIso, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
+import { AdapterError, addDays, cleanCount, nowIso, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
 import { stillBlocked } from './blocked.js';
 import { parseTask, upsertTask } from './ingest.js';
 import { maybeCloudSync } from './cloud-sync.js';
@@ -136,8 +136,8 @@ async function runSync(id) {
          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const r of out.rows) {
-        ins.run(id, r.day, r.model ?? '', source, r.input_tokens ?? null, r.output_tokens ?? null, r.cache_read_tokens ?? null,
-          r.cache_write_tokens ?? null, r.requests ?? null, r.cost_usd ?? null);
+        ins.run(id, r.day, r.model ?? '', source, cleanCount(r.input_tokens), cleanCount(r.output_tokens), cleanCount(r.cache_read_tokens),
+          cleanCount(r.cache_write_tokens), cleanCount(r.requests), r.cost_usd ?? null);
       }
       const privacy = getSettings().privacy ?? {};
       if (out.sessions && privacy.read_sessions !== false) saveSessions(id, out.sessions, Date.now(), { titles: privacy.session_titles !== false, label: row.name });
