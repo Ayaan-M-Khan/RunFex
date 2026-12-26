@@ -380,3 +380,22 @@ test('backups carry pins, files and repeated messages; a restore keeps only what
   assert.equal(threadView(th.id).pinned, false);
   assert.equal(threadView(900).pinned, false);
 });
+
+test('standing instructions and attached files reach the AI together, on stdin and as an argument', async () => {
+  const { saveGeneral } = await import('../server/standing.js');
+  saveGeneral('Answer in British English.');
+  try {
+    for (const engine of ['codex', 'copilot-cli']) {
+      if (!db.prepare('SELECT 1 FROM integrations WHERE adapter = ?').get(engine)) connect(engine);
+      const t = createThread();
+      await sendMessage(t.id, 'Add up the totals', () => {}, { engine, files: cleanFiles([{ name: 'sales.csv', text: 'total\n"20"\n'.repeat(1500) }]) });
+      const { prompt } = given();
+      assert.match(prompt, /<standing_instructions>\s+For everything:\nAnswer in British English\.\s+<\/standing_instructions>/);
+      assert.equal(prompt.match(/"20"/g).length, 1500, `${engine} gets the whole file`);
+      assert.doesNotMatch(prompt, /characters left out to fit/);
+      assert.match(prompt, /Add up the totals\s*$/);
+    }
+  } finally {
+    saveGeneral('');
+  }
+});
