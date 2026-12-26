@@ -155,7 +155,7 @@ None is applied by this document. G and C numbers refer to the provider reviews 
 | 1 | `public/app.js`, two buttons in Sign-in & security (G1) | "Continue to Google" becomes "Continue with Google". "Link a Google account" becomes a plain button with no "G" | Only Google's wordings go with its button |
 | 2 | `public/app.js`, Cloud Runner button (G2) | "Sign in to your runner", with no "G". Change the README lines that name it | It opens the user's runner, not Google |
 | 3 | `public/app.js`, card title (G3) | Remove the "G" beside "Sign in with Google" | The two reviews read Google's page differently on using the "G" alone. Removing it is safe either way |
-| 4 | `README.md`, connecting accounts | Replace "the supported way to use your account" (C8) | It reads as approval by the providers |
+| 4 | `README.md`, connecting accounts | "The supported way to use your account" (C8) is already gone from this branch. Also drop "none of them offers sign-in for other apps" | The first read as approval by the providers. The second is out of date: OpenAI now offers Sign in with ChatGPT to some apps |
 | 5 | `README.md`, near the table of AI apps | Add: "RunFex is an independent project. It isn't made, endorsed or sponsored by these companies." | People see it where the names are |
 | 6 | README, About page and not-affiliated notes (C6) | Say "Cursor (now Grok Build)" where it helps, and add its new owner | Out of date |
 | 7 | `README.md`, License section | Add: "The MIT License covers the code. It doesn't grant rights to the RunFex name or logo, or to any provider's name or logo, including Google's G." | Avoids a misunderstanding |
