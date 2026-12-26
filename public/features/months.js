@@ -3,6 +3,8 @@
  * It loads when the page opens and at most once a minute after that, not with the state poll. The month you picked is
  * kept here, so a refresh or a redraw doesn't lose it. app.js passes its helpers in, as it does for the map.
  */
+import { billing } from './billing.js';
+
 const FRESH_MS = 60_000;
 const RETRY_MS = 30_000;
 const MODEL_ROWS = 10;
@@ -76,7 +78,7 @@ export function createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortD
       const sub = [x.from ? `First data ${shortDay(x.from)}` : null,
         x.counted_elsewhere ? `${x.counted_elsewhere === 'part' ? 'Partly also' : 'Also'} in the Claude API’s figures; tokens and requests are counted once` : null].filter(Boolean).join(' · ');
       return `<tr><td><a class="cell-tool" href="#tool-${x.id}">${logo(x, 'xs')}<span><b>${esc(x.name)}</b>${sub ? `<span class="faint small block">${esc(sub)}</span>` : ''}</span></a></td>
-        ${cell(fmtUsd(x.cost_usd), x.kind === 'local' ? 'In plan' : '—')}${cell(fmtNum(x.tokens))}${cell(count(x.requests))}</tr>`;
+        ${cell(fmtUsd(x.cost_usd), { plan: 'In plan', use: 'Per use' }[billing(S.data?.tools.find((a) => a.id === x.id) ?? x)] ?? '—')}${cell(fmtNum(x.tokens))}${cell(count(x.requests))}</tr>`;
     }).join('');
     const models = d.models.slice(0, MODEL_ROWS).map((m) => `<tr><td><code>${esc(m.model)}</code></td>${cell(fmtUsd(m.cost_usd))}${cell(fmtNum(m.tokens))}${cell(count(m.requests))}</tr>`).join('');
     const bare = [d.no_model.tokens ? `${fmtNum(d.no_model.tokens)} tokens` : null, d.no_model.cost_usd ? fmtUsd(d.no_model.cost_usd) : null].filter(Boolean).join(' and ');

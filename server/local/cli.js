@@ -106,10 +106,19 @@ export function resolveCli(bin, candidates = [], skip = () => false) {
 export const forgetResolved = () => resolved.clear();
 
 /**
+ * How you've set Claude Code up to sign in: a token, a cloud provider or gateway, a client certificate. Never removed,
+ * because that choice is yours, not this app's. (A token passed as a file descriptor only works in the session it was
+ * made for.) The host's own mark goes with them: without it, an address in your settings could replace the one its token
+ * is for.
+ */
+const CLAUDE_SIGN_IN = /^CLAUDE_CODE_(OAUTH_(?!.*FILE_DESCRIPTOR)|USE_(BEDROCK|VERTEX|FOUNDRY|MANTLE|ANTHROPIC_)|SKIP_\w+_AUTH$|CLIENT_(CERT|KEY)|API_KEY_HELPER_|PROVIDER_MANAGED_BY_HOST$)/;
+
+/**
  * Environment for the CLIs.
  * - MCP_CONNECTION_NONBLOCKING is always removed: with it, Claude Code answers before the app's functions connect.
- * - When this app itself runs inside a Claude Code session (as during development), that session's own variables
- *   are removed too, so the run behaves like one started from your desktop and uses your own sign-in.
+ * - When this app itself was started from a Claude Code session or an editor's terminal that Claude Code marks as its
+ *   own, that session's variables are removed too, so the run behaves like one started from your desktop. Sign-in
+ *   settings stay, and so does ANTHROPIC_BASE_URL: a gateway's token must only ever go to that gateway.
  */
 export function childEnv(extra = {}) {
   const env = { ...process.env };
@@ -119,7 +128,7 @@ export function childEnv(extra = {}) {
     // read them, and a prompt injection could make it print them.
     if (/^ACC_/i.test(k) || k === 'MERIDIAN_HANDED_OFF') delete env[k];
     else if (['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'MCP_CONNECTION_NONBLOCKING'].includes(k)) delete env[k];
-    else if (nested && (/^CLAUDE_CODE_|^CLAUDE_AGENT_SDK_|^CLAUDE_PREVIEW_|^MCP_SERVER_/.test(k) || ['CLAUDECODE', 'CLAUDE_PID', 'ANTHROPIC_BASE_URL'].includes(k))) delete env[k];
+    else if (nested && !CLAUDE_SIGN_IN.test(k) && (/^CLAUDE_CODE_|^CLAUDE_AGENT_SDK_|^CLAUDE_PREVIEW_|^MCP_SERVER_/.test(k) || ['CLAUDECODE', 'CLAUDE_PID'].includes(k))) delete env[k];
   }
   // A run the app starts shouldn't stop to update the CLI; your own use of it still updates as usual.
   env.DISABLE_AUTOUPDATER = '1';

@@ -1,0 +1,310 @@
+# AI provider terms
+
+**Last reviewed: 26 December 2026**, against RunFex 1.34.0 and the corrections listed at the end.
+
+This is an engineering review of the providers' published terms and documentation. It is not legal advice, and it does not promise that RunFex, or your use of it, meets anyone's terms. No provider was contacted, and none has reviewed or approved RunFex. Your own agreement with each provider decides what you may do.
+
+## How to read it
+
+| Status | Meaning |
+| --- | --- |
+| **Supported** | The provider's own text describes this use, with nothing further attached. |
+| **Supported with conditions** | The text allows it if you keep to the conditions given. |
+| **Unsupported** | The provider says it doesn't allow or serve it. |
+| **Requires clarification** | No page we read settles it, or pages disagree. |
+| **Requires legal review** | It turns on how a contract is read. A lawyer should answer it. |
+
+That something works is never counted as support for it.
+
+**Exact or summarised.** Pages marked † were read only through a tool that fetches a page and summarises it, often from a stored copy. Check their wording on the live page before relying on it. The others were read as raw text.
+
+## Summary
+
+| Use | Claude Code, plan | Claude Code, API key or cloud | Codex, ChatGPT plan | Codex, API key | Claude API, Anthropic and OpenAI usage APIs |
+| --- | --- | --- | --- | --- | --- |
+| Opening the app itself to sign in or resume | Supported | Supported | Supported | Supported | Doesn't apply |
+| Interactive chat | Requires clarification | Supported with conditions | Supported with conditions | Supported with conditions | Supported with conditions |
+| Background task you start | Requires clarification | Supported with conditions | Supported with conditions | Supported with conditions | Supported with conditions |
+| Scheduled run | Requires clarification | Supported with conditions | Requires clarification | Supported with conditions | Supported with conditions |
+| AI team, Ask all | Requires clarification | Supported with conditions | Requires clarification | Supported with conditions | Supported with conditions (Claude API only) |
+| Distributing RunFex | Requires legal review | Requires legal review | Requires legal review | Requires legal review | Supported with conditions |
+
+| Use | Gemini CLI, Google sign-in | Gemini CLI, API or Vertex key | Antigravity CLI | GitHub Copilot CLI | Cursor CLI |
+| --- | --- | --- | --- | --- | --- |
+| Interactive chat | Requires clarification | Supported with conditions | Supported with conditions, but see text-only use below | Supported with conditions | Requires clarification |
+| Background task you start | Requires clarification | Supported with conditions | Supported with conditions | Supported with conditions | Requires clarification |
+| Scheduled run | Requires clarification | Supported with conditions | Requires clarification | Supported with conditions | Requires clarification |
+| AI team, Ask all | Requires clarification | Supported with conditions | Supported with conditions | Supported with conditions | Requires clarification |
+| Automatic routing | Requires clarification | Supported with conditions | Supported with conditions | Supported with conditions | Requires clarification |
+| Free, open-source distribution of RunFex | Requires clarification | Supported with conditions | Supported with conditions | Supported with conditions | Requires clarification |
+| Selling RunFex, or hosting it for others | Requires legal review | Requires legal review | Requires legal review | Requires legal review | Requires legal review |
+| Personal, Google AI Pro or Ultra account | **Unsupported** by Google since 18 June 2026 | Doesn't apply | Supported with conditions | Doesn't apply | Doesn't apply |
+
+Each chat turn through an app on your computer is a run of that app's non-interactive mode, so the rules for that mode apply to chat too. The daily summary, when an AI writes it, is an unattended run: read it as a scheduled one.
+
+## What RunFex does with every app
+
+- It starts the provider's own command-line app, which you installed, and reads its output. It doesn't call a provider's service with your plan's sign-in itself.
+- It doesn't ship or modify those apps. **Install** runs the provider's own command in a window you can see.
+- You sign in inside the provider's app and finish on the provider's page. RunFex never sees that password.
+- It doesn't switch between accounts of one provider.
+- For its own runs it turns off automatic updates in Claude Code and Copilot CLI, with settings those makers document.
+- It uses names in plain text and coloured initials, not logos.
+
+## Anthropic: Claude Code
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | Claude plan sign-in, Console sign-in, API key, key helper, long-lived token, Amazon Bedrock, Google Cloud, Microsoft Foundry, gateway. |
+| Official integration | Running the CLI as a subprocess with `-p`. For products, Anthropic says developers "should use API key authentication". |
+| RunFex's mechanism | `claude -p` with documented options, only your own user settings, and RunFex's functions for that run. |
+| Interactive | Opening Claude Code to sign in or resume: **Supported**. Chat on an API key or cloud provider: **Supported with conditions**. Chat on a plan: **Requires clarification**. |
+| Background, scheduled, AI team | API key or cloud provider: **Supported with conditions**. Plan: **Requires clarification**. |
+| Distributing RunFex | **Requires legal review.** See below. |
+| Third-party interface | **Requires clarification.** No page we read names a local desktop interface that starts the user's own CLI. |
+| Credentials | **Supported with conditions.** RunFex doesn't open Claude Code's credentials file or collect a token. It asks `claude auth status` for your sign-in state, email, plan and method. |
+| Branding | **Supported with conditions.** A product may say in plain text that it runs Claude Code. It may not use the names in its own name or suggest endorsement. |
+| Usage restrictions | Usage Policy. Plan limits "assume ordinary, individual usage of Claude Code and the Agent SDK". No reselling or paying on behalf of users. No competing product. |
+| Status | Plan: **Requires clarification**. API key or cloud provider: **Supported with conditions**. Commercial Terms: **Requires legal review**. |
+
+**Why a plan isn't settled.** For it: the legal page says its limits do not "prevent an end user from signing in to the unmodified Claude Code binary with their own Claude subscription"; the documentation describes scripts and scheduled work; and a support article† says `claude -p` and third-party app usage draw from plan limits. That last one describes billing, not permission. Against it: Anthropic does not permit developers "to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users", and doesn't say whether an app like RunFex does that. Plan sign-in is "designed to support ordinary use of Claude Code and other native Anthropic applications", which RunFex isn't. The Consumer Terms bar automated access except with an API key or where Anthropic "otherwise explicitly permit[s] it". Anthropic may enforce this "without prior notice". Work you start yourself has the stronger case. Schedules, chains and teams have the weaker one.
+
+**Does RunFex "run Claude Code in a product"?** Anthropic says that "preinstalling or running Claude Code in your products or services (e.g. in hosted sandboxes or other agent infrastructure) requires agreeing to our Commercial Terms". RunFex does run it, and the page gives no exception for free or open-source software. RunFex doesn't preinstall, include or host it, and both examples are hosted. The careful reading is that it may apply.
+
+## Anthropic: Claude API and usage reports
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | A Claude API key. Usage reports need an Admin API key, which an individual Console account can't create. |
+| Official integration | Anthropic's SDK, and the Usage and Cost Analytics API. |
+| RunFex's mechanism | The official SDK, with keys you paste. Usage requests carry RunFex's name and version, as the documentation asks. |
+| Interactive, background, scheduled, AI team | **Supported with conditions:** your own key, the Commercial Terms and the Usage Policy. |
+| Distributing RunFex | **Supported with conditions.** The terms allow products built on the API and ask that users are told output can be wrong. |
+| Third-party interface | **Supported with conditions.** API keys are the route Anthropic gives developers. |
+| Credentials | Encrypted on your computer. |
+| Branding | Plain identification: **Supported with conditions**. The Trademark Guidelines ask for approval more generally, so anything further: **Requires clarification**. |
+| Usage restrictions | Commercial Terms and Usage Policy. Admin API: not for claude.ai Team plans or individual Console accounts. |
+| Status | **Supported with conditions** |
+
+## OpenAI: Codex
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | ChatGPT sign-in, API key, or an access token for trusted automation.† |
+| Official integration | `codex exec` for scripts, the Codex SDK and the app server. Separately, **Sign in with ChatGPT** lets approved apps use a plan.† RunFex doesn't use that. |
+| RunFex's mechanism | `codex exec` in Codex's own sandbox, with RunFex's functions for that run. |
+| Interactive | Opening Codex to sign in or resume: **Supported**. Chat on a ChatGPT plan: **Supported with conditions**; being started by another app isn't addressed. |
+| Background | **Supported with conditions** when you start it on your own computer. |
+| Scheduled | API key: **Supported with conditions**. ChatGPT plan: **Requires clarification**. OpenAI says API keys are "the recommended default for automation".† |
+| AI team | API key: **Supported with conditions**. ChatGPT plan: **Requires clarification**, for volume and because another app directs the work. |
+| Distributing RunFex | **Requires legal review.** No page we read sets a rule for starting a Codex the user installed. |
+| Third-party interface | **Requires clarification.** |
+| Credentials | **Supported with conditions.** RunFex doesn't open `auth.json`. It reads Codex's session logs for usage. |
+| Branding | **Supported with conditions.** Factual descriptions are allowed, suggesting affiliation isn't. How the Services Agreement's stricter marketing clause applies: **Requires legal review**. |
+| Usage restrictions | No account sharing or getting round rate limits. A clause against extracting output automatically† probably isn't aimed at a documented scripting mode, but nothing says so. |
+| Status | Runs you start: **Supported with conditions**. Scheduled and team runs on a ChatGPT plan: **Requires clarification**. |
+
+## OpenAI: usage reports
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | An Admin key. OpenAI's API reference was not read in this review. |
+| Official integration | The organization usage and costs API. |
+| RunFex's mechanism | Read-only requests with the key you paste, straight to OpenAI. |
+| Interactive, background, scheduled | **Supported with conditions**, subject to checking the reference. |
+| AI team | Not used. |
+| Distributing RunFex | **Supported with conditions.** |
+| Third-party interface | **Requires clarification.** The Services Agreement† bars transferring keys to a third party. The key stays on your computer and RunFex's maker never receives it, but no page addresses this case. |
+| Credentials | Encrypted on your computer and sent only to OpenAI. |
+| Branding, usage restrictions | As for Codex. |
+| Status | **Supported with conditions** |
+
+## Google: Gemini CLI
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | Gemini Code Assist Standard or Enterprise, Code Assist for GitHub, a Gemini API key or Vertex AI. Free, Google AI Pro and Ultra accounts moved to Antigravity on 18 June 2026. |
+| Official integration | Headless mode, documented for automation. |
+| RunFex's mechanism | `gemini --output-format json`, with file edits only when you allow them. |
+| Interactive, background, scheduled, AI team, routing | API or Vertex key: **Supported with conditions**. Google sign-in: **Requires clarification**. |
+| Distributing RunFex | Free: as above. Sold or hosted: **Requires legal review**. |
+| Third-party interface | No express permission found. Google says "Directly accessing the services powering Gemini CLI … using third-party software, tools, or services" is a violation, and its FAQ bars tools that "piggyback" on its sign-in. RunFex starts the official program and never takes the token. Whether that counts isn't answered. |
+| Credentials | RunFex checks that the sign-in file exists, without opening it, and reads the sign-in type and account email from Gemini's settings. |
+| Branding | Name in text only. |
+| Usage restrictions | Gemini API: 18 or over; unpaid use can improve Google's products.† An administrator may turn access off. |
+| Status | API or Vertex key: **Supported with conditions**. Google sign-in: **Requires clarification**. Personal, Pro and Ultra: **Unsupported**. |
+
+Plain Google Workspace accounts aren't on Google's current list, and Google's own pages disagree about them.
+
+## Google: Antigravity CLI
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | Google sign-in in Antigravity.† |
+| Official integration | Headless mode, for scripts.† |
+| RunFex's mechanism | `agy -p`, in plan mode unless you allow edits. |
+| Interactive, background, AI team, routing | **Supported with conditions.** The terms list "using the Antigravity CLI in headless mode" among permitted uses.† |
+| Scheduled | **Requires clarification.** Neither the terms nor the headless page mentions schedules. |
+| Distributing RunFex | Free: **Supported with conditions**. Sold or hosted: **Requires legal review**. |
+| Third-party interface | **Supported with conditions.** The terms allow "wrapping it with a third-party user interface".† Conditions: the unmodified program, no use of its sign-in tokens outside it, and not using it as a raw model proxy. |
+| Credentials | RunFex never reads the token. It checks whether a stored sign-in exists. |
+| Branding | "Gemini (Antigravity)" in text only. |
+| Usage restrictions | Not available to under-18s. Google may use what you send to improve its products and people may review it, and it asks you not to submit confidential information. Its FAQ says there is an opt-out in Settings, and different defaults for organisations' plans.† |
+| Status | **Supported with conditions**, except scheduled runs and text-only answers: **Requires clarification** |
+
+**Text-only use.** RunFex's chat and summary use Antigravity for plain text answers. Whether that is an interface, which is allowed, or a "raw model proxy", which isn't, is not settled.
+
+## Google: your own Cloud Runner in AI Studio
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | Google sign-in on the runner's own page. RunFex gets a key the runner makes, not a Google token. |
+| Official integration | An app in your own Google AI Studio. |
+| RunFex's mechanism | Reads your jobs; sends usage stats while they're on and encrypted backups if you turn on cloud sync. |
+| Interactive | **Supported with conditions** for one person using their own app. |
+| Background, scheduled | **Requires clarification.** The build page doesn't mention background jobs.† |
+| AI team | Doesn't apply. |
+| Distributing it | Sharing a runner, or publishing one for RunFex users: **Requires legal review**. |
+| Third-party interface | It is your own app; RunFex reads its feed. |
+| Credentials | The runner's key is encrypted on your computer and can be revoked in the runner. |
+| Branding | Name in text only. |
+| Usage restrictions | 18 or over. No sensitive, confidential or personal information on unpaid services. Only paid services if you make it available to users in the EEA, Switzerland or the UK.† |
+| Status | Your own use: **Supported with conditions**. Sharing: **Requires legal review**. The runner's code isn't in this repository and wasn't reviewed. |
+
+## GitHub: Copilot CLI
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | Browser or device sign-in, a GitHub token, or the GitHub CLI's sign-in. |
+| Official integration | `copilot -p`, documented for "scripts, CI/CD pipelines, and automation workflows", and the Agent Client Protocol for third-party tools. |
+| RunFex's mechanism | `copilot -p` with explicit lists of what is allowed and refused. |
+| Interactive, background, scheduled, AI team, routing | **Supported with conditions:** an active plan, an organisation policy that allows the CLI, and no excessive use. |
+| Distributing RunFex | Free: **Supported with conditions**. Sold or hosted: **Requires legal review**. |
+| Third-party interface | **Supported with conditions.** The protocol is the clearest permission; `-p` is documented for automation in general. |
+| Credentials | RunFex checks that a sign-in exists. It reads the account name from the CLI's and GitHub CLI's settings files. Those files can hold a token when there is no keychain; it isn't kept, logged or sent. |
+| Branding | **Supported with conditions.** Names only as needed to identify the software. |
+| Usage restrictions | AI credits by tokens and model, or premium requests on older annual Pro and Pro+ plans. No resale. On individual plans GitHub may train on your input and output unless you opt out. |
+| Status | **Supported with conditions**. Resale or hosting: **Requires legal review**. |
+
+## Cursor, now Grok Build
+
+Cursor was renamed Grok Build on 30 November 2026.† RunFex works with the original Cursor CLI (`cursor-agent` or `agent`) and hasn't been tested with the new one (`grok`).
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication | `agent login` in the original CLI.† |
+| Official integration | The original CLI's headless documentation could no longer be read. The new CLI documents one.† |
+| RunFex's mechanism | `cursor-agent -p`, read-only unless you allow edits. |
+| Interactive, background, scheduled, AI team, routing | **Requires clarification.** Cursor's terms have no clause on the CLI or automation, the new owner's policy bars "unauthorized automated or non-human means",† and it isn't clear which applies to an older account. |
+| Distributing RunFex | Free: **Requires clarification**. Sold or hosted: **Requires legal review**. |
+| Third-party interface | **Requires clarification.** None found for the original CLI. |
+| Credentials | RunFex never reads a token. It asks the CLI for your sign-in state, email and plan. |
+| Branding | Name in text only. |
+| Usage restrictions | No resale. Limits on competing models and products.† |
+| Status | **Requires clarification** for every use |
+
+## Perplexity
+
+| Field | Finding |
+| --- | --- |
+| Supported authentication, official integration | Perplexity has an API. RunFex doesn't use it. |
+| RunFex's mechanism | None. You type the figures in, or your own scripts report them. |
+| Interactive, background, scheduled, AI team | Doesn't apply. |
+| Distributing RunFex, third-party interface | Nothing of Perplexity's is used or shipped. |
+| Credentials | None. |
+| Branding | **Supported with conditions:** the name, to identify it. |
+| Usage restrictions | The terms bar scrapers and bots.† RunFex has none. |
+| Status | **Supported with conditions** |
+
+## Questions for the providers
+
+Nobody has been asked yet.
+
+**Anthropic**
+1. May a free, open-source desktop app start a user's own unmodified Claude Code with `claude -p` when they are signed in with a plan?
+2. Is that "routing requests through plan credentials on behalf of users" if the app never sees the credentials?
+3. Does the answer change for runs the user scheduled, chained runs, or one goal split over several?
+4. Does distributing such an app count as "running Claude Code in your products"? How would one maintainer accept the Commercial Terms?
+5. Is reading a user's own local logs for token counts acceptable, and is there a stable way to do it?
+
+**OpenAI**
+1. May such an app start a user's own Codex signed in with ChatGPT, or must it use Sign in with ChatGPT?
+2. Are runs the user scheduled in that app allowed on a ChatGPT plan?
+3. Is reading a user's own session files for usage acceptable?
+
+**Google**
+1. May a third-party app start the unmodified Gemini CLI signed in with a Code Assist licence, and on a schedule? Which Workspace editions still work?
+2. Are schedules a user sets on their own computer allowed with Antigravity on a personal plan? Is there a limit on parallel runs?
+3. Is text-only chat through Antigravity a "raw model proxy"?
+
+**GitHub**
+1. Is `copilot -p` from a third-party app treated the same as the Agent Client Protocol?
+2. Is there a limit on hourly schedules on individual plans?
+
+**Cursor and SpaceXSI**
+1. Which terms apply to an older Cursor account using `agent`?
+2. May a third-party app run it, and on a schedule?
+3. How long will the original CLI be served?
+
+## Needs professional legal review
+
+1. Whether distributing RunFex is "running Claude Code in your products", and what accepting the Commercial Terms would mean for an individual maintainer.
+2. Whether starting a user's plan-signed-in app is routing requests on their behalf, and whether Anthropic's rule on automated access covers scheduled `claude -p` runs.
+3. Whether RunFex could be a competing product under Anthropic's, OpenAI's or SpaceXSI's terms.
+4. Selling RunFex, or hosting it for other people's accounts, with any provider.
+5. A Cloud Runner offered to other people, above all in the EEA, Switzerland or the UK.
+6. How naming the providers fits their trademark rules, beyond identifying the tools.
+
+## Corrected in this review
+
+- RunFex's README said that going through the providers' apps was "the supported way" to use an account. No provider says that about RunFex, so it is gone.
+- The sign-in settings you give Claude Code are kept however RunFex is started.
+- An app signed in with an API key or cloud account is shown as billed per use, not as included in a plan.
+- Sign-in buttons say they open the provider's own sign-in.
+- Token counts are no longer called exact, because the log formats aren't published interfaces.
+- Who Google still serves through Gemini CLI, how Copilot is billed, and Cursor's new name are up to date.
+- The app says what Google may do with work sent through Antigravity, and the README gives the conditions for a Cloud Runner.
+- The app and README say that some plans limit use through other apps or on a schedule, and point to API keys for automations.
+- Usage requests to Anthropic name RunFex, as its documentation asks.
+
+## Sources
+
+All reviewed on 26 December 2026. "Not shown" means the page gave no date.
+
+| Provider | Page | Date on the page |
+| --- | --- | --- |
+| Anthropic | [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) | Not shown |
+| | [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) | 8 October 2025 |
+| | [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) | 17 June 2025 |
+| | [Service Specific Terms](https://www.anthropic.com/legal/service-specific-terms) | 31 August 2026 |
+| | [Usage Policy](https://www.anthropic.com/legal/aup) | 8 December 2026 |
+| | [Trademark Guidelines](https://www.anthropic.com/legal/trademark-guidelines) | 1 August 2024 |
+| | Claude Code: [authentication](https://code.claude.com/docs/en/authentication), [headless](https://code.claude.com/docs/en/headless), [Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview), [environment variables](https://code.claude.com/docs/en/env-vars), [sessions](https://code.claude.com/docs/en/sessions), [setup](https://code.claude.com/docs/en/setup) | Not shown |
+| | [Usage and Cost Analytics API](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api) | Not shown |
+| | [Agent SDK with a Claude plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)† | 30 October 2026 |
+| OpenAI | [Terms of Use](https://openai.com/policies/row-terms-of-use/)†, outside the EEA, UK and Switzerland | 1 January 2026 |
+| | [Services Agreement](https://openai.com/policies/services-agreement/)† | 1 January 2026 |
+| | [Usage Policies](https://openai.com/policies/usage-policies/)† | 17 December 2026 |
+| | [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/)† | 4 November 2026 |
+| | [Brand guidelines](https://openai.com/brand/)† | Not shown |
+| | [Codex authentication](https://learn.chatgpt.com/docs/auth)† and [non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode)† | Not shown |
+| Google | [Gemini CLI repository](https://github.com/google-gemini/gemini-cli): README, terms and privacy, FAQ, quota, headless | Not shown |
+| | [Terms of Service](https://policies.google.com/terms)† | 30 July 2026 |
+| | [Gemini API terms](https://ai.google.dev/gemini-api/terms)† | 23 March 2026 |
+| | [AI Studio build mode](https://ai.google.dev/gemini-api/docs/aistudio-build-mode)† | Not seen |
+| | [Antigravity terms](https://antigravity.google/terms/)†, [FAQ](https://antigravity.google/docs/faq)† and [headless mode](https://antigravity.google/docs/cli/headless.md)† | Not shown |
+| GitHub | [Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) | 27 April 2026 |
+| | [Additional product terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features), acceptable use, trademark and logo policies | Not shown |
+| | [Running Copilot CLI programmatically](https://docs.github.com/en/copilot/how-tos/copilot-cli/automate-copilot-cli/run-cli-programmatically), and billing for [individuals](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing), [organisations](https://docs.github.com/en/copilot/concepts/billing-and-usage/organizations-and-enterprises/billing) and [older annual plans](https://docs.github.com/en/copilot/reference/copilot-billing/request-based-billing-legacy/what-changed-with-billing) | Not shown |
+| | [Copilot CLI repository](https://github.com/github/copilot-cli): licence and README | Not shown |
+| Cursor | [Terms of Service](https://cursor.com/terms-of-service)† (copy from before the rename) | 3 September 2026 |
+| | [Privacy policy](https://cursor.com/privacy)† | 11 October 2026 |
+| | [Cursor is now Grok Build](https://forum.cursor.com/t/cursor-is-now-grok-build/179623)†, and several news reports | 30 November 2026 |
+| | [Grok Build documentation](https://docs.grok.com/build/whats-new)† | Not shown |
+| | [SpaceXSI acceptable use policy](https://spacexsi.com/legal/acceptable-use-policy)† | 14 August 2026 |
+| | [SpaceXSI terms](https://spacexsi.com/legal/terms-of-service)† | 27 October 2026 |
+| Perplexity | [Terms of Service](https://perplexity.ai/hub/legal/terms-of-service)†. This version takes effect later; the one in force was not read. | 1 January 2027 |
+
+GitHub's documentation was read as raw text from its public repository.
+
+**Not read:** OpenAI's usage API reference, Perplexity's API terms, GitHub's Generative AI Services Terms, Microsoft's Product Terms, Google Cloud's terms, the Gemini Code Assist privacy notices, Google's trademark guidelines, and Cursor's business agreement.

@@ -399,14 +399,14 @@ export function demoState(now = new Date()) {
       { id: 2, name: 'Morning AI news', mode: 'compare', schedule: { every: 'weekday', at: '08:30' } },
     ].map((a) => ({ ...a, enabled: true, next_run_at: nextRun(a.schedule, now).toISOString() })), { now }),
     engines: [
-      { id: 'claude-code', label: 'Claude Code', via: 'your Claude account', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
+      { id: 'claude-code', label: 'Claude Code', via: 'your own Claude Code sign-in', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
       { id: 'claude-api', label: 'Claude API', via: 'your Claude API key', vendor: 'Anthropic', kind: 'api', integration_id: null, ready: false, reason: 'Add a Claude API key in Settings.' },
-      { id: 'codex', label: 'Codex', via: 'your ChatGPT account', vendor: 'OpenAI', kind: 'cli', integration_id: 8, ready: true, reason: null },
+      { id: 'codex', label: 'Codex', via: 'your own Codex sign-in', vendor: 'OpenAI', kind: 'cli', integration_id: 8, ready: true, reason: null },
       { id: 'gemini-cli', label: 'Gemini CLI', via: 'your Google account', vendor: 'Google', kind: 'cli', integration_id: null, ready: false, reason: 'Connect Gemini CLI first.' },
       { id: 'copilot-cli', label: 'GitHub Copilot', via: 'your GitHub account', vendor: 'GitHub', kind: 'cli', integration_id: 5, ready: true, reason: null },
       { id: 'cursor-cli', label: 'Cursor', via: 'your Cursor account', vendor: 'Anysphere', kind: 'cli', integration_id: 4, ready: false, reason: 'Cursor isn’t signed in.' },
     ],
-    engine: { id: 'claude-code', label: 'Claude Code', via: 'your Claude account', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
+    engine: { id: 'claude-code', label: 'Claude Code', via: 'your own Claude Code sign-in', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
     engine_choice: 'auto',
     team: {
       lineup: {

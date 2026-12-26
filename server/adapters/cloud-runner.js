@@ -2,7 +2,8 @@
  * RunFex Cloud Runner: your own app in Google AI Studio that runs Gemini jobs on its server, so they keep going
  * while this computer is off. The runner offers a read-only feed of your jobs and daily tokens; RunFex reads it with
  * an access key you create in the runner's desktop connection panel, and lists the jobs on Tasks with the rest of your
- * work. RunFex sends the runner nothing but that key.
+ * work. Reading the feed sends the runner nothing but that key; usage stats (cloud-stats.js) and encrypted backups
+ * (cloud-sync.js) go to it separately.
  *
  * Feed: GET <feed URL> with "Authorization: Bearer mcr_…" →
  *   { app: { name, version }, tasks: [{ id, name, status, progress, started_at, finished_at, error, result, model }],
@@ -96,13 +97,14 @@ export default {
   credential: {
     label: 'Feed URL and access key',
     placeholder: 'https://…/api/meridian/feed mcr_…',
-    help: 'In the runner, open the desktop connection tab and create an access key. Paste the feed URL, a space, then the key. Or skip the key: Settings → Cloud sync → Sign in with Google.',
+    help: 'In the runner, open the desktop connection tab and create an access key. Paste the feed URL, a space, then the key. Or skip the key: Settings → Cloud sync → Sign in to your runner.',
   },
   capabilities: { usage: 'api', cost: 'none', limits: 'manual', tasks: 'api', control: 'none' },
   notes: [
     'Jobs you start in the runner are listed here with their status, result and errors, read from the runner every time RunFex syncs API tools (Settings → Budgets and syncing).',
     'Tokens are the counts Gemini reported for each job. Cost isn’t shown: the runner doesn’t report a price.',
-    'RunFex only reads the feed. It sends the runner nothing but the access key, and can’t start, stop or change jobs there.',
+    'For your jobs, RunFex only reads the feed, using the access key. It can’t start, stop or change them.',
+    'Once connected, RunFex also sends your runner usage stats (counts, your AI apps’ connection status and this computer’s name) until you turn them off, and encrypted backups if you turn on cloud sync. Both are in Settings → Cloud sync.',
     'Revoke the key in the runner to cut RunFex off at any time.',
   ],
   async test({ secret }) {

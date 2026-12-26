@@ -10,15 +10,15 @@ const KINDS = { npm: 'Package', runtime: 'Runtime', font: 'Font', installer: 'In
 
 /** Where each provider's own rules are. Checked 2026-12-26. */
 const PROVIDERS = [
-  { name: 'Anthropic', uses: 'Claude Code, signed in with your Claude account. The Claude API and usage reports, with a key you add.',
+  { name: 'Anthropic', uses: 'Claude Code, with the sign-in you set up in it. The Claude API and usage reports, with a key you add.',
     links: [['Consumer terms', 'https://www.anthropic.com/legal/consumer-terms'], ['Commercial terms', 'https://www.anthropic.com/legal/commercial-terms'], ['Privacy', 'https://www.anthropic.com/legal/privacy']] },
-  { name: 'OpenAI', uses: 'Codex, signed in with your ChatGPT account. Usage reports, with a key you add.',
+  { name: 'OpenAI', uses: 'Codex, with the sign-in you set up in it. Usage reports, with a key you add.',
     links: [['Terms and policies', 'https://openai.com/policies/']] },
-  { name: 'Google', uses: 'Gemini CLI and Antigravity, signed in with your Google account. Sign in with Google and your Cloud Runner, if you set them up.',
+  { name: 'Google', uses: 'Gemini CLI and Antigravity, with the sign-in you set up in them. Sign in with Google and your Cloud Runner, if you set them up.',
     links: [['Terms', 'https://policies.google.com/terms'], ['Privacy', 'https://policies.google.com/privacy'], ['Antigravity terms', 'https://antigravity.google/terms/']] },
   { name: 'GitHub, a Microsoft company', uses: 'GitHub Copilot CLI, signed in with your GitHub account. GitHub also hosts RunFex’s code and updates.',
     links: [['Terms', 'https://docs.github.com/en/site-policy/github-terms/github-terms-of-service'], ['Additional product terms', 'https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features'], ['Privacy', 'https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement']] },
-  { name: 'Anysphere', uses: 'The Cursor CLI, signed in with your Cursor account.',
+  { name: 'Anysphere', uses: 'The Cursor CLI, signed in with your Cursor account. Cursor was renamed Grok Build in November 2026; its new owner, SpaceXSI, has terms of its own.',
     links: [['Terms', 'https://cursor.com/terms-of-service'], ['Privacy', 'https://cursor.com/privacy']] },
   { name: 'Perplexity', uses: 'Only listed for figures you enter yourself. RunFex doesn’t connect to it.', links: [] },
 ];
@@ -101,8 +101,8 @@ export function createAbout(h) {
       </div>
       <p class="fine">Issues on GitHub are public, so leave out keys, passwords and private work.</p>
       <p><b>AI-generated content.</b> Chat replies, task results, AI team work, merged answers and the daily summary (unless it’s set to fixed rules) are written by AI models from other companies, and each is labelled with the AI that wrote it. They can be wrong or out of date, so check anything important before relying on it.</p>
-      <p><b>Your accounts.</b> Work you run here counts toward your plans and follows each provider’s terms and privacy policy. Only connect accounts you’re allowed to use, and only give an AI team folders you’re allowed to change.</p>
-      <p><b>Not affiliated.</b> RunFex is an independent application. Third-party product names and trademarks belong to their respective owners and are used to identify compatible services. RunFex is not affiliated with, endorsed by, or sponsored by those providers. They include Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere and Perplexity. The coloured initials aren’t their logos.</p>
+      <p><b>Your accounts.</b> Work you run here counts toward your plans and follows each provider’s terms and privacy policy. Some plans limit use through other apps or on a schedule. If yours does, use an API key for automations. Only connect accounts you’re allowed to use, and only give an AI team folders you’re allowed to change.</p>
+      <p><b>Not affiliated.</b> RunFex is an independent application. Third-party product names and trademarks belong to their respective owners and are used to identify compatible services. RunFex is not affiliated with, endorsed by, or sponsored by those providers. They include Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere, SpaceXSI and Perplexity. The coloured initials aren’t their logos.</p>
     </section>`;
   }
 
@@ -130,7 +130,7 @@ export function createAbout(h) {
 
   function openProviders() {
     h.openPanel('AI providers', `
-      <p class="muted small">RunFex runs these with your own accounts and keys. What you send is covered by your agreement with that provider: whether it’s used for training, how long it’s kept and who can see it depend on your plan and your settings there.</p>
+      <p class="muted small">RunFex runs these with your own accounts and keys. What you send is covered by your agreement with that provider: whether it’s used for training, how long it’s kept and who can see it depend on your plan and your settings there. These companies haven’t reviewed or approved RunFex. Several of them haven’t said whether a plan’s sign-in may be used through an app like this one, above all for scheduled runs and AI teams. ${link(`${REPOSITORY}/blob/main/docs/provider-compliance.md`, 'What each one’s terms say')}</p>
       <ul class="about-providers">${PROVIDERS.map((p) => `<li><h3>${esc(p.name)}</h3><p>${esc(p.uses)}</p>${p.links.length ? `<p class="about-inline">${p.links.map(([label, url]) => link(url, label).replace('<a ', `<a aria-label="${esc(`${p.name}: ${label}`)}" `)).join('')}</p>` : ''}</li>`).join('')}</ul>
       <p class="fine">These links open in your browser. What RunFex sends and when is under “Where data goes” in Privacy &amp; data.</p>`, { wide: true, center: true });
   }

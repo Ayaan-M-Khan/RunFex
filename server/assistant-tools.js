@@ -33,10 +33,18 @@ const text = (v, field, max) => {
   return v.trim().slice(0, max);
 };
 
-function toolBrief(t) {
+/**
+ * How a tool on this computer is signed in, for the AI: never whose account it is. Any AI can be the one answering, and
+ * your email or user name with one company is none of another's business.
+ */
+const signInBrief = (t) => ({
+  signed_in: Boolean(t.account) && !['signin', 'missing'].includes(t.status), plan: t.account?.plan ?? null, method: t.account?.method ?? null,
+});
+
+export function toolBrief(t) {
   return {
     id: t.id, name: t.name, type: t.adapter_name, status: t.status, problem: t.last_error, enabled: t.enabled,
-    signed_in_account: t.kind === 'local' ? t.account ?? null : undefined, plan_limits: t.limits ?? undefined,
+    sign_in: t.kind === 'local' ? signInBrief(t) : undefined, plan_limits: t.limits ?? undefined,
     running_sessions: t.kind === 'local' ? t.sessions_running : undefined,
     spend_this_month_usd: t.cost_mtd, spend_today_usd: t.cost_today, tokens_this_month: t.tokens_mtd, requests_this_month: t.requests_mtd,
     budget_usd: t.budget_usd, budget_used_pct: t.budget_pct == null ? null : Math.round(t.budget_pct),

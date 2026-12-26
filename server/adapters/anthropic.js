@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { AdapterError, addDays, startOfUtcDay } from '../util.js';
+import { APP_VERSION } from '../version.js';
 
 const dayOf = (v) => (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10);
 
@@ -56,8 +57,10 @@ function explain(err) {
 
 const MAX_ROWS = 200_000; // 200 pages of 1,000
 const SYNC_LIMIT_MS = 5 * 60_000;
+// Anthropic asks integrations that read usage to name themselves in the User-Agent.
+const AGENT = `RunFex/${APP_VERSION} (https://github.com/Ayaan-M-Khan/RunFex)`;
 // Usage reports answer quickly; a stuck request gives up after a minute instead of the SDK's 10.
-const client = (apiKey) => new Anthropic({ apiKey, maxRetries: 2, timeout: 60_000 });
+const client = (apiKey) => new Anthropic({ apiKey, maxRetries: 2, timeout: 60_000, defaultHeaders: { 'User-Agent': AGENT } });
 
 export default {
   id: 'anthropic',
@@ -68,7 +71,7 @@ export default {
   credential: {
     label: 'Admin API key',
     placeholder: 'sk-ant-admin…',
-    help: 'Create one in the Claude Console under Settings → Admin keys. Only organization admins can create it.',
+    help: 'Create one in the Claude Console under Settings → Admin keys. Only organization admins can create it. Individual Console accounts need to set up an organization first.',
   },
   capabilities: { usage: 'api', cost: 'api', limits: 'manual', tasks: 'webhook', control: 'none' },
   notes: [

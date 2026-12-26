@@ -15,7 +15,7 @@
 <p align="center">
   <a href="../../releases/latest"><b>Download for Windows</b></a> ·
   <a href="#screenshots">Screenshots</a> ·
-  <a href="#connect-your-ai-tools-no-api-key">Connect your AI tools</a> ·
+  <a href="#connect-your-ai-apps">Connect your AI apps</a> ·
   <a href="#what-a-task-changed">See and undo AI changes</a> ·
   <a href="#privacy--data">Privacy &amp; data</a>
 </p>
@@ -26,7 +26,7 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 
 **Highlights**
 
-- **Your accounts, no API keys:** connect Claude Code, Codex, Gemini, GitHub Copilot and Cursor with the accounts you already use.
+- **The AI apps you already use:** connect Claude Code, Codex, Gemini, GitHub Copilot and Cursor, each with its own sign-in.
 - **Smart routing and teams:** each request goes to the AI best suited to it, and your **Good** / **Not good** ratings (of results, chat replies, Ask all answers and each AI's part in a team) steer it toward the AIs whose work you like. An **AI team** splits work into plan, build, review and fix, can run your tests after the build and fix what fails, and **Ask all** compares every AI's answer.
 - **Search inside everything:** Ctrl+P finds words inside results, what each AI in a team wrote, conversations, your notes and tags, and the files tasks changed.
 - **Keep track of your work:** pin, note and tag tasks, set a reminder, select several at once, and compare two results side by side. A **Your week** summary arrives on Monday mornings.
@@ -40,7 +40,7 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 - **Watches your spending and connections:** alerts before you pass your monthly ceiling, and each tool shows how its recent syncs went, so a flaky connection shows early.
 - **Updates itself:** it checks for new versions and installs them in place, keeping your data.
 
-**Contents:** [Install](#desktop-app-windows) · [Connect your AI tools](#connect-your-ai-tools-no-api-key) · [The assistant](#the-assistant) · [Smart routing](#smart-routing) · [AI team and Ask all](#several-ais-at-once) · [What a task changed](#what-a-task-changed) · [Automations](#automations) · [Projects](#projects) · [The map](#the-map) · [Statistics](#statistics) · [Cloud Runner and cloud sync](#cloud-runner-your-app-in-google-ai-studio) · [Sign-in & security](#sign-in--security) · [Privacy & data](#privacy--data) · [Security notes](#security-notes) · [For developers](#run-it-as-a-server)
+**Contents:** [Install](#desktop-app-windows) · [Connect your AI apps](#connect-your-ai-apps) · [The assistant](#the-assistant) · [Smart routing](#smart-routing) · [AI team and Ask all](#several-ais-at-once) · [What a task changed](#what-a-task-changed) · [Automations](#automations) · [Projects](#projects) · [The map](#the-map) · [Statistics](#statistics) · [Cloud Runner and cloud sync](#cloud-runner-your-app-in-google-ai-studio) · [Sign-in & security](#sign-in--security) · [Privacy & data](#privacy--data) · [Security notes](#security-notes) · [For developers](#run-it-as-a-server)
 
 > RunFex is the new name for Meridian. The GitHub repository is now **Ayaan-M-Khan/RunFex**. Existing installs keep the same installer identity and data folder. See [upgrading from Meridian](#upgrading-from-meridian).
 
@@ -116,33 +116,36 @@ The app and installer use the version from [package.json](package.json). Publish
 
 The installer is written to `dist/`. Use `npm run app` to open the desktop app without packaging it, and `npm run icons` to regenerate the icons from `assets/icon.svg`.
 
-## Connect your AI tools (no API key)
+## Connect your AI apps
 
-These connect through the provider's own command-line app on your computer and the account it's signed in with, so you don't need an API key. Once one is installed and signed in, it shows under **Connected** in the sidebar with a **Connect** button; one click connects it. Entries tracked by hand from early versions are labelled **manual** there.
+These connect through the provider's own command-line app on your computer and the sign-in you set up in it, usually a plan you already have. Once one is installed and signed in, it shows under **Connected** in the sidebar with a **Connect** button; one click connects it. Entries tracked by hand from early versions are labelled **manual** there.
 
 | Connection | Account | Command-line app | What the app reads from its logs |
 | --- | --- | --- | --- |
-| Claude Code | Claude (Pro or Max) | `claude` | Tokens by day and model, sessions (including the Claude desktop app's) |
-| Codex | ChatGPT (Plus, Pro or Team) | `codex` | Tokens by day and model, sessions, and your plan's usage limits |
-| Gemini (Antigravity) | Google (personal and Google One) | `agy` | Nothing: Antigravity doesn't save usage on disk |
-| Gemini CLI | Google (Workspace and paid) | `gemini` | Tokens by day and model, sessions |
+| Claude Code | A Claude plan, an API key or a cloud provider | `claude` | Tokens by day and model, sessions (including the Claude desktop app's) |
+| Codex | A ChatGPT plan or an API key | `codex` | Tokens by day and model, sessions, and your plan's usage limits |
+| Gemini (Antigravity) | Google (personal, Google AI Pro and Ultra) | `agy` | Nothing: Antigravity doesn't save usage on disk |
+| Gemini CLI | Google (Gemini Code Assist Standard or Enterprise) | `gemini` | Tokens by day and model, sessions |
 | GitHub Copilot | GitHub (Copilot plan) | `copilot` | Sessions, and tokens where its logs record them |
-| Cursor | Cursor | `agent` | Nothing: the Cursor CLI doesn't save usage on disk |
+| Cursor (now Grok Build) | Cursor | `agent` | Nothing: the Cursor CLI doesn't save usage on disk |
 
-Choose **Connect a tool** (the **+** at the top of the Explorer, or Ctrl+P → Connect a tool). The app looks for each one on this computer and shows whether it's installed and signed in. Once you connect one, it appears in the Explorer with a status dot, and its own page opens. If it still needs installing or signing in, that page walks you through it: **Install** and **Sign in with your account** open a console window that runs the provider's own installer or sign-in (`npm install -g …`, the official install script, `claude auth login`, `codex login`, `copilot login`, `agent login`, or a first run of `gemini` or `agy`). Signing in happens in your browser, on the provider's own page. The app never sees your password.
+Choose **Connect a tool** (the **+** at the top of the Explorer, or Ctrl+P → Connect a tool). The app looks for each one on this computer and shows whether it's installed and signed in. Once you connect one, it appears in the Explorer with a status dot, and its own page opens. If it still needs installing or signing in, that page walks you through it: **Install** and **Open Claude Code's sign-in** (or whichever app it is) open a console window that runs the provider's own installer or sign-in (`npm install -g …`, the official install script, `claude auth login`, `codex login`, `copilot login`, `agent login`, or a first run of `gemini` or `agy`). Signing in happens in your browser, on the provider's own page. The app never sees your password.
 
-Usage figures come from each app's own session logs, so token counts are exact. Cost isn't shown because plan usage isn't priced per token. Local apps are re-read every 2 minutes. Sessions active in the last 3 minutes show as running tasks. Codex's plan limits are as of its last session.
+Usage figures come from each app's own session logs, so token counts are the ones each app recorded. Those log formats can change when the app updates. Cost isn't shown because plan usage isn't priced per token. Local apps are re-read every 2 minutes. Sessions active in the last 3 minutes show as running tasks. Codex's plan limits are as of its last session.
 
 Notes:
 
-- **Gemini:** since June 2026, Google serves free and Google One accounts through Antigravity CLI, not Gemini CLI. Gemini CLI now refuses those accounts with a message saying to move to Antigravity, and the app passes that on. Workspace and paid accounts can still use Gemini CLI.
+- **Gemini:** since June 2026, Google serves free, Google AI Pro and Ultra accounts through Antigravity CLI, not Gemini CLI. Gemini CLI now refuses those accounts with a message saying to move to Antigravity, and the app passes that on. Organisations with Gemini Code Assist Standard or Enterprise can still use Gemini CLI.
 - **GitHub Copilot:** VS Code's `copilot` command installs Copilot CLI when it first runs, so the app skips it and only uses a real install (from npm or WinGet). It treats you as signed in if Copilot CLI has a stored sign-in, a GitHub token is set, or the GitHub CLI (`gh`) is signed in, which Copilot CLI also uses.
 - **Antigravity** changes MCP permissions only in your global settings, which the app leaves alone. So in the chat it gets a read-only snapshot of your dashboard instead of the app's functions: it answers questions but can't change anything. It takes part in the AI team fully.
+- **Cursor** was renamed Grok Build in November 2026. RunFex works with the original Cursor CLI (`cursor-agent`), and hasn't been tested with the new one (`grok`).
 - **Perplexity** has no sign-in other apps can use and no command-line app, so it stays tracked by hand. The old "track by hand" entries for Claude, ChatGPT, Gemini, Cursor and Copilot still work for tools you added before; their pages offer the sign-in version.
 
 Each connected tool's card on **AI Tools** shows how its recent syncs went (for example "19 of the last 20 syncs worked · usually 1.4 s"), from its last 20. It turns amber when any of them failed, so a flaky connection shows before it stops working.
 
-Signing in to claude.ai, chatgpt.com or gemini.google.com directly from this app isn't possible: none of them offers sign-in for other apps. Instead, RunFex runs the provider's own command-line app, which you installed and signed in to yourself. It runs on your computer with your own account, for your own use, under that provider's terms.
+RunFex doesn't sign in to claude.ai, chatgpt.com or gemini.google.com itself, and never asks for those passwords. It starts each provider's own command-line app, which you install and sign in to yourself, on your computer and for your own use. The providers haven't reviewed or approved RunFex, and each one's terms decide what your account may be used for, which can limit scheduled, unattended or heavy use. Check the terms for your plan. Anthropic and OpenAI point to API keys for automation.
+
+**Provider terms.** RunFex's MIT license covers RunFex only. Claude Code, Codex and the other apps are separate products under their own terms, aren't included with RunFex, and are installed and signed in to by you. RunFex doesn't read or store your Claude Code or Codex sign-in tokens, and doesn't change those apps. [What we found in each provider's terms](docs/provider-compliance.md).
 
 ## The assistant
 
@@ -202,7 +205,7 @@ With the assistant on **Automatic** (Settings → Assistant), every request goes
    - **How much:** the lean is at most 10% either way: enough to settle a close call between AIs that are about as strong, never enough on its own to outweigh a step of strength, a plan limit or a run that just failed. Once a few ratings have changed a choice, the reason says so.
    - **Being asked:** in **Tasks**, each task you rated shows a thumb (green Good, red Not good, amber when you rated its parts differently), and the **To rate** filter lists finished work you haven't rated yet, with **Good** and **Not good** on each row (**Rate finished work** in the command palette opens it). A task's panel has **Next to rate** to go straight to the next one. Tasks remembers the filter you last chose. **Rated Not good** lists the tasks you rated Not good in any part, with what you said was wrong, and searching Tasks finds those reasons too. Each automation's card asks how its last finished run was and counts how you rated its runs (runs from 1.27 on, plus the last one before), and so does the **Alerts** notice for a task that finished. In **Projects**, each project's card counts the tasks you rated Good or Not good and the ones still to rate, and asks about those right in the list. **Overview** says when finished work from the last two weeks is waiting for your rating, with **Rate them** to open To rate. Statistics also lists up to three tasks from the last two weeks you haven't rated, with Good and Not good beside each, and **See all** when more are waiting. **Don't ask me** there, or **Ask me to rate recent work** in Settings, turns that off.
    - **Your control:** press a rating again to clear it; **Undo** in the message puts it back, with the reason you gave. **Statistics → What your ratings taught Automatic** shows each AI's lean for each kind of work, what you said was wrong most, and your latest ratings; **See all** lists every rating, filtered by AI, by kind of work or by Good and Not good, with a button to remove any one, **Undo** to put it back, and **Download CSV** for the ratings shown. Each AI's own page shows your ratings of it: Good and Not good by month for the last six months, how they lean Automatic for each kind of work, what you said was wrong and the latest. **Let my ratings steer Automatic** in Settings turns the lean off without deleting your ratings, and **Clear all ratings** on Statistics deletes them.
-6. **Hand-over:** if the AI it picked can't take the work at all (not installed, or its account can't use it), the next best AI gets it, and the task (**Handed over**) or the chat says so. Gemini CLI signed in with a personal Google account is one: Google now sends those accounts to Antigravity, so RunFex marks Gemini CLI not ready with that reason until you sign in there with a Workspace or paid account, or press **Check again** on its page. Connect **Gemini (Antigravity)** to use Gemini with a personal account.
+6. **Hand-over:** if the AI it picked can't take the work at all (not installed, or its account can't use it), the next best AI gets it, and the task (**Handed over**) or the chat says so. Gemini CLI signed in with a personal Google account is one: Google now sends those accounts to Antigravity, so RunFex marks Gemini CLI not ready with that reason until you sign in there with an account that has Gemini Code Assist Standard or Enterprise, or press **Check again** on its page. Connect **Gemini (Antigravity)** to use Gemini with a personal account.
 
 <p align="center"><img src="docs/screenshots/ratings.png" width="760" alt="Statistics: how your ratings lean Automatic for each kind of work, what you said was wrong most, and your latest ratings"><br><sub>What your ratings taught Automatic, on Statistics (demo data).</sub></p>
 
@@ -313,6 +316,7 @@ Each one runs as an assistant task or an AI team task (either optionally in a pr
 - **Pause automations at the ceiling** (Settings → Budgets) does the same by itself when reported spending passes your monthly ceiling, with an alert saying so. It does it once a month: turn automations back on and they keep running.
 - **History** on its card lists its runs, newest first (the latest 50 the app still has), with how each went, how long it took and how you rated it, and a line on how they went overall ("9 of 10 finished runs succeeded · usually takes 3 min").
 - Runs happen while the app is open or in the tray. A run that was due while the app was closed is skipped and noted, instead of starting late or several times at once.
+- Some plans limit use through other apps or on a schedule. If yours does, use an API key for automations.
 - The overview's **Up next** lists the next runs. Start from one of the ideas on the page or write your own.
 
 ## Projects
@@ -385,12 +389,12 @@ If none of these is available, the app shows "No finish estimate yet" rather tha
 
 Automations and background tasks run while RunFex is open. For work that should keep going while your computer is off, build **RunFex Cloud Runner** in your own Google AI Studio and connect it here:
 
-- **The runner** is a small web app in your AI Studio. You sign in with Google and give it Gemini jobs; each runs on its server and keeps its result, any error and its token counts. The first Google account to sign in becomes its owner, and only the owner and the people they add can run jobs, so publishing it doesn't let anyone else spend your Gemini quota.
-- **Connecting it, by signing in:** in RunFex, **Settings → Cloud sync**, enter your runner's address (as your browser shows it, like `your-runner.ai.studio`) and choose **Sign in with Google**. Your browser opens the runner; sign in there with Google and click **Allow**. The runner sends the browser back to RunFex's own address (127.0.0.1) with a one-time code, and RunFex swaps the code for an access key directly with the runner, proving with a secret only it holds (PKCE) that it started the sign-in. You never see or copy the key, and the runner lists it under the desktop connection tab, labelled with the computer's name, where you can revoke it. The runner only sends codes to this computer's own address, and a code works once, within five minutes. Signing in again (when a key was revoked, say) gives the same connection a new key.
+- **The runner** is a small web app in your AI Studio. You sign in with Google and give it Gemini jobs; each runs on its server and keeps its result, any error and its token counts. The first Google account to sign in becomes its owner, and only the owner and the people they add can run jobs, so publishing it doesn't let anyone else spend your Gemini quota. Google's Gemini API terms apply to your runner: you must be 18 or over, and on the unpaid tier you shouldn't send confidential or personal information. If you let people in the EEA, Switzerland or the UK use it, Google requires the paid tier.
+- **Connecting it, by signing in:** in RunFex, **Settings → Cloud sync**, enter your runner's address (as your browser shows it, like `your-runner.ai.studio`) and choose **Sign in to your runner**. Your browser opens the runner; sign in there with Google and click **Allow**. The runner sends the browser back to RunFex's own address (127.0.0.1) with a one-time code, and RunFex swaps the code for an access key directly with the runner, proving with a secret only it holds (PKCE) that it started the sign-in. You never see or copy the key, and the runner lists it under the desktop connection tab, labelled with the computer's name, where you can revoke it. The runner only sends codes to this computer's own address, and a code works once, within five minutes. Signing in again (when a key was revoked, say) gives the same connection a new key.
 - **Connecting it with an access key:** in the runner, open the desktop connection tab and create an access key (shown once; the runner keeps only a scrambled copy). In RunFex, **Connect a tool → Cloud Runner (AI Studio)** and paste the feed URL, a space, then the key.
 - **What you see here:** its jobs on Tasks (status, result and errors), with an alert when one fails, the map and Usage & Costs (Gemini's token counts per day and model), at each sync of API tools. The first sync brings in earlier jobs quietly, without an alert for each.
 - **Its Overview page:** signing in to the runner opens on an Overview of RunFex on each of your computers: tokens, requests and AI runs this month, tokens per day for 30 days, how each AI is doing, what you ask for, your AI apps' connection status, whether backups are working, and the runner's own cloud jobs. See [Usage stats on the runner](#usage-stats-on-the-runner).
-- **What's shared:** RunFex sends the runner only the access key over HTTPS (and, when you sign in, the one-time code and this computer's name), and only reads. It can't start, stop or change jobs there. Revoke the key in the runner to cut RunFex off. With cloud sync on (below), it also sends encrypted copies of your data, and with usage stats on, a summary of counts for the Overview page.
+- **What's shared:** to read your jobs, RunFex sends the runner only the access key, over HTTPS (and, when you sign in, the one-time code and this computer's name). It can't start, stop or change jobs there. Revoke the key in the runner to cut RunFex off. With cloud sync on (below), it also sends encrypted copies of your data, and with usage stats on, a summary of counts for the Overview page.
 
 ### Cloud sync
 
@@ -402,9 +406,9 @@ Automations and background tasks run while RunFex is open. For work that should 
 - **Turning it on:** connect the Cloud Runner first (signing in is enough, see above), then choose a passphrase (at least 10 characters). It uses the connection's access key, so there's nothing else to paste. The first copy goes up straight away. **Back up now** uploads one at any time.
 - **When copies go up:** a couple of minutes after you change something (once you stop, so a burst of changes goes up as one copy, and never more often than every five minutes), once an hour if anything else changed, and a last copy when RunFex quits or installs an update, if something changed since the last one. Nothing goes up when nothing changed.
 - **Where it stands:** the status bar says when the last copy went up, or when your changes will; click it to open the card.
-- **When the runner can't be reached** or is busy, RunFex tries again after 5, 15, 30 and 60 minutes, and the card says when. It only raises an alert once that has lasted an hour. A problem that needs you, such as a revoked key, alerts at once; **Sign in with Google again** on the card fixes that one.
+- **When the runner can't be reached** or is busy, RunFex tries again after 5, 15, 30 and 60 minutes, and the card says when. It only raises an alert once that has lasted an hour. A problem that needs you, such as a revoked key, alerts at once; **Sign in to your runner again** on the card fixes that one.
 - **One passphrase for all your computers:** turning cloud sync on checks your passphrase against the newest copy already in the runner and tells you if it doesn't open it, so your computers don't end up with copies that need different passphrases.
-- **On another computer:** install RunFex and create its account; the welcome screen links to **Bring it here from your Cloud Runner**. In **Settings → Cloud sync**, enter your runner's address, choose **Sign in with Google** and click **Allow** in the browser. RunFex connects and lists the copies (or, if there are none yet, asks for a passphrase straight away); pick one, and enter its passphrase and your RunFex password. The restore keeps that computer's Cloud Runner connection, and turns on cloud sync with the same passphrase unless you untick it.
+- **On another computer:** install RunFex and create its account; the welcome screen links to **Bring it here from your Cloud Runner**. In **Settings → Cloud sync**, enter your runner's address, choose **Sign in to your runner**, sign in there with Google and click **Allow** in the browser. RunFex connects and lists the copies (or, if there are none yet, asks for a passphrase straight away); pick one, and enter its passphrase and your RunFex password. The restore keeps that computer's Cloud Runner connection, and turns on cloud sync with the same passphrase unless you untick it.
 - **Forgot the passphrase?** It can't be recovered, and nobody can open the copies without it. Turn cloud sync on with a new passphrase and tick **Start over with this passphrase**; new copies use it, so use it on your other computers too.
 - **Deleting copies:** **Copies in the cloud → Delete all** in RunFex, or the backups card in the runner. Turning cloud sync off stops uploads and forgets the key; copies already in the cloud stay until you delete them. A file restore keeps the Cloud Runner connection while cloud sync is on, so syncing carries on.
 - **Cost:** the runner stores copies in Firestore in your own Google Cloud project. With billing off there, Google can't charge for it; if storage ever ran past the free quota, uploads would fail with a message rather than cost anything.
@@ -477,7 +481,7 @@ There's no analytics, tracking or advertising, and the project has no server tha
 - **Delete everything:** after your password and typing DELETE, erases your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings and the app's working folders, and compacts the database so nothing lingers in it. The app then starts over with a new setup code. The AI apps you connected keep their own history; manage that in each app. Copies and stats in your Cloud Runner aren't deleted, so delete those first.
 - **About:**
   - AI-written content is labelled with the AI that wrote it (chat replies, task results, team work, merged answers, the summary), and can be wrong.
-  - The app isn't affiliated with Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere or Perplexity. Their names identify the tools you connect, and the colored initials aren't their logos.
+  - The app isn't affiliated with Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere, SpaceXSI or Perplexity. Their names identify the tools you connect, and the colored initials aren't their logos.
   - The open-source software it includes is listed with its licences.
 
 The interface loads nothing from other sites. Its typefaces (Inter and Newsreader, both under the SIL Open Font License) ship with the app, so opening it never contacts a font service, and the Content Security Policy allows only the app's own origin.
@@ -615,6 +619,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/folders.js`: which folders have work running in them, so tasks run side by side but never two in the same folder.
 - `server/backup.js`: backups as a JSON file (tools, tasks, conversations, alerts, automations and settings), without secrets, and restoring them.
 - `server/automations.js`: saved prompts that run on a schedule, once, or when you start them, and pausing them all; the scheduler in `server/sync.js` starts the ones that are due every minute. `server/blanks.js`: the fill-in blanks in their prompts. `server/coming-up.js`: the next 7 days of runs. `public/features/automations.js`: the form, dialog and list for these.
+- `public/features/billing.js`: how an AI app is signed in and whether that's a plan or billed per use. `public/features/stored.js`: what the window remembers, and forgetting it.
 - `server/changes.js`: what a task changed in its folder: reads the folder before and after the run (files only, no programs), keeps each changed file with a line diff, and puts the changes back when you ask.
 - `server/router.js`: smart routing: what kind of task a request is, and which ready AI suits it best, weighed for plan headroom, cost, recent failures, your ratings and spread.
 - `server/local/git-guard.js`: the push check for git tasks: a hook, set only in that run's environment, that refuses pushes which would overwrite or delete history on the remote, then runs the repository's own hook.
@@ -631,7 +636,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 
 RunFex is open source under the [MIT License](LICENSE): you can use, change, share and sell it, as long as the copyright and license notice stay with it. [Contributions](CONTRIBUTING.md) are welcome under the same license.
 
-It includes software and fonts made by others under their own licenses, among them MIT, Apache-2.0, BSD, ISC and the SIL Open Font License 1.1 (Inter and Newsreader). Electron also carries Chromium and Node.js, which include parts under many more licenses. They're listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The AI apps you connect aren't part of RunFex and have their own terms.
+It includes software and fonts made by others under their own licenses, among them MIT, Apache-2.0, BSD, ISC and the SIL Open Font License 1.1 (Inter and Newsreader). Electron also carries Chromium and Node.js, which include parts under many more licenses. They're listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The AI apps you connect aren't part of RunFex and have their own terms; [docs/provider-compliance.md](docs/provider-compliance.md) goes through them, and [docs/google-oauth.md](docs/google-oauth.md) covers Sign in with Google.
 
 - [PRIVACY.md](PRIVACY.md): what RunFex keeps and sends (draft)
 - [TERMS.md](TERMS.md): notes on using it with AI providers (draft); the MIT License comes first

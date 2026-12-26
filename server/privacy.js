@@ -35,7 +35,7 @@ export const DATA_FLOWS = [
   },
   {
     to: 'Usage APIs (Anthropic Admin, OpenAI Admin)',
-    what: 'Your API key and the dates to report on, to read your organisation’s usage and costs.',
+    what: 'Your API key and the dates to report on, to read your organisation’s usage and costs. Anthropic is also told it’s RunFex asking, and which version.',
     when: 'On each sync, only for tools you connected with a key.',
     terms: 'RunFex only reads from them. Keys are encrypted on this computer.',
   },
