@@ -97,7 +97,7 @@ export function listRatings({ engine = null, value = null, kind = null, offset =
  * A spreadsheet cell. Text a spreadsheet would run as a formula (starting =, +, -, @, tab or return) gets a leading
  * apostrophe, since titles can come from what an AI wrote.
  */
-const csvCell = (v) => {
+export const csvCell = (v) => {
   if (v == null) return '';
   let s = String(v);
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;

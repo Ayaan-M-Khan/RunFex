@@ -1,4 +1,5 @@
 import { mountMap, buildMapModel, mapListHtml } from './map.js';
+import { createMonths } from './features/months.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1597,6 +1598,7 @@ const VIEWS = {
       <section class="card"><div class="card-head"><h3>By model</h3><span class="aside">This month</span></div>
         ${models ? `<div class="table-wrap"><table><thead><tr><th>Model</th><th class="r">Tokens</th><th class="r">Spend</th><th class="r">Requests</th></tr></thead><tbody>${models}</tbody></table></div>` : emptyBlock('No model data', 'Per-model figures come from API tools and AI apps on this computer.')}
         <p class="fine">OpenAI reports cost per day without a model split, so its models show tokens but no spend.</p></section>
+      ${months.html()}
       ${synced.length ? `<section class="card"><div class="card-head"><h3>Data freshness</h3></div><div class="rows">${synced.map((t) => `<div class="row">${logo(t, 'xs')}<div class="row-main"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${t.last_sync_at ? `${t.kind === 'local' ? 'Logs read' : 'Synced'} ${esc(rel(t.last_sync_at))}` : 'Not synced yet'}${t.sync_record ? ` · <span class="${t.sync_record.ok < t.sync_record.of ? 'warn-text' : ''}">${esc(syncRecordText(t))}</span>` : ''}${t.data_refreshed_at && t.kind === 'api' ? ` · provider data complete up to ${esc(when(t.data_refreshed_at))}` : ''}</div></div>${pill(toolStatus(t).cls, toolStatus(t).label)}</div>`).join('')}</div>
         <p class="fine">Anthropic usually publishes usage within 4 hours (up to 24). OpenAI cost data is daily. Apps on this computer are read every 2 minutes.</p></section>` : ''}`;
   },
@@ -3404,6 +3406,9 @@ function chartBase(text, grid) {
   };
 }
 
+// Usage & Costs, month by month (features/months.js).
+const months = createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortDay, plural, tile, bar, barCls, logo, emptyBlock, focusSpot, saveFile, toast });
+
 const AFTER = {
   settings() {
     loadCloudSync();
@@ -3523,6 +3528,7 @@ const AFTER = {
     }));
   },
   usage() {
+    months.load();
     if (!window.Chart || !S.data.usage.series.length) return;
     const { series, other, surface, text, grid } = palette();
     const labels = S.data.usage.days.map(shortDay);
@@ -5096,6 +5102,7 @@ const ACTIONS = {
   async 'stop-chat'() {
     if (S.chat.thread) await api(`/api/assistant/threads/${S.chat.thread.id}/stop`, { method: 'POST' });
   },
+  ...months.actions,
   'usage-csv'() {
     // One row per tool per day for the last 30 days. Empty cells mean the tool didn't report that figure.
     const d = S.data;
