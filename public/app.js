@@ -3132,6 +3132,19 @@ window.accQuickAsk = () => {
   toggleDock(true);
 };
 
+/** The computer woke up (electron/main.js): what's on the page may be hours old. */
+window.accRefresh = () => {
+  if (S.user) load();
+};
+/** A Windows notification about a task was clicked. */
+window.accOpenTask = (id) => {
+  if (!S.user || !S.data) return;
+  const open = () => !S.data.demo && openTask(Number(id));
+  if (S.page === 'tasks') return open();
+  window.addEventListener('hashchange', open, { once: true }); // after the page's own handler has drawn Tasks
+  location.hash = '#tasks';
+};
+
 /** The folders you used last, under a folder box: one click fills it in. */
 function recentChips(target) {
   const list = (S.data?.recent_folders ?? []).slice(0, 5);
@@ -6840,7 +6853,8 @@ async function boot() {
   try {
     st = await api('/api/auth/status');
   } catch (err) {
-    $('#root').innerHTML = `<div class="auth"><div class="auth-card"><div class="callout err">Can’t reach the server: ${esc(err.message)}</div></div></div>`;
+    $('#root').innerHTML = `<div class="auth"><div class="auth-card"><div class="callout err">Can’t reach the server: ${esc(err.message)}</div><div class="form-actions"><button class="btn primary" id="boot-again">Try again</button></div></div></div>`;
+    $('#boot-again').addEventListener('click', () => location.reload());
     return;
   }
   if (!st.user) return showAuth();

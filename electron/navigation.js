@@ -1,3 +1,5 @@
+import path from 'node:path';
+
 /**
  * Browser permissions (camera, location, notifications, reading the clipboard and so on) are all refused, except the
  * one the app uses: its own page writing to the clipboard when you press Copy.
@@ -36,4 +38,22 @@ export function guardNavigation(contents, origin, openExternal) {
   contents.on('will-redirect', (event, url) => {
     if (!sameOrigin(url)) event.preventDefault();
   });
+}
+
+/**
+ * Opens a folder in the system's file manager. Only ever a folder: a file would be opened or run instead, and so would
+ * a macOS app, which is a folder too. `deps`: { stat, openPath }.
+ */
+export async function openFolder(dir, { stat, openPath }) {
+  const p = path.resolve(String(dir ?? ''));
+  let isDir = false;
+  try {
+    isDir = typeof dir === 'string' && path.isAbsolute(dir) && !dir.includes('\0') && stat(p).isDirectory();
+  } catch {
+    isDir = false;
+  }
+  if (!isDir) throw new Error('That folder no longer exists.');
+  if (process.platform === 'darwin' && /\.(app|bundle|pkg|prefPane|workflow|action)$/i.test(p)) throw new Error('That’s a program rather than a plain folder, so RunFex doesn’t open it.');
+  const err = await openPath(p);
+  if (err) throw new Error(err);
 }
