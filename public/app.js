@@ -5,6 +5,8 @@ import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
 import { createChanges } from './features/changes.js';
 import { createBackups } from './features/backups.js';
+import { createRoutePreview } from './features/routing-preview.js';
+import { createDiagnostics } from './features/diagnostics.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -98,6 +100,7 @@ const PAGES = {
   privacy: { title: 'Privacy & data', icon: 'shield', short: 'Privacy' },
   tools: { title: 'AI Tools', icon: 'tools', short: 'Tools' },
   settings: { title: 'Settings', icon: 'gear', short: 'Settings' },
+  diagnostics: { title: 'Diagnostics', icon: 'pulse', short: 'Checks' },
   tool: { title: 'Tool', icon: 'tools', short: 'Tool' },
 };
 const TASK_STATUS = {
@@ -1136,36 +1139,8 @@ function heroCommand(d) {
     <p class="hero-foot">Each AI does the part it’s best at, in the background. Follow it on the Tasks page. <button class="link" type="button" data-action="team-folder">${ICON.folder}Work on files in a folder</button> · <a href="#settings">Change who does what</a></p>`;
 }
 
-let routeTimer = 0;
-let routeSeq = 0;
-/** As you type in the command bar, shows where the request would go. No AI is asked, so it costs nothing. */
-function previewRoute(input) {
-  clearTimeout(routeTimer);
-  const text = input.value.trim();
-  const mode = input.dataset.route;
-  const hint = $('#route-hint');
-  if (!hint) return;
-  if (text.length < 4) {
-    hint.innerHTML = '';
-    return;
-  }
-  routeTimer = setTimeout(async () => {
-    const seq = ++routeSeq;
-    const r = await api('/api/route', { method: 'POST', body: { text, mode } }).catch(() => null);
-    if (seq !== routeSeq || !r || !$('#route-hint')) return;
-    if (mode === 'team') {
-      if (r.lineup) $('#team-lineup').innerHTML = lineupStrip(r.lineup);
-      $('#route-hint').innerHTML = `<span class="route-kind">${esc(r.label)}</span><span class="faint">Roles picked for this kind of task</span>`;
-    } else if (r.fixed) {
-      $('#route-hint').innerHTML = `<span class="route-kind">${esc(r.label)}</span>`;
-    } else {
-      const why = r.why.replace(/^[^:]+:\s*/, '');
-      $('#route-hint').innerHTML = `<span class="route-kind">${esc(r.label)}</span>${engineById(r.engine.id, r.engine.label)}<span class="route-why">${esc(why)}</span>`;
-      const logoBox = $('#route-logo');
-      if (logoBox) logoBox.innerHTML = engineLogo({ id: r.engine.id, label: r.engine.label, vendor: r.engine.vendor }, 'sm');
-    }
-  }, 280);
-}
+// Where a request would go, as you type it (features/routing-preview.js).
+const routing = createRoutePreview({ S, $, esc, api, engineById, engineLogo, lineupStrip });
 
 function routeNote(r) {
   return `<div class="route-note" title="${esc(r.why ?? '')}">${engineById(r.engine, r.engine_label)}<span>Automatic: ${esc(r.category_label ?? 'this request')} → <b>${esc(r.engine_label)}</b>${r.from ? ` <span class="faint">(switched from ${esc(r.from)})</span>` : ''}${r.handoff ? ` <span class="faint">· ${esc(r.handoff)}</span>` : ''}</span></div>`;
@@ -1255,9 +1230,9 @@ async function openThread(id) {
 
 /**
  * Sends a message, with any files attached to it, and reads the reply as it streams in. `again` (an AI's id) sends the
- * last message once more, to that AI, instead of new text.
+ * last message once more, to that AI, instead of new text. `engine`: the AI picked for this message alone.
  */
-async function sendChat(text, { files = [], again = null } = {}) {
+async function sendChat(text, { files = [], again = null, engine = null } = {}) {
   const c = S.chat;
   text = text.trim();
   if ((!text && !again) || c.streaming) return;
@@ -1280,7 +1255,7 @@ async function sendChat(text, { files = [], again = null } = {}) {
   c.draft = '';
   c.why = null; // a reply's 'Why?' chips close when you send the next message
   let current = null; // the assistant bubble being written
-  let turnEngine = again; // the AI this request went to, once the server says
+  let turnEngine = again ?? engine; // the AI this request went to, once the server says
   const assistantBubble = () => {
     if (!current) {
       current = { role: 'assistant', text: '', engine: turnEngine };
@@ -1305,7 +1280,7 @@ async function sendChat(text, { files = [], again = null } = {}) {
     const res = await fetch(`/api/assistant/threads/${thread.id}/messages`, {
       method: 'POST',
       headers: { 'x-acc-request': '1', 'content-type': 'application/json' },
-      body: JSON.stringify(again ? { again: true, engine: again } : { text, ...(files.length ? { files: files.map(({ name, text: t }) => ({ name, text: t })) } : {}) }),
+      body: JSON.stringify(again ? { again: true, engine: again } : { text, ...(engine ? { engine } : {}), ...(files.length ? { files: files.map(({ name, text: t }) => ({ name, text: t })) } : {}) }),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
@@ -1376,9 +1351,10 @@ async function sendChat(text, { files = [], again = null } = {}) {
 }
 
 /** Opens the chat in a new conversation and sends a prompt, from the overview, a tool page or a task. */
-function askAssistant(prompt) {
+function askAssistant(prompt, { engine = null } = {}) {
   S.chat.thread = null;
   S.chat.pending = prompt;
+  S.chat.pendingEngine = engine; // picked for this message alone
   if (S.page === 'assistant') renderPage();
   else if (dockShown()) renderDock();
   else location.hash = '#assistant';
@@ -1488,6 +1464,8 @@ const VIEWS = {
     return `<div class="chat-page">${chatBody(d)}</div>`;
   },
 
+  diagnostics: () => diagnostics.page(),
+
   tools() {
     const d = S.data;
     const warnAt = d.settings.usage_warn_pct;
@@ -1514,7 +1492,7 @@ const VIEWS = {
       </a>`;
     };
     return `<div class="page-head"><div><h2>AI Tools</h2><p>${plural(d.tools.length, 'tool')} · each card shows what that connection can actually see.</p></div>
-      <button class="btn primary" data-action="add-tool" ${d.demo ? 'disabled title="Demo data is read-only"' : ''}>${ICON.plus}Connect a tool</button></div>
+      <div class="head-actions"><a class="btn" href="#diagnostics">${ICON.pulse}Diagnostics</a><button class="btn primary" data-action="add-tool" ${d.demo ? 'disabled title="Demo data is read-only"' : ''}>${ICON.plus}Connect a tool</button></div></div>
       ${d.tools.length ? `<div class="tools-grid">${d.tools.map(card).join('')}</div>` : `<div class="card">${emptyBlock('No tools yet', 'Connect one to start tracking it.', '<button class="btn primary" data-action="add-tool">Connect a tool</button>')}</div>`}
       <details class="tools-key"><summary>${ICON.chevron}What the labels mean</summary>
         <dl class="detail-grid">${Object.entries(CAP_SHORT).map(([k, v]) => `<dt>${esc(v)}</dt><dd>${esc(CAP_LONG[k])}</dd>`).join('')}<dt>Your budget</dt><dd>A monthly dollar budget you set. Provider plan limits are not read.</dd></dl>
@@ -1540,6 +1518,7 @@ const VIEWS = {
     if (!demo && t.kind === 'local' && t.status === 'missing') actions.push(`<button class="btn primary" data-action="local-install" data-id="${esc(t.adapter)}">${ICON.download}Install ${esc(t.adapter_name)}</button>`);
     if (!demo && t.kind === 'local') actions.push(`<button class="btn" data-action="local-check" data-id="${esc(t.adapter)}">${ICON.refresh}Check again</button>`);
     if (!demo && t.kind === 'api') actions.push(`<button class="btn" data-action="sync" data-id="${t.id}">${ICON.refresh}Sync now</button>`);
+    if (!demo && t.can_sync) actions.push(`<button class="btn" data-action="diag-open" data-key="${esc(t.kind === 'local' ? t.adapter : `tool-${t.id}`)}">${ICON.pulse}Run diagnostics</button>`);
 
     const setup = t.kind === 'local' && t.status !== 'ok' && t.status !== 'disabled' ? `
       <section class="card setup">
@@ -1547,7 +1526,7 @@ const VIEWS = {
         <ol class="steps">
           <li class="${t.status !== 'missing' ? 'done' : 'now'}"><b>Install ${esc(t.adapter_name)}</b>
             <span>${t.status !== 'missing' ? `Installed${t.version ? ` (version ${esc(t.version)})` : ''}.` : `Run <code>${esc(t.cli?.install)}</code>, or choose Install and the app opens a window that does it.`}</span></li>
-          <li class="${t.status === 'signin' ? 'now' : t.status === 'missing' ? '' : 'done'}"><b>Sign in with your ${esc(t.account_kind ?? 'account')}</b>
+          <li class="${t.status === 'signin' ? 'now' : t.status === 'missing' || t.status === 'error' ? '' : 'done'}"><b>Sign in with your ${esc(t.account_kind ?? 'account')}</b>
             <span>${esc(t.cli?.login_help ?? '')} No API key is needed.</span></li>
           <li><b>Use it here</b><span>Its usage and sessions appear on this page, and the assistant can run through it.</span></li>
         </ol>
@@ -2064,7 +2043,7 @@ const VIEWS = {
       const l = onPc(e);
       if (!l) return here(e.reason);
       if (l.installed && l.signed_in) return 'Signed in on this computer. One click connects it.';
-      if (l.installed) return 'Installed, not signed in. Connect, then sign in.';
+      if (l.installed) return l.signed_in == null ? 'Installed. Its sign-in couldn’t be checked.' : 'Installed, not signed in. Connect, then sign in.';
       return 'Not installed. Connect to see how to install it.';
     };
     return `<div class="page-head"><div><h2>Settings</h2><p>The assistant, alerts, appearance and your account.</p></div></div>
@@ -3123,8 +3102,10 @@ function mountChat() {
   const ready = S.chat.loaded ? Promise.resolve() : loadThreads();
   if (S.chat.pending) {
     const prompt = S.chat.pending;
+    const engine = S.chat.pendingEngine;
     S.chat.pending = null;
-    ready.then(() => sendChat(prompt)).catch((err) => toast(err.message, true));
+    S.chat.pendingEngine = null;
+    ready.then(() => sendChat(prompt, { engine })).catch((err) => toast(err.message, true));
     return;
   }
   if (!S.chat.loaded) {
@@ -3412,7 +3393,7 @@ function welcome() {
   const local = S.local;
   const first = local?.find((l) => l.installed && !l.connected_id); // the one primary button
   const item = (l) => {
-    const state = !l.installed ? 'Not installed' : l.signed_in ? 'Installed and signed in' : 'Installed, not signed in';
+    const state = !l.installed ? 'Not installed' : l.signed_in ? 'Installed and signed in' : l.signed_in == null ? 'Installed, sign-in not checked' : 'Installed, not signed in';
     return `<div class="welcome-app">${logo({ vendor: l.vendor, name: l.name, adapter: l.id }, 'sm')}<div class="min0"><b>${esc(l.name)}</b><span class="faint small block">${esc(state)} · ${esc(l.account_kind)}</span></div>
       ${l.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}">Open</a>` : `<button class="btn small ${l === first ? 'primary' : ''}" data-action="connect-local" data-id="${esc(l.id)}">Connect</button>`}</div>`;
   };
@@ -3556,7 +3537,11 @@ function chartBase(text, grid) {
 // Usage & Costs, month by month (features/months.js).
 const months = createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortDay, plural, tile, bar, barCls, logo, emptyBlock, focusSpot, saveFile, toast });
 
+// Diagnostics (features/diagnostics.js).
+const diagnostics = createDiagnostics({ S, esc, ICON, api, toast, renderPage, rel, when, plural, logo });
+
 const AFTER = {
+  diagnostics: () => void diagnostics.read(),
   tasks() {
     // The filters scroll sideways when they don't fit: keep the chosen one in view.
     const on = $('.task-tools .chip[aria-pressed="true"]');
@@ -4486,7 +4471,7 @@ function openNewTask(preset = {}) {
   const e = S.data.engine;
   openPanel('New assistant task', `
     <form class="form" data-form="claude-task">
-      <p class="muted small">${esc(e.label)} works on this in the background and reports its progress, so you can see how far along it is and when it should finish. The result is saved on the task. It can read your dashboard data.</p>
+      <p class="muted small">It’s worked on in the background and reports its progress, so you can see how far along it is and when it should finish. The result is saved on the task. The AI can read your dashboard data.</p>
       <div class="field"><label for="ct-name">Name</label><input class="input" id="ct-name" name="name" maxlength="80" required value="${esc(preset.name ?? '')}" placeholder="Monthly usage report"></div>
       <div class="field"><label for="ct-ins">What should it do?</label><textarea class="input" id="ct-ins" name="instructions" rows="6" maxlength="2000" required placeholder="Summarize this month’s usage by tool, flag anything close to a budget or limit, and suggest where to cut back.">${esc(preset.instructions ?? '')}</textarea>
         <span class="help">Be specific about what you want back. ${S.data.engine_choice === 'auto' ? 'On Automatic it goes to the best AI for it: building to Claude Code, debugging to Codex or Gemini, git to GitHub Copilot.' : `Runs with ${esc(e.via)}.`}</span></div>
@@ -4494,10 +4479,12 @@ function openNewTask(preset = {}) {
         <div class="folder-row"><input class="input" id="ct-folder" name="folder" autocomplete="off" placeholder="Leave empty for a text result" value="${esc(preset.folder ?? '')}"><button class="btn" type="button" data-action="pick-folder" data-target="ct-folder">${ICON.folder}Choose…</button></div>
         ${recentChips('ct-folder')}
         <span class="help">With a folder, the AI can change files in it. For git work (commit, push, pull, branches), give the repository’s folder: it then runs through GitHub Copilot or Claude Code and may only run git commands there. Force-pushes and hard resets are always blocked.</span></div>
+      ${routing.picker(S.data)}
       <div class="form-actions"><button class="btn primary" type="submit">Start task</button></div>
       <div class="error-text" data-error></div>
     </form>`, { center: true });
   $('#ct-name')?.focus();
+  routing.taskChanged();
 }
 
 /** Finds Claude Code, Codex, Gemini CLI, GitHub Copilot CLI and the Cursor CLI on this computer. */
@@ -4538,7 +4525,7 @@ function renderAdd() {
       const state = !l ? '<span class="faint small"><span class="spin"></span> Checking this computer…</span>'
         : l.connected_id ? '<span class="state ok">Already connected</span>'
           : !l.installed ? '<span class="faint small">Not installed yet</span>'
-            : l.signed_in ? `<span class="state ok">Installed and signed in${l.account?.email ? ` as ${esc(l.account.email)}` : ''}</span>` : '<span class="faint small">Installed, not signed in yet</span>';
+            : l.signed_in ? `<span class="state ok">Installed and signed in${l.account?.email ? ` as ${esc(l.account.email)}` : ''}</span>` : l.signed_in == null ? '<span class="faint small">Installed, sign-in couldn’t be checked</span>' : '<span class="faint small">Installed, not signed in yet</span>';
       const action = l?.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}" data-action="close">Open</a>` : `<button class="btn small ${l?.installed ? 'primary' : ''}" data-action="connect-local" data-id="${esc(c.id)}" ${l ? '' : 'disabled'}>Connect</button>`;
       return `<div class="cat-item local">${logo({ ...c, adapter: c.id })}<div class="min0"><div class="cat-top"><b>${esc(c.name)}</b> <span class="faint small">${esc(c.account)}</span>${state}</div><p>${esc(c.description.replace(' No API key.', ''))}</p></div>${action}</div>`;
     };
@@ -4833,7 +4820,7 @@ const FORMS = {
     await load({ force: true });
   },
   async 'claude-task'(fd) {
-    const r = await api('/api/claude-tasks', { method: 'POST', body: { name: fd.name, instructions: fd.instructions, folder: fd.folder?.trim() || null } });
+    const r = await api('/api/claude-tasks', { method: 'POST', body: { name: fd.name, instructions: fd.instructions, folder: fd.folder?.trim() || null, engine: fd.engine || null } });
     closeModal();
     toast(r.status === 'queued' ? 'Task queued. It starts when a running assistant task finishes.' : 'Task started');
     setTaskFilter('all');
@@ -4886,7 +4873,7 @@ async function onSubmit(e) {
       if (kind === 'chat' && S.chat.files?.length) toast('Say what to do with the attached files.');
       return;
     }
-    if (kind === 'ask') return askAssistant(text);
+    if (kind === 'ask') return askAssistant(text, { engine: routing.takePick() });
     if (kind === 'ask-tool') {
       try {
         await useEngine(form.dataset.engine, { quiet: true });
@@ -5023,7 +5010,7 @@ const ACTIONS = {
     el.textContent = 'Checking…';
     const v = await api(`/api/local/${el.dataset.id}/check`, { method: 'POST' });
     await load({ force: true });
-    toast(!v.installed ? `${v.name} isn’t installed yet` : v.signed_in ? `${v.name} is signed in` : `${v.name} isn’t signed in yet`, !v.signed_in);
+    toast(!v.installed ? `${v.name} isn’t installed yet` : v.signed_in ? `${v.name} is signed in` : v.signed_in == null ? `Couldn’t check whether ${v.name} is signed in` : `${v.name} isn’t signed in yet`, !v.signed_in);
   },
   async 'chat-with'(el) {
     await useEngine(el.dataset.engine);
@@ -5441,6 +5428,7 @@ const ACTIONS = {
       if (r.path && input) {
         input.value = r.path;
         if (input.id === 'tt-folder') refreshLineup();
+        if (input.id === 'ct-folder') routing.taskChanged();
       }
     } catch (err) {
       toast(err.message, true);
@@ -6160,7 +6148,7 @@ const ACTIONS = {
 
 // Standing instructions and "New task here" (features/instructions.js).
 const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
-Object.assign(ACTIONS, standing.actions);
+Object.assign(ACTIONS, standing.actions, routing.actions, diagnostics.actions);
 Object.assign(FORMS, standing.forms);
 
 // What a task changed in its folder, and Put back (features/changes.js).
@@ -6477,7 +6465,7 @@ async function boot() {
       else if (e.target.id === 'au-prompt') $('#au-found').innerHTML = blanksNote(e.target.value, $('#au-every').value, { esc });
       else if (e.target.id === 'tt-folder') refreshLineup();
       else if (e.target.id === 'tt-check') e.target.dataset.typed = '1';
-      else if (e.target.dataset?.route) previewRoute(e.target);
+      else if (e.target.dataset?.route) routing.typed(e.target);
       else if (e.target.id === 'task-search') {
         S.taskQuery = e.target.value;
         const { groups, labels } = taskGroups(S.data);

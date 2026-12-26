@@ -48,7 +48,7 @@ const MAX_HANDOFFS = 2;
  */
 function stillReady(s) {
   const e = listEngines().find((x) => x.id === s.engine);
-  if (!e?.ready) throw new Error(e?.reason ?? `${s.engine_label} isn’t available.`);
+  if (!e?.ready) throw Object.assign(new Error(e?.reason ?? `${s.engine_label} isn’t available.`), { unusable: true }); // nothing ran
 }
 
 /** The next AI for a role after some have failed at it, or null. */
@@ -497,10 +497,11 @@ async function execute(id) {
       : '';
     const system = `${withStanding(TEAM(ROLES[def.role].title, d.folder), standing)}\n\nYour part now: ${ROLE_TASK[key](d.folder)}${checked}`;
     const tried = [];
+    let begun = ''; // for an AI that takes over a step another one had started in the folder
     for (;;) {
       try {
         stillReady(s);
-        const output = await runStage(s.engine, { system, prompt, access, folder: d.folder, signal: ctrl.signal });
+        const output = await runStage(s.engine, { system, prompt: `${prompt}${begun}`, access, folder: d.folder, signal: ctrl.signal });
         if (!output) throw new Error(`${s.engine_label} returned nothing.`);
         Object.assign(s, { status: 'done', finished_at: nowIso(), output: output.slice(0, OUTPUT_LIMIT) });
         break;
@@ -514,6 +515,12 @@ async function execute(id) {
           throw err;
         }
         s.note = `${s.note ? `${s.note} ` : ''}${s.engine_label} couldn’t do it (${message.slice(0, 160)}), so ${next.label} took over.`;
+        // If it may have changed files before it failed, the next AI carries on from them instead of doing it all again.
+        const now = access === 'edit' && !err.unusable ? await changedSoFar(id) : null;
+        if (now && (now.paths.length || now.partial)) {
+          s.note += ' Files in the folder had already changed, so it carried on from there.';
+          begun = `\n\n---\n\nAnother AI started this step and stopped before finishing, so some of it may already be done in the folder${now.paths.length ? `. Files changed so far in this task: ${now.paths.slice(0, 40).join(', ')}${now.paths.length > 40 ? ` and ${now.paths.length - 40} more` : ''}` : ''}. Read what’s there first, keep what’s right, and finish the rest. Don’t repeat work that’s already done.`;
+        }
         Object.assign(s, { engine: next.id, engine_label: next.label });
         // The builder also does the fixes, and the reviewer the final check.
         const twin = { build: 'fix', review: 'check' }[key];

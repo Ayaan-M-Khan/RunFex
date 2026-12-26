@@ -28,7 +28,9 @@ import { backUpNow, cloudSyncBrief, cloudSyncView, deleteCloudBackups, disableCl
 import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.js';
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
-import { classify, routeTask } from './router.js';
+import { classify } from './router.js';
+import { previewRoute } from './route-preview.js';
+import { diagnostics, runDiagnostics } from './diagnostics.js';
 import { monthRoutes } from './months.js';
 import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
 import { previewAutomation } from './automation-preview.js';
@@ -61,7 +63,7 @@ async function localView(a, { fresh = false } = {}) {
     vendor: a.vendor,
     account_kind: a.account,
     installed: st.installed,
-    signed_in: st.signed_in,
+    signed_in: st.signed_in, // null: couldn't be checked
     version: st.version,
     account: st.account,
     detail: st.detail,
@@ -117,6 +119,10 @@ export function apiRoutes(app) {
   app.get('/api/demo/projects', (req, res) => res.json(demoProjects()));
   app.get('/api/catalog', (req, res) => res.json(catalog()));
   app.get('/api/engines', (req, res) => res.json(listEngines()));
+
+  // ── Diagnostics (diagnostics.js). Neither asks an AI anything, so they cost nothing. ──
+  app.get('/api/diagnostics', (req, res) => res.json(diagnostics()));
+  app.post('/api/diagnostics/:key', async (req, res) => res.json(await runDiagnostics(req.params.key)));
 
   // ── Apps on this computer, signed in with your account ──
   app.get('/api/local', async (req, res) => {
@@ -623,9 +629,9 @@ export function apiRoutes(app) {
     if (!text.trim()) return res.json(null);
     const kind = classify(text);
     if (req.body?.mode === 'team') return res.json({ ...kind, lineup: lineupView({ text }) });
-    if ((getSettings().assistant_engine ?? 'auto') !== 'auto') return res.json({ ...kind, fixed: true });
-    const r = routeTask(text, { needsTools: true });
-    res.json(r && { category: r.category, label: r.label, why: r.why, engine: { id: r.engine.id, label: r.engine.label, vendor: r.engine.vendor } });
+    const engine = req.body?.engine ?? null;
+    if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
+    res.json(previewRoute(text, { engine, folder: typeof req.body?.folder === 'string' ? req.body.folder.trim() : null }));
   });
   app.post('/api/team-tasks', (req, res) => {
     // `check`: the folder's check command (remembered for it); absent runs the one saved for the folder, if any.
@@ -653,10 +659,11 @@ export function apiRoutes(app) {
   });
 
   app.post('/api/claude-tasks', (req, res) => {
-    const { name, instructions, folder } = req.body ?? {};
+    const { name, instructions, folder, engine = null } = req.body ?? {};
+    if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give the task a name of 1–80 characters.');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 2000) throw new HttpError(400, 'Write the instructions, up to 2,000 characters.');
-    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null });
+    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined });
     res.status(201).json({ id: t.id, status: t.status, runner: t.runner });
   });
 
