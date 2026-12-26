@@ -9,7 +9,7 @@ import { isUpdateInstalling, assertTaskStartAllowed } from './update-state.js';
  * between are skipped, not caught up. Each run goes through smart routing like any other request, and its task
  * notifies you when it finishes.
  */
-import { db, getSettings, notify } from './db.js';
+import { db, getSettings, notify, tx } from './db.js';
 import { startClaudeTask } from './runner.js';
 import { finishedHooks } from './ingest.js';
 import { cleanFolder, startTeamTask } from './team.js';
@@ -89,7 +89,7 @@ export function describeSchedule(s) {
 function clean({ name, prompt, mode, schedule, folder }) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give it a name of 1–80 characters.');
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) throw new HttpError(400, 'Write what it should do, up to 4,000 characters.');
-  if (!MODES[mode]) throw new HttpError(400, 'Choose how it runs.');
+  if (typeof mode !== 'string' || !Object.hasOwn(MODES, mode)) throw new HttpError(400, 'Choose how it runs.');
   // An assistant task or an AI team can work in a folder (a git request there runs git); Ask all gives a text result.
   return { name: name.trim(), prompt: prompt.trim(), mode, schedule: cleanSchedule(schedule), folder: mode === 'compare' ? null : cleanFolder(folder) };
 }
@@ -173,11 +173,14 @@ export function createAutomation(input) {
   const now = nowIso();
   const next = nextRun(a.schedule)?.toISOString() ?? null;
   if (a.schedule.every === 'once' && !next) throw new HttpError(400, PASSED);
-  const { lastInsertRowid } = db
-    .prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 1, ?, ?)')
-    .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), next, now);
-  if ('then_id' in input) setChain(lastInsertRowid, input.then_id);
-  return view(row(lastInsertRowid));
+  // Together, so one whose chain is refused isn't left saved behind the message.
+  return tx(() => {
+    const { lastInsertRowid } = db
+      .prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 1, ?, ?)')
+      .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), next, now);
+    if ('then_id' in input) setChain(lastInsertRowid, input.then_id);
+    return view(row(lastInsertRowid));
+  });
 }
 
 const CHAIN_MAX = 5; // automations one finished run can set off in a row
@@ -215,9 +218,9 @@ const chainDepth = new Map();
 
 /** A run of an automation completed: start the one it's chained to, unless automations are paused. */
 function runChained(taskId, t) {
-  if (t.status !== 'completed') return;
   const depth = chainDepth.get(Number(taskId)) ?? 0;
   chainDepth.delete(Number(taskId));
+  if (t.status !== 'completed') return;
   const a = db.prepare('SELECT a.id, a.name, a.then_id FROM automation_runs ar JOIN automations a ON a.id = ar.automation_id WHERE ar.task_id = ?').get(Number(taskId));
   if (!a?.then_id || depth + 1 >= CHAIN_MAX || getSettings().automations_paused) return;
   const next = db.prepare('SELECT id, enabled FROM automations WHERE id = ?').get(a.then_id);
@@ -225,6 +228,8 @@ function runChained(taskId, t) {
   // After the finishing task has settled, not inside it.
   setImmediate(() => {
     try {
+      // A pause, edit or deletion may have happened since the completion hook.
+      if (getSettings().automations_paused || !db.prepare('SELECT 1 FROM automations a JOIN automations b ON b.id = a.then_id WHERE a.id = ? AND b.id = ? AND b.enabled = 1').get(a.id, next.id)) return;
       const r = runAutomation(next.id);
       if (r.task_id) chainDepth.set(Number(r.task_id), depth + 1);
     } catch (err) {
@@ -259,15 +264,20 @@ export function updateAutomation(id, patch) {
   const cur = row(id);
   const merged = { name: cur.name, prompt: cur.prompt, mode: cur.mode, folder: cur.folder, schedule: JSON.parse(cur.schedule), ...patch };
   const a = clean(merged);
-  // Giving a one-time automation a new time schedules it again, even after it ran.
-  const rescheduled = 'schedule' in patch && a.schedule.every === 'once';
+  // The editor always posts a schedule, even when only the name or prompt changed.
+  const changed = 'schedule' in patch && JSON.stringify(a.schedule) !== cur.schedule;
+  const rescheduled = changed && a.schedule.every === 'once';
   const enabled = 'enabled' in patch ? (patch.enabled ? 1 : 0) : rescheduled ? 1 : cur.enabled;
-  const next = enabled ? nextRun(a.schedule)?.toISOString() ?? null : null;
+  // Preserve a skipped run and don't silently advance a run that is due this minute.
+  const keepNext = !changed && cur.enabled ? cur.next_run_at : null;
+  const next = enabled ? keepNext ?? nextRun(a.schedule)?.toISOString() ?? null : null;
   if (enabled && a.schedule.every === 'once' && !next) throw new HttpError(400, PASSED);
-  db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
-    .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), enabled, next, enabled && !cur.enabled ? 1 : 0, cur.id);
-  if ('then_id' in patch) setChain(cur.id, patch.then_id);
-  return view(row(cur.id));
+  return tx(() => {
+    db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
+      .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), enabled, next, enabled && !cur.enabled ? 1 : 0, cur.id);
+    if ('then_id' in patch) setChain(cur.id, patch.then_id);
+    return view(row(cur.id));
+  });
 }
 
 /**
@@ -275,9 +285,11 @@ export function updateAutomation(id, patch) {
  * due while paused runs all at once. A one-time automation whose time passed is turned off, with a note saying so.
  */
 export function resumeAutomations(now = new Date()) {
-  for (const r of db.prepare('SELECT id, schedule FROM automations WHERE enabled = 1').all()) {
+  for (const r of db.prepare('SELECT id, schedule, next_run_at FROM automations WHERE enabled = 1').all()) {
     const s = JSON.parse(r.schedule);
     if (s.every === 'manual') continue;
+    // A future run may already account for Skip next run. Only advance missed times.
+    if (Date.parse(r.next_run_at) > now.getTime()) continue;
     const next = nextRun(s, now)?.toISOString() ?? null;
     if (s.every === 'once' && !next) {
       db.prepare('UPDATE automations SET enabled = 0, next_run_at = NULL, last_error = ? WHERE id = ?').run('Its time passed while automations were paused, so it didn’t run.', r.id);
