@@ -11,7 +11,10 @@ fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 const DB_FILE = process.env.ACC_DB_PATH || path.join(DATA_DIR, 'acc.db');
 // You asked to go back to an earlier copy of the database (Settings → Backup): it's put in place before anything opens it.
 if (DB_FILE !== ':memory:') goBackIfAsked(DATA_DIR, DB_FILE);
+// A database that can't be opened or updated stops the start with an error (start-error.js says what to do). It is never
+// reset, renamed or replaced here.
 export const db = new DatabaseSync(DB_FILE);
+db.exec('PRAGMA busy_timeout = 3000'); // a backup or antivirus program holding the file for a moment isn't a failure
 if (process.platform !== 'win32') {
   // SQLite gives its -wal and -shm files the database's own permissions; ones left by an earlier run are set too.
   for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) {
@@ -325,6 +328,17 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_sync_log_tool ON sync_log(integration_id
 //   tasks.standing: a copy of the standing instructions the task ran with (standing.js), for its panel; never sent to an
 //   AI as part of the task.
 addColumns('tasks', [['standing', 'TEXT']]);
+
+// For the dashboard and Statistics, which count over every task (measured with 100,000: docs/performance.md).
+// SQLite uses idx_tasks_live only for a query that repeats its condition word for word (LIVE in state.js). A full index
+// on status would be chosen for finished work too, where reading by date is much faster. idx_tasks_finished also holds
+// what Statistics counts by, because those columns come after a task's result, which is slow to read past.
+db.exec(`
+CREATE INDEX IF NOT EXISTS idx_tasks_live ON tasks(status, updated_at) WHERE status IN ('running', 'queued', 'scheduled');
+CREATE INDEX IF NOT EXISTS idx_tasks_finished ON tasks(finished_at, status, runner, kind, started_at, error);
+CREATE INDEX IF NOT EXISTS idx_tasks_tool ON tasks(integration_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_tasks_pinned ON tasks(updated_at) WHERE pinned = 1;
+`);
 
 // Last, so a start that failed partway keeps a copy again next time.
 if (storedVersion < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);

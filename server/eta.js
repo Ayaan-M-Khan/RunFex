@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { nowIso } from './util.js';
+import { median, nowIso, runMs } from './util.js';
 
 const MIN = 60_000;
 const MAX_POINTS_PER_TASK = 200;
@@ -29,20 +29,12 @@ export function progressHistory(taskIds) {
   return out;
 }
 
-const median = (xs) => {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
-
 /** How long finished runs of the same task took, keyed by "integration|name". */
 export function pastDurations(tasks) {
   const out = new Map();
   for (const t of tasks) {
-    if (t.status !== 'completed' || !t.started_at || !t.finished_at) continue;
-    const ms = Date.parse(t.finished_at) - Date.parse(t.started_at);
-    if (!(ms > 0)) continue;
+    const ms = t.status === 'completed' ? runMs(t) : null;
+    if (ms == null) continue;
     const key = `${t.integration_id}|${t.name}`;
     if (!out.has(key)) out.set(key, []);
     if (out.get(key).length < 5) out.get(key).push(ms);

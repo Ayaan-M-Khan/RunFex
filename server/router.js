@@ -247,12 +247,13 @@ export function routeTask(text, opts = {}) {
   return { engine: top.engine, category: r.category, label: r.label, why, ranking: r.ranking.map((x) => ({ id: x.engine.id, label: x.engine.label, score: x.score, notes: x.notes })) };
 }
 
-/** Keeps the last 300 routing decisions for the Statistics page. */
+export const ROUTES_KEPT = 300;
+/** Keeps the last ROUTES_KEPT routing decisions for the Statistics page. */
 export function logRoute(kind, decision, text) {
   if (!decision) return;
   db.prepare('INSERT INTO routing_log(at, kind, category, engine, why, preview) VALUES(?, ?, ?, ?, ?, ?)').run(
     nowIso(), kind, decision.category, decision.engine.id, decision.why, String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120));
-  db.prepare('DELETE FROM routing_log WHERE id <= (SELECT MAX(id) - 300 FROM routing_log)').run();
+  db.prepare(`DELETE FROM routing_log WHERE id <= (SELECT MAX(id) - ${ROUTES_KEPT} FROM routing_log)`).run();
 }
 
 export const forgetReliability = () => {

@@ -1396,7 +1396,7 @@ const VIEWS = {
       ${hero(d)}
       <div class="tiles a-tiles">
         ${tile('Running now', s.running, runningSub, { cls: stalled ? 'warn' : s.running ? 'info' : '', icon: 'play' })}
-        ${tile('Tokens today', fmtNum(s.tokens_today), 'Where reported', { icon: 'bolt', trend: dailyTotal(d, 'tokens') })}
+        ${tile('Tokens today', fmtNum(s.tokens_today), 'Where reported, UTC day', { icon: 'bolt', trend: dailyTotal(d, 'tokens') })}
         ${tile('Spend this month', fmtUsd(s.cost_mtd), ceilPct != null ? `${Math.round(ceilPct)}% of ${fmtUsd(s.ceiling_usd)}` : reportingCost(s.tools_reporting_cost), { cls: ceilPct == null ? '' : barCls(ceilPct, warnAt), trend: dailyTotal(d, 'cost'), na: 'No cost data' })}
         ${tile('Completed today', s.completed_today, 'By your tools', { icon: 'check' })}
         ${tile('Failed today', s.failed_today, s.failed_today ? 'Details in Tasks' : 'Nothing has failed', { cls: s.failed_today ? 'err' : '', icon: 'x' })}
@@ -1643,7 +1643,7 @@ const VIEWS = {
 
   stats() {
     const st = S.stats;
-    const head = `<div class="page-head"><div><h2>Statistics</h2><p>This month and the last 30 days, from what your tools report and the work your AIs did here. Nothing is estimated.</p></div>
+    const head = `<div class="page-head"><div><h2>Statistics</h2><p>This month and the last 30 days (in UTC), from what your tools report and the work your AIs did here. Nothing is estimated.</p></div>
       <a class="btn" href="#usage">${ICON.chart}Usage & Costs</a></div>`;
     if (!st) return `${head}<div class="card">${emptyBlock('Loading statistics…', '')}</div>`;
     const t = st.totals;
@@ -1680,9 +1680,9 @@ const VIEWS = {
     const maxCat = Math.max(1, ...st.asks.by_category.map((c) => c.count));
     const maxEng = Math.max(1, ...st.asks.by_engine.map((c) => c.count));
     const asks = st.asks.by_category.length
-      ? `<section class="card"><div class="card-head"><h3>What you ask for</h3><span class="aside">${plural(st.asks.total, 'request')}</span></div>
+      ? `<section class="card"><div class="card-head"><h3>What you ask for</h3><span class="aside">${st.asks.capped ? `Latest ${st.asks.total} requests` : plural(st.asks.total, 'request')}</span></div>
           <div class="hbars">${st.asks.by_category.map((c) => hbar(`<span class="ellipsis">${esc(c.label)}</span>`, c.count, maxCat, c.count)).join('')}</div></section>
-        <section class="card"><div class="card-head"><h3>Where Automatic sent it</h3><span class="aside">Last 30 days</span></div>
+        <section class="card"><div class="card-head"><h3>Where Automatic sent it</h3><span class="aside">${st.asks.capped ? 'The same requests' : 'Last 30 days'}</span></div>
           <div class="hbars">${st.asks.by_engine.map((c) => hbar(named(engineById(c.id, c.label), c.label), c.count, maxEng, c.count)).join('')}</div></section>`
       : `<section class="card span-2"><div class="card-head"><h3>What you ask for</h3></div>${emptyBlock('Nothing routed yet', 'With the assistant on Automatic, every request is sorted by kind and sent to the best AI for it.')}</section>`;
     const cache = `<section class="card"><div class="card-head"><h3>Cache reuse</h3><span class="aside">This month</span></div>
