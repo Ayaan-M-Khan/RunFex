@@ -36,7 +36,7 @@ One dashboard for your AI tools: what's running, what's next, what you've spent,
 - **The map:** your command center in the middle, your AI tools around it, and the routes your work takes.
 - **Cloud Runner and cloud sync:** follow Gemini jobs that run in your own Google AI Studio app while your computer is off, and keep an encrypted copy of your data there for your other computers, backed up a couple of minutes after you change something. Sign in to the runner from anywhere to see an Overview of each computer's usage.
 - **A workbench that feels like a code editor:** tabs, an explorer, a status bar, a command palette (Ctrl+P) and a chat side panel (Ctrl+L).
-- **Private by design:** everything stays on your computer, with no tracking. You get two-step verification, Sign in with Google, retention controls and one-click export or erase.
+- **Local-first:** your database and workspace are stored on your computer by default, with no analytics or tracking. What an AI needs for a request goes to the provider you use ([details](#privacy--data)). You get two-step verification, Sign in with Google, retention controls and one-click export or erase.
 - **Watches your spending and connections:** alerts before you pass your monthly ceiling, and each tool shows how its recent syncs went, so a flaky connection shows early.
 - **Updates itself:** it checks for new versions and installs them in place, keeping your data.
 
@@ -77,7 +77,7 @@ The desktop app keeps its data in `%APPDATA%\RunFex\data`. Versions before 1.33.
 - **The window** has no Windows title bar: the top row (tabs and explorer header) is the bar. Drag it to move the window, double-click to maximize; minimize, maximize and close are Windows' own buttons in the app's colors.
 - **Closing the window** quits the app, unless tasks are running: then it asks whether to keep them going in the background. **Settings → Desktop app** can keep it running in the system tray every time, and start it in the tray when you sign in to Windows.
 - **Windows notifications** show new alerts while the app isn't in front, including "AI team finished" and "Task failed" for tasks you started. Click one to open it. **Quiet hours** in Settings → Desktop app (for example 10 pm to 7 am) hold them back overnight; the alerts still wait on the Alerts page.
-- **Backups:** **Settings → Backup** saves your tools, tasks and results, conversations, alerts and settings to a JSON file, and restores from one. Backups never include your password, API keys or ingest tokens, so the file is safe to keep; you add keys again after restoring. The code is on GitHub; your data stays on your computer and in the backups you save.
+- **Backups:** **Settings → Backup** saves your tools, tasks and results, conversations, alerts and settings to a JSON file, and restores from one. Backups never include your password, API keys or ingest tokens; you add keys again after restoring. The file isn't encrypted and holds your prompts, results and file diffs, so keep it somewhere private. The project's GitHub repository holds only the code, never your data.
 - **Updates:** the app checks this project's GitHub releases every few hours and lets you know when there's a new version. Only the newest version's alert is kept, and it clears itself once that version is installed. **Settings → Updates** shows what's new and installs it: the app downloads the installer, checks it against the release (size and GitHub's SHA-256 checksum), starts the installer and closes only once the installer is running, then updates in place and opens again, with your data kept. A release without a published checksum, or an installer Windows won't start, leaves the app open with the reason, and the release page link still works. It won't install while tasks are running. Public releases are read directly; while the repository is private, the check and download use your GitHub CLI sign-in (`gh auth login`), and the app never handles the token. Turn the automatic check off under **Settings → Desktop app**.
 - **Shortcuts stay on the installed app:** the Start menu and desktop shortcuts are named RunFex. If a shortcut opens another copy, that copy hands off to the installed app, which repairs the shortcut target. Windows notifications are registered by the installed app, and test copies with their own data folders leave the shortcuts alone.
 - **Exports:** **Usage & Costs** downloads the last 30 days as CSV. A task's result, a whole task (**Save report**) and a whole conversation each save as a Markdown file.
@@ -142,7 +142,7 @@ Notes:
 
 Each connected tool's card on **AI Tools** shows how its recent syncs went (for example "19 of the last 20 syncs worked · usually 1.4 s"), from its last 20. It turns amber when any of them failed, so a flaky connection shows before it stops working.
 
-Signing in to claude.ai, chatgpt.com or gemini.google.com directly from this app isn't possible: none of them offers sign-in for other apps. Going through their own command-line apps is the supported way to use your account here. These run on your computer with your own account, for your own use.
+Signing in to claude.ai, chatgpt.com or gemini.google.com directly from this app isn't possible: none of them offers sign-in for other apps. Instead, RunFex runs the provider's own command-line app, which you installed and signed in to yourself. It runs on your computer with your own account, for your own use, under that provider's terms.
 
 ## The assistant
 
@@ -258,9 +258,9 @@ With a folder, you can give the team a **check command**, such as `npm test`, `p
 ## Pins, notes and reports
 
 - **Pin** a task in its panel to list it first on Tasks (with a **Pinned** filter, and first in the palette) and keep it when the clean-up in Privacy & data removes old work.
-- **Your note** in a task's panel is for anything you want to remember about it (up to 4,000 characters; Ctrl+Enter saves). The row shows its first line and the Tasks search finds it. Notes stay on this computer and in your backups, and are never sent to an AI: the assistant's view of your tasks leaves them out.
+- **Your note** in a task's panel is for anything you want to remember about it (up to 4,000 characters; Ctrl+Enter saves). The row shows its first line and the Tasks search finds it. Notes stay on this computer and in your backups (with cloud sync on, encrypted in your runner too), and are never sent to an AI: the assistant's view of your tasks leaves them out.
 - **Save report** saves the whole task as a Markdown file: what it was, who ran it and when, why that AI, your note, each step of an AI team, the result, the files it changed and how you rated it.
-- **Tags** in a task's panel (up to 5, like "client-a" or "release") show on its row, and a **Tags** row on Tasks shows just the tasks with one. **Remind me** in the same place sends an alert (and a Windows notification in the desktop app) in an hour, in 3 hours, tomorrow at 9 am or next Monday at 9 am. Tags and reminders stay on this computer and are never sent to an AI.
+- **Tags** in a task's panel (up to 5, like "client-a" or "release") show on its row, and a **Tags** row on Tasks shows just the tasks with one. **Remind me** in the same place sends an alert (and a Windows notification in the desktop app) in an hour, in 3 hours, tomorrow at 9 am or next Monday at 9 am. Tags and reminders are kept like notes and are never sent to an AI.
 - With a tag picked on Tasks, **Rename** changes it on every task that has it, and **Remove from all** takes it off them. Tags that differ only in case count as one. **Reminders** on the same row shows the tasks with a reminder set, and the next ones are listed under **Up next** in the Explorer. Ctrl+P finds tasks by their tags too.
 - **Select** on Tasks ticks several tasks at once (click rows or their boxes, or **Select all shown**) to pin, unpin or delete them together. Delete asks first and leaves out sessions and work still going.
 - With tasks selected, **Add tag** tags them all, and **Compare** (with two selected) shows their results side by side, with who ran each and how long it took.
@@ -453,28 +453,34 @@ The sign-in page asks for your username and password, or offers **Continue with 
 
 ## Privacy & data
 
-RunFex keeps everything in one folder on your computer. There's no analytics, tracking or advertising, and nothing goes to the makers of this app. **Privacy & data** in the icon bar shows:
+RunFex is local-first. Your application database and workspace are stored on your computer by default. When you use connected AI services, the information required to complete your request is sent to the selected providers under their respective policies. Optional cloud features transmit the information described in their settings.
+
+There's no analytics, tracking or advertising, and the project has no server that receives your data. API keys are encrypted; the rest of the database isn't. See the [privacy policy](PRIVACY.md) (a draft) and the [full list of what is stored and sent](docs/data-flow.md).
+
+**Privacy & data** in the icon bar shows:
 
 - **What's kept here:** counts of everything stored, the folder, and the database size. Only counts are shown, never the content.
 - **Where data goes:**
-  - To the AI you use, under your own account with that company, only when you chat, run a task or an automation, or the AI writes the summary. Ask all sends the same request to every connected AI.
+  - To the AI you use, under your own account with that company, when you chat, run a task or an automation, or the AI writes the daily summary (every few hours by default; **Settings → Assistant** can build it from fixed rules instead). Ask all sends the same request to every connected AI, up to six. An AI given a folder can read the files in it.
   - To the usage APIs you connected with a key.
-  - To your Cloud Runner, if you connect it: its access key; with cloud sync on, encrypted copies of your data that only your passphrase opens; and with usage stats on, a summary of counts for its Overview page, never prompts, answers, names or keys.
-  - To GitHub for the update check.
-  - Nowhere else.
+  - To your Cloud Runner, if you connect it: its access key; with cloud sync on, encrypted copies of your data that only your passphrase opens; and with usage stats on (the default once it's connected), a summary of counts and this computer's name for its Overview page, never prompts, answers, project names or files.
+  - To Google, if you set up Sign in with Google.
+  - To GitHub for the update check and downloads. GitHub sees your IP address, as any site does.
+  - Electron, which the app is built on, downloads spellcheck dictionaries from Google by default.
+  - The AI apps are separate programs: they keep their own logs and may send their own usage data.
 - **Controls:**
   - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, tasks and conversations you pinned, automations, tools and the daily usage numbers stay.
   - **Sessions from AI apps** can be hidden, or listed without what you first typed in them.
   - **Ratings** are deleted with the task or conversation they rate. **Remove** on a rating in Statistics → See all deletes that one (**Undo** puts it back for 10 minutes, from memory only), **Clear all ratings** deletes them all, and **Let my ratings steer Automatic** in Settings turns off their effect.
 - **Your copy:** download everything as a readable JSON file, without your password or keys. It asks for your password first.
 - **Restoring a backup** asks for your password, and treats the file as untrusted: every setting goes through the same checks as the Settings page (a value that fails keeps your current one), and automations come back switched off, with any folder checked, for you to look over and turn on. Standing instructions come back too and apply straight away; a project's is left out when its folder isn't on this computer.
-- **Delete everything:** after your password and typing DELETE, erases your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings and the app's working folders, and compacts the database so nothing lingers in it. The app then starts over with a new setup code. The AI apps you connected keep their own history; manage that in each app.
+- **Delete everything:** after your password and typing DELETE, erases your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings and the app's working folders, and compacts the database so nothing lingers in it. The app then starts over with a new setup code. The AI apps you connected keep their own history; manage that in each app. Copies and stats in your Cloud Runner aren't deleted, so delete those first.
 - **About:**
   - AI-written content is labelled with the AI that wrote it (chat replies, task results, team work, merged answers, the summary), and can be wrong.
   - The app isn't affiliated with Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere or Perplexity. Their names identify the tools you connect, and the colored initials aren't their logos.
   - The open-source software it includes is listed with its licences.
 
-The interface loads nothing from other sites. Its typeface (Inter, SIL Open Font License) ships with the app, so opening it never contacts a font service, and the Content Security Policy allows only the app's own origin.
+The interface loads nothing from other sites. Its typefaces (Inter and Newsreader, both under the SIL Open Font License) ship with the app, so opening it never contacts a font service, and the Content Security Policy allows only the app's own origin.
 
 **Accessibility:**
 - **Keyboard:** a "Skip to content" link appears first when you press Tab, and every control works with the keyboard. Dialogs keep focus inside them and return it to where you were when they close, and a page that refreshes itself keeps focus on the control you were on.
@@ -623,4 +629,10 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 
 ## License
 
-RunFex is released under the [MIT License](LICENSE). It bundles open-source packages under their own permissive licenses (MIT, Apache-2.0, BSD, ISC, and the SIL Open Font License for the Inter font); each package's license text ships with it in the app.
+RunFex is open source under the [MIT License](LICENSE): you can use, change, share and sell it, as long as the copyright and license notice stay with it. [Contributions](CONTRIBUTING.md) are welcome under the same license.
+
+It includes software and fonts made by others under their own licenses, among them MIT, Apache-2.0, BSD, ISC and the SIL Open Font License 1.1 (Inter and Newsreader). Electron also carries Chromium and Node.js, which include parts under many more licenses. They're listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The AI apps you connect aren't part of RunFex and have their own terms.
+
+- [PRIVACY.md](PRIVACY.md): what RunFex keeps and sends (draft)
+- [TERMS.md](TERMS.md): notes on using it with AI providers (draft); the MIT License comes first
+- [SECURITY.md](SECURITY.md): how to report a security problem
