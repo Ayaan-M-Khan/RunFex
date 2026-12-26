@@ -185,14 +185,18 @@ async function record(ws, scan = null) {
     return { ...x, added: c.added, removed: c.removed, note: c.note ?? null, diff: fits ? diff : null };
   });
   saveWorkspace(ws);
-  if (ws.task_id && db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(ws.task_id)) {
+  if (ws.task_id) {
     // A diff already written down stays when its file is decided: that's what you decided on.
     const old = new Map((parse(db.prepare('SELECT data FROM reviews WHERE task_id = ?').get(ws.task_id)?.data)?.files ?? []).map((x) => [x.path, x]));
     const kept = list.map((x) => (x.state === 'pending' || !old.has(x.path) ? x : { ...x, added: x.added ?? old.get(x.path).added, removed: x.removed ?? old.get(x.path).removed, diff: old.get(x.path).diff ?? null }));
-    db.prepare(`INSERT INTO reviews(task_id, workspace_id, state, pending, data, updated_at) VALUES(?, ?, ?, ?, ?, ?)
-      ON CONFLICT(task_id) DO UPDATE SET workspace_id = excluded.workspace_id, state = excluded.state, pending = excluded.pending, data = excluded.data, updated_at = excluded.updated_at`)
-      .run(ws.task_id, ws.id, ws.state, ws.pending, JSON.stringify({ ...label(ws), files: kept, more }), nowIso());
+    writeRecord(ws, { ...label(ws), files: kept, more });
   }
+}
+function writeRecord(ws, data) {
+  if (!ws.task_id) return;
+  db.prepare(`INSERT INTO reviews(task_id, workspace_id, state, pending, data, updated_at) VALUES(?, ?, ?, ?, ?, ?)
+    ON CONFLICT(task_id) DO UPDATE SET workspace_id = excluded.workspace_id, state = excluded.state, pending = excluded.pending, data = excluded.data, updated_at = excluded.updated_at`)
+    .run(ws.task_id, ws.id, ws.state, ws.pending, JSON.stringify(data), nowIso());
 }
 const diffLines = (hunks) => hunks.map((h) => [h.header, ...h.lines.map((l) => `${l.op}${l.text}`)].join('\n')).join('\n');
 
@@ -261,7 +265,10 @@ export async function finishRun(id) {
     ws.state = 'open';
     const scan = await pendingOf(ws);
     ws.data.partial = scan.partial || undefined;
-    ws.data.unreviewed = (await outside(ws, scan)).slice(0, 50);
+    ws.data.unreviewed = await outside(ws, scan).then((l) => l.slice(0, 50), (err) => {
+      console.error('[acc] review:', err.message);
+      return ['(RunFex couldn’t check what else is in the copy)'];
+    });
     if (!ws.data.unreviewed.length) delete ws.data.unreviewed;
     ws.pending = scan.files.length;
     if (!scan.files.length && !scan.partial && !ws.data.unreviewed && !decidedRows(ws.id).length) await finalize(ws, 'none');
@@ -272,6 +279,7 @@ export async function finishRun(id) {
     ws.pending = Math.max(1, ws.pending);
     ws.data.problem = 'RunFex couldn’t list the changes when the task ended. Opening the review tries again.';
     saveWorkspace(ws);
+    writeRecord(ws, { ...label(ws), files: [], more: 0 });
   }
   return ws;
 }

@@ -385,6 +385,7 @@ export function demoState(now = new Date()) {
     desktop_app: Boolean(globalThis.accDesktop),
     shortcut: null,
     automations_paused: false,
+    reviews: [],
     recent_folders: ['C:\\Users\\alex\\projects\\website', 'C:\\Users\\alex\\projects\\billing-service'],
     update: { ...updateView(), notes: null, can_install: false },
     task_kinds: { code: 'Coding', debug: 'Debugging', writing: 'Writing', research: 'Research', analysis: 'Analysis', planning: 'Planning', quick: 'Quick question', general: 'General' },

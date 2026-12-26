@@ -459,7 +459,7 @@ test('a failed or cancelled run keeps what it did for review, and nothing change
 
   const t = start(d, { write: { 'a.txt': 'half\n' }, hang: true });
   await waitFor(() => W.getWorkspace(wsId(t.id)).state === 'working' && fs.readFileSync(path.join(W.workFolder(W.getWorkspace(wsId(t.id))), 'a.txt'), 'utf8') === 'half\n');
-  assert.throws(() => R.discard(wsId(t.id), { confirm: true }), /still working/);
+  await assert.rejects(R.discard(wsId(t.id), { confirm: true }), /still working/);
   cancelClaudeTask(t.id);
   assert.equal((await ended(t.id)).outcome, 'cancelled');
   assert.equal((await review(wsId(t.id))).files.length, 1);

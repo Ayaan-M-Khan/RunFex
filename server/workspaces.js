@@ -459,7 +459,7 @@ async function keepBase(ws, included, signal) {
 }
 
 /** What git sees as changed in the copy itself, over all of it: paths from its top. */
-export async function copyStatus(ws, signal = null) {
+export async function copyStatus(ws, signal = undefined) {
   const { tree } = placeOf(ws);
   const out = await git(tree, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all'], { signal, gitDir: ws.data.git_dir, workTree: tree });
   return out.split('\0').filter((l) => l.length > 3).map((l) => l.slice(3));
