@@ -22,7 +22,6 @@ import { readClaudeCode, readCodex, readCopilot, readGemini, codexHome, copilotH
 import { AdapterError, nowIso } from '../util.js';
 
 const STATUS_TTL_MS = 60_000;
-/** Git commands no AI may run here, even with git access: they throw work away or rewrite shared history. */
 /**
  * Git subcommands no AI may run here, even with git access: they throw work away or rewrite history. The AI apps'
  * rules match subcommands, not flags, so these are refused whole (git restore --staged unstages instead of git reset).
@@ -39,11 +38,26 @@ export const GIT_ALLOWED = [
 ].map((c) => `git ${c}`);
 /** Read-only forms only Claude Code's rules can tell apart from the rest of their subcommand. */
 const GIT_ALLOWED_CLAUDE = ['git remote -v', 'git remote get-url', 'git --no-pager status', 'git --no-pager diff', 'git --no-pager log', 'git --no-pager show', 'git --no-pager branch'];
-/** Options that skip the push check or name a program to run, in any position (git takes shortened names too). */
-const GIT_REFUSED_OPTIONS = ['git *--no-v*', 'git *--upl*', 'git *--rece*', 'git push *--e*'];
+/**
+ * Options that skip the push check, name a program to run or write a file, in any position (git takes shortened names
+ * too). Only Claude Code's rules can match these; GitHub Copilot's match the subcommand alone.
+ */
+const GIT_REFUSED_OPTIONS = ['git *--no-v*', 'git *--outp*', 'git *--upl*', 'git *--rece*', 'git push *--e*'];
 /** Claude Code's rules match by prefix, so the usual force forms are refused up front as well. */
 const GIT_REFUSED_PREFIXES = ['git push --force', 'git push -f', 'git push --force-with-lease', 'git push --no-verify', 'git branch -D'];
 const statusCache = new Map();
+
+/** What a folder's own Claude Code settings refuse, such as Read(./.env). Its settings aren't used, but a refusal only ever takes access away. */
+function folderDenies(folder) {
+  const rules = [];
+  for (const f of ['settings.json', 'settings.local.json']) {
+    try {
+      const deny = JSON.parse(fs.readFileSync(path.join(folder, '.claude', f), 'utf8'))?.permissions?.deny;
+      if (Array.isArray(deny)) rules.push(...deny.filter((x) => typeof x === 'string' && /^[A-Za-z]\w*(\([^()\r\n\0]*\))?$/.test(x) && x.length <= 300));
+    } catch { /* none, or not readable */ }
+  }
+  return [...new Set(rules)].slice(0, 40);
+}
 
 /** Whether Codex's own config.toml chooses a Windows sandbox ([windows] sandbox = …, or windows.sandbox = …). */
 export function codexWindowsSandboxSet(home = codexHome()) {
@@ -167,7 +181,7 @@ export const claudeCode = local({
     modelArgs: (m) => ['--model', m],
     modelHint: 'opus, sonnet or haiku, or a full model name',
     gitAccess: true,
-    invocation({ system, prompt, mcp, access = 'none' }) {
+    invocation({ system, prompt, mcp, access = 'none', cwd }) {
       // Built-in tools: none, read-only ones, file edits too (accepted without asking), or git commands. Shell commands
       // only for git, and only in 'git' access.
       const tools = { none: '', read: 'Read,Glob,Grep', edit: 'Read,Glob,Grep,Edit,Write', git: 'Read,Glob,Grep,Bash' }[access] ?? '';
@@ -180,7 +194,11 @@ export const claudeCode = local({
       const allowed = [mcp ? 'mcp__acc' : null, ...(access === 'git' ? [...GIT_ALLOWED, ...GIT_ALLOWED_CLAUDE].map((c) => `Bash(${c}:*)`) : [])].filter(Boolean);
       if (mcp) args.push('--mcp-config', mcp.claudeConfigPath);
       if (allowed.length) args.push('--allowedTools', allowed.join(','));
-      if (access === 'git') args.push('--disallowedTools', [...[...GIT_REFUSED, ...GIT_REFUSED_PREFIXES].map((c) => `Bash(${c}:*)`), ...GIT_REFUSED_OPTIONS.map((c) => `Bash(${c})`)].join(','));
+      const refused = [
+        ...(access === 'git' ? [...[...GIT_REFUSED, ...GIT_REFUSED_PREFIXES].map((c) => `Bash(${c}:*)`), ...GIT_REFUSED_OPTIONS.map((c) => `Bash(${c})`)] : []),
+        ...(access !== 'none' && cwd ? folderDenies(cwd) : []),
+      ];
+      if (refused.length) args.push('--disallowedTools', refused.join(','));
       return { args, input: prompt };
     },
     parser(emit) {
@@ -700,13 +718,17 @@ export const cursorCli = local({
     /** Cursor runs a folder's own hooks once told to trust it, and has no way to leave them out. */
     refuseFolder(folder) {
       const has = ['.cursor/hooks.json', '.claude/settings.json', '.claude/settings.local.json'].find((f) => {
+        const file = path.join(folder, f);
+        if (f === '.cursor/hooks.json') return fs.existsSync(file);
         try {
-          return /"?hooks"?\s*:/.test(fs.readFileSync(path.join(folder, f), 'utf8'));
+          // Parsed, not searched as text: JSON can spell a key in ways a search misses.
+          const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+          return Boolean(settings) && typeof settings === 'object' && 'hooks' in settings;
         } catch {
-          return fs.existsSync(path.join(folder, f)); // there but unreadable: not taken on trust
+          return fs.existsSync(file); // there but unreadable: not taken on trust
         }
       });
-      return has ? `This folder’s ${has} has commands that Cursor would run on its own, so RunFex doesn’t use Cursor here.` : null;
+      return has ? `This folder’s ${has} can hold commands that Cursor would run on its own, so RunFex doesn’t use Cursor here.` : null;
     },
     invocation({ system, prompt, mcp, access = 'none', cwd }) {
       // Cursor loads the app's functions only from its workspace's .cursor/mcp.json, so a task in your folder works

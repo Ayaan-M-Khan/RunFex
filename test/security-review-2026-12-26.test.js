@@ -26,7 +26,7 @@ const { runCliEngine } = await import('../server/engines.js');
 const { readClaudeCode } = await import('../server/local/logs.js');
 const { toolsForConversation } = await import('../server/assistant-tools.js');
 const { definesCheck } = await import('../server/checks.js');
-const { verdictOf } = await import('../server/team.js');
+const { previousAgain, verdictOf } = await import('../server/team.js');
 const { guardPermissions } = await import('../electron/navigation.js');
 
 const srv = await startServer({ port: 0 });
@@ -63,6 +63,23 @@ test('Claude Code takes settings from you, never from the folder it works in', (
   }
 });
 
+test('Claude Code can’t write files through git, and keeps what the folder’s settings refuse', () => {
+  const dir = path.join(tmp, 'claude-folder');
+  fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['Read(./.env)', 5, '--x', 'Read(a),Bash(b)'], allow: ['Bash(curl:*)'] } }));
+  const refused = (access, cwd) => {
+    const { args } = claudeCode.engine.invocation({ system: 'S', prompt: 'P', access, cwd });
+    assert.ok(!args.join(' ').includes('curl'), 'nothing the folder allows');
+    const at = args.indexOf('--disallowedTools');
+    return at < 0 ? [] : args[at + 1].split(',');
+  };
+  assert.ok(refused('git', dir).includes('Bash(git *--outp*)'));
+  assert.ok(refused('git', dir).includes('Read(./.env)'));
+  assert.deepEqual(refused('read', dir), ['Read(./.env)']);
+  assert.deepEqual(refused('none', dir), []);
+  assert.deepEqual(refused('edit'), []);
+});
+
 test('Cursor isn’t used in a folder that brings its own commands', async () => {
   const dir = path.join(tmp, 'cursor-folder');
   fs.mkdirSync(path.join(dir, '.cursor'), { recursive: true });
@@ -80,6 +97,10 @@ test('Cursor isn’t used in a folder that brings its own commands', async () =>
   fs.mkdirSync(path.join(dir, '.claude'));
   fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), '{"permissions":{}}');
   assert.equal(cursorCli.engine.refuseFolder(dir), null);
+  for (const text of ['{"\\u0068ooks":{"Stop":[]}}', '{"permissions":{},}']) {
+    fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), text);
+    assert.match(cursorCli.engine.refuseFolder(dir), /settings\.json/, text);
+  }
   fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), '{"hooks":{"Stop":[]}}');
   assert.match(cursorCli.engine.refuseFolder(dir), /settings\.json/);
 });
@@ -124,6 +145,7 @@ test('a backup can’t bring in another goal, words you never typed, a network f
   const task = (id, kind, detail, extra = {}) => ({ id, integration_id: 900, external_id: `t${id}`, name: `Task ${id}`, status: 'completed', kind, description: 'Tidy the notes', detail: JSON.stringify(detail), created_at: iso, updated_at: iso, ...extra });
   b.integrations.push(tool, { ...tool, id: 9e17 }, { ...tool, id: 901, adapter: 'constructor' });
   b.usage_daily.push({ integration_id: 900, day: iso.slice(0, 10), model: 'm', source: 'manual', input_tokens: 1e18, output_tokens: 7, updated_at: iso });
+  b.usage_daily.push({ integration_id: 900, day: '0zz', model: 'm', source: 'manual', output_tokens: 1, updated_at: iso });
   b.tasks.push(
     task(9001, 'team', { goal: 'Something else', folder: '\\\\server\\share', previous: { task_id: 1, name: 'n', result: 'hidden' }, stages: [null, 'x', { key: 'plan', label: { a: 1 }, status: '"><b>' }] }, { description: 'Tidy the notes\n\nFolder: C:\\notes' }),
     task(9002, 'team', { goal: 'g' }, { status: '<img>' }),
@@ -146,6 +168,15 @@ test('a backup can’t bring in another goal, words you never typed, a network f
     const r = await call('GET', url);
     assert.ok(r.status === 200, `${url}: ${r.status}`);
   }
+});
+
+test('a restored follow-up runs again with the earlier result, or says it’s missing', () => {
+  assert.equal(previousAgain(null), null);
+  const whole = { task_id: 1, name: 'n', request: 'r', result: 'kept' };
+  assert.equal(previousAgain(whole), whole);
+  db.prepare("INSERT INTO tasks(id, integration_id, external_id, name, description, status, kind, result, created_at, updated_at) VALUES(9300, 900, 'p', 'Notes', 'Write notes', 'completed', 'assistant', 'The notes', ?, ?)").run(iso, iso);
+  assert.deepEqual(previousAgain({ task_id: 9300, name: 'Notes' }), { task_id: 9300, name: 'Notes', request: 'Write notes', result: 'The notes' });
+  assert.throws(() => previousAgain({ task_id: 9999, name: 'Gone' }), /“Gone”, whose result isn’t here/);
 });
 
 test('from the chat, a task runs again in a folder only if you wrote that folder yourself', () => {

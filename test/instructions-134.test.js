@@ -269,6 +269,17 @@ test('backups carry them and the copies on tasks; restoring checks each, and an 
   assert.equal(standingView().projects.length, 0);
 });
 
+test('before a restore, the file’s instructions are shown as plain text', async () => {
+  globalThis.document ??= { addEventListener() {} };
+  const { createInstructions } = await import('../public/features/instructions.js');
+  const { restoreNote } = createInstructions({ S: {}, ICON: {}, esc: (s) => String(s).replace(/</g, '&lt;') });
+  assert.equal(restoreNote(undefined), '');
+  assert.equal(restoreNote({ general: null, projects: [null, { folder: 1 }] }), '');
+  const html = restoreNote({ general: '<img>', projects: [{ folder: '/a', text: 'Rules' }] });
+  assert.match(html, /&lt;img>/);
+  assert.match(html, /For \/a/);
+});
+
 test('restoring never looks at a network folder a backup names', () => {
   const b = JSON.parse(JSON.stringify(makeBackup()));
   const names = ['\\\\server\\share', '//server/share'];

@@ -196,7 +196,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
       db.prepare("UPDATE integrations SET secret_enc = ?, secret_hint = ?, status = 'pending', last_error = NULL WHERE id = ?").run(encrypt(k.secret, id), k.secret_hint ?? null, id);
     }
     const ids = new Set(integrations.map((i) => i.id));
-    insertRows('usage_daily', arr(b.usage_daily, 'usage').filter((u) => ids.has(u.integration_id) && KEPT_USAGE_SOURCES.includes(u.source))
+    insertRows('usage_daily', arr(b.usage_daily, 'usage').filter((u) => ids.has(u.integration_id) && KEPT_USAGE_SOURCES.includes(u.source) && /^\d{4}-\d\d-\d\d$/.test(u.day))
       .map((u) => ({ ...u, ...Object.fromEntries(COUNTS.filter((k) => k in u).map((k) => [k, cleanCount(u[k])])) })));
     const tasks = arr(b.tasks, 'tasks').filter((t) => ids.has(t.integration_id) && t.kind !== 'session');
     // A task that was running when the backup was made isn't running now.

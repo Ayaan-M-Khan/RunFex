@@ -28,5 +28,6 @@
 .mo-detail { min-height: 220px; }
 .mo-ceiling { margin-top: 16px; }
 .mo-tables { margin-top: 16px; }
+.page-usage .mo-tables { column-gap: 32px; }
 .mo-tables .table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (forced-colors: active) { .mo-plot i { background: CanvasText; } .mo-col[aria-pressed="true"] { outline: 2px solid Highlight; } }

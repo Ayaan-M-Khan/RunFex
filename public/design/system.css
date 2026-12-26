@@ -409,3 +409,8 @@
   .page-settings .switch:has(> .pv-select), .page-privacy .switch:has(> .pv-select) { flex-direction: column; align-items: stretch; gap: 8px; }
   .page-settings .role-opt select.input { width: 170px; }
 }
+
+/* The section links fade at an edge that has more past it (chips-fade is in work.css). */
+@supports (animation-timeline: scroll()) {
+  .page-settings .jump-links { mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent); animation: chips-fade linear both; animation-timeline: scroll(self inline); }
+}

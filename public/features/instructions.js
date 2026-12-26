@@ -99,8 +99,16 @@ export function createInstructions(h) {
   /** The same for a task's saved report, as Markdown lines. */
   const reportLines = (s) => (s ? ['', '## Standing instructions', '', 'As they were when it ran.', ...parts(s).flatMap(([title, text]) => ['', `**${title}:**`, '', text])] : []);
 
+  /** Before a restore: the texts the file would put in place, since every AI follows them from then on. */
+  function restoreNote(st) {
+    const texts = [typeof st?.general === 'string' && st.general.trim() && ['For everything', st.general],
+      ...(Array.isArray(st?.projects) ? st.projects : []).map((p) => typeof p?.text === 'string' && p.text.trim() && [`For ${p.folder}`, p.text])].filter(Boolean);
+    return !texts.length ? '' : `<p>Its standing instructions replace yours, and every AI follows them from then on. Read them first if you didn’t make this file.</p>
+      <div class="restore-texts" tabindex="0" role="region" aria-label="Standing instructions in the backup">${texts.map(([title, text]) => `<div class="stand-note"><div class="faint small">${esc(title)}</div><p class="pre small">${esc(text)}</p></div>`).join('')}</div>`;
+  }
+
   return {
-    settingsCard, projectNote, projectButtons, taskSection, reportLines,
+    restoreNote, settingsCard, projectNote, projectButtons, taskSection, reportLines,
     /** For the message after a restore: a file you didn't write yourself could bring rules every AI would follow. */
     restoredNote: (r) => (r.instructions ? '. Look over its standing instructions in Settings' : ''),
     actions: {

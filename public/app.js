@@ -2192,7 +2192,7 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-standing', 'Instructions'], ['set-routing', 'Smart routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop app'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Cloud sync'], ['set-account', 'Account']];
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
 
 /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
 async function jumpToSetting(id) {
@@ -2750,7 +2750,7 @@ function cloudBackupsList(d) {
 
 function cloudRestoreForm(b) {
   return `<form class="callout warn restore-box" data-form="cloud-restore" data-id="${esc(b.id)}">
-    <b>Restore this copy?</b> It replaces everything in the app now: tools, tasks and their results, conversations, alerts, automations and settings. Your account, the Claude API key and the Cloud Runner connection stay as they are; other tools’ keys need adding again.
+    <b>Restore this copy?</b> It replaces everything in the app now: tools, tasks and their results, conversations, alerts, automations, standing instructions and settings. Your account, the Claude API key and the Cloud Runner connection stay as they are; other tools’ keys need adding again.
     <div class="form-row">
       <div class="field"><label for="cr-phrase">The copy’s passphrase</label><input class="input" id="cr-phrase" name="passphrase" type="password" autocomplete="off" maxlength="1024" required></div>
       <div class="field"><label for="cr-password">Your RunFex password</label><input class="input" id="cr-password" name="password" type="password" autocomplete="current-password" required></div>
@@ -3023,7 +3023,7 @@ function chatBody(d, { docked = false } = {}) {
   const e = answering ?? d.engine;
   const option = (t) => `<option value="${t.id}" ${c.thread?.id === t.id ? 'selected' : ''}>${esc(t.title)}</option>`;
   const pins = c.threads.filter((t) => t.pinned);
-  const options = pins.length ? `<optgroup label="Pinned">${pins.map(option).join('')}</optgroup><optgroup label="Recent">${c.threads.filter((t) => !t.pinned).map(option).join('')}</optgroup>` : c.threads.map(option).join('');
+  const options = pins.length ? `<optgroup label="Pinned">${pins.map(option).join('')}</optgroup>${pins.length < c.threads.length ? `<optgroup label="Recent">${c.threads.filter((t) => !t.pinned).map(option).join('')}</optgroup>` : ''}` : c.threads.map(option).join('');
   return `<div class="chat-bar">
       <label class="engine-pick">${engineLogo(e, 'xs')}<select class="input" id="engine-pick" data-action-change="pick-engine" aria-label="Which AI answers" ${c.streaming ? 'disabled' : ''}>${engineOptions(d, answering)}</select></label>
       <select class="input" id="thread-pick" data-action-change="pick-thread" aria-label="Conversation" ${c.streaming ? 'disabled' : ''}>
@@ -6346,6 +6346,7 @@ async function onChange(e) {
         <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
         It has ${plural(b.integrations?.length ?? 0, 'tool')}, ${plural(b.tasks?.length ?? 0, 'task')} and ${plural(b.assistant_threads?.length ?? 0, 'conversation')}.
         They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
+        ${standing.restoreNote(b.standing)}
         <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
         <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
     } catch (err) {

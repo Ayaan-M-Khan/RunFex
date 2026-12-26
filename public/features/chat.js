@@ -14,7 +14,7 @@ export function looksSecret(file) {
   const name = file.toLowerCase();
   return /^\.env(\.|$)/.test(name) || ['.npmrc', '.pypirc', '.netrc', '.git-credentials', '.htpasswd'].includes(name)
     || /^id_(rsa|dsa|ecdsa|ed25519)/.test(name) || /\.(pem|key|p12|pfx|jks|keystore|kdbx|gpg|asc|ppk)$/.test(name)
-    || /(^|[._-])(secrets?|credentials?|passwords?|passwd|tokens?)([._-]|$)/.test(name);
+    || !/\.(css|scss|less)$/.test(name) && /(^|[._-])(secrets?|credentials?|passwords?|passwd|tokens?)([._-]|$)/.test(name);
 }
 
 const utf8 = (s) => new TextEncoder().encode(s).length;

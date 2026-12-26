@@ -10,7 +10,7 @@ const FIELDS = [['cost_usd', 'cost_mtd'], ['input_tokens', 'tokens_mtd'], ['requ
 // Same split as the demo's By model table; the other tools report no model.
 const MODELS = {
   1: [['claude-opus-5-5', { cost_usd: 0.7, input_tokens: 150 / 210, requests: 160 / 260 }], ['claude-haiku-5-5', { cost_usd: 0.3, input_tokens: 60 / 210, requests: 100 / 260 }]],
-  2: [['gpt-5-mini', { cost_usd: 1, input_tokens: 1, requests: 1 }]],
+  2: [['gpt-5-mini', { cost_usd: null, input_tokens: 1, requests: 1 }], ['', { cost_usd: 1, input_tokens: null, requests: null }]], // OpenAI's costs come without a model
 };
 // What each tool uses in a full month before this one.
 const USUAL = {
@@ -52,7 +52,7 @@ export function demoMonthData(now = new Date()) {
         const made = Object.fromEntries(FIELDS.map(([field, mtd]) => {
           const usual = USUAL[t.id][field];
           const total = back ? (usual == null ? null : usual * share) : t[mtd];
-          return [field, spread(total == null ? null : total * part[field], weights, field !== 'cost_usd')];
+          return [field, spread(total == null || part[field] == null ? null : total * part[field], weights, field !== 'cost_usd')];
         }));
         days.forEach((day, i) => rows.push({ integration_id: t.id, day, model, source: 'demo', input_tokens: made.input_tokens[i], output_tokens: null, cache_read_tokens: null, cache_write_tokens: null,
           requests: made.requests[i], cost_usd: made.cost_usd[i] }));

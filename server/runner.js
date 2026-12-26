@@ -16,7 +16,7 @@ import { classify, logRoute, routeTask } from './router.js';
 import { engineHasTools, runCliEngine } from './engines.js';
 import { dashboardSnapshot } from './assistant.js';
 import { randomToken } from './crypto.js';
-import { cancelTeamTask, cleanFolder, previousContext, retryTeamTask, startTeamTask } from './team.js';
+import { cancelTeamTask, cleanFolder, previousAgain, previousContext, retryTeamTask, startTeamTask } from './team.js';
 import { forgetChanges, recordChanges, trackChanges } from './changes.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
@@ -32,7 +32,7 @@ const CLI_NOTE = 'The only tools you have are this app’s functions (from the "
 
 /** What a task in a folder may do there: change files, or run git and nothing else. */
 const FOLDER_NOTE = (access, folder) => (access === 'git'
-  ? `You’re working in the git repository at ${folder}. You may read its files and run git commands there (status, diff, log, add, commit, pull, push, fetch, branch, switch, merge, stash, tag), and use this app’s functions. Don’t change files yourself and don’t run any other commands. Never force-push, skip hooks (--no-verify), delete remote branches, discard changes or rewrite history: git reset, git clean and force-pushes are blocked (unstage with git restore --staged). If a push is refused, stop and explain why instead of forcing it. Before committing, look at git status and git diff, and write a clear, specific commit message. If a pull, merge or push needs credentials, hits a conflict or fails, stop and explain what happened instead of working around it. End with what you ran and what changed.`
+  ? `You’re working in the git repository at ${folder}. You may read its files and run git commands there (status, diff, log, add, commit, pull, push, fetch, branch, switch, merge, stash, tag), and use this app’s functions. You’re already in the repository, so write plain “git status”, not “git -C folder status” or other options before the command: those are blocked. Don’t change files yourself and don’t run any other commands. Never force-push, skip hooks (--no-verify), delete remote branches, discard changes or rewrite history: git reset, git clean and force-pushes are blocked (unstage with git restore --staged). If a push is refused, stop and explain why instead of forcing it. Before committing, look at git status and git diff, and write a clear, specific commit message. If a pull, merge or push needs credentials, hits a conflict or fails, stop and explain what happened instead of working around it. End with what you ran and what changed.`
   : `You’re working in the folder ${folder}. You may read, create and change files in it, and use this app’s functions. Don’t run commands that change, install, build or delete anything; if you read files through the shell, commands that only list or print files are fine. End with a short summary of what you changed, file by file.`);
 
 const SYSTEM = `You are carrying out a background task for the person who uses RunFex, a dashboard that tracks their AI tools, spending and tasks. Nobody is watching live, so work through the task to the end without asking questions; if something is ambiguous, make a sensible choice and say what you assumed.
@@ -285,7 +285,7 @@ export function retryClaudeTask(id, { engine, resume = false } = {}) {
   if (t.status === 'running' || t.status === 'queued') throw new ToolInputError(`“${t.name}” is still ${t.status}.`);
   let next;
   try {
-    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: readPrevious(t), folder: readWork(t).folder, engine: engine ?? undefined });
+    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined });
   } catch (err) {
     throw new ToolInputError(err.message);
   }

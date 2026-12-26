@@ -41,7 +41,7 @@ pull requests and on pushes to `main`.
    installed and started and that the moved profile is untouched. Full checks
    resume once a release with the move is published.
 
-7. The `runfex-upgrade` scenario installs the published RunFex v1.33.3 build
+7. The `runfex-upgrade` scenario installs the published RunFex v1.33.4 build
    and starts it in the tray before running the candidate installer. It checks
    automatic relaunch and confirms the existing install location, sign-in,
    setting, conversation, and shortcuts carry over.

@@ -121,7 +121,7 @@ test('the server refuses files that aren’t text, hold secrets, have odd names,
 });
 
 test('the browser refuses the same files, and what it accepts fits in one request', () => {
-  const names = ['.env', '.env.prod', '.ENV', 'env.md', 'id_rsa', 'id_ed25519.pub', 'a.pem', 'a.key', 'keys.md', 'secrets.yml', 'my-token.txt', 'tokenizer.js', 'aws-credentials', 'password.csv', 'passwords-old.csv', '.npmrc', '.netrc', 'notes.md', 'secretary.md', 'x.kdbx', 'x.asc'];
+  const names = ['.env', '.env.prod', '.ENV', 'env.md', 'id_rsa', 'id_ed25519.pub', 'a.pem', 'a.key', 'keys.md', 'secrets.yml', 'my-token.txt', 'tokenizer.js', 'tokens.css', 'tokens.json', 'aws-credentials', 'password.csv', 'passwords-old.csv', '.npmrc', '.netrc', 'notes.md', 'secretary.md', 'x.kdbx', 'x.asc'];
   for (const n of names) assert.equal(ui.looksSecret(n), isSecretFile(n), n);
   for (const n of [...names, 'a.pdf', 'a.docx', 'a.ts', 'a.mp3', 'Makefile', 'a/b', 'a\u202Eb', '..']) {
     let server = null;

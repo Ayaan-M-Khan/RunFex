@@ -140,7 +140,8 @@ export function createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortD
       const on = m === M ? shown() : m.list.current;
       const d = await api(`${root()}/${on}`);
       // Other months are read again when you go to them, so a sync or an edit since then shows.
-      m.details = new Map([...[...m.details].filter(([k]) => k === m.picked), [on, d]]);
+      const keep = m === M ? shown() : on; // you may have moved on while this loaded
+      m.details = new Map([...[...m.details].filter(([k]) => k === keep), [on, d]]);
       Object.assign(m, { at: Date.now(), error: null, errorAt: 0 });
     } catch (err) {
       Object.assign(m, { error: err.message, errorAt: Date.now() });
