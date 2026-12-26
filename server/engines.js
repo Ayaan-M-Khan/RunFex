@@ -18,6 +18,7 @@ import { HttpError, failureLimiter, nowIso } from './util.js';
 const bridgeFailures = failureLimiter({ max: 50 });
 import { markUnusable } from './blocked.js';
 import { LOCAL_ONLY_STOPPED, checkSend, cutSignal, localOnly, withCut } from './sending.js';
+import { projectModel } from './profiles.js';
 import { gitGuardEnv } from './local/git-guard.js';
 
 /** Notes a run in one of your folders (see app_runs in db.js). Keeps 40 days. */
@@ -156,7 +157,7 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
   const bridge = tools.length && adapter.engine.mcp !== false ? openBridge(tools, emit, engineId) : null;
   const parser = adapter.engine.parser(emit);
   try {
-    const model = getSettings().engine_models?.[engineId] || null;
+    const model = projectModel(engineId, project) ?? (getSettings().engine_models?.[engineId] || null);
     const inv = adapter.engine.invocation({ system, prompt, mcp: bridge, access: folder ? access : 'none', cwd, confine });
     if (model) inv.args.splice(adapter.engine.modelAt ?? 0, 0, ...adapter.engine.modelArgs(model));
     let run;

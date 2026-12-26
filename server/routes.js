@@ -10,7 +10,7 @@ import { demoProjects, demoState, demoStats } from './demo.js';
 import { refreshSummary, SUMMARY_KEY_AAD } from './summary.js';
 import { evaluateAlerts } from './alerts.js';
 import { parseUsage, upsertUsage } from './ingest.js';
-import { AdapterError, HttpError, NOTE_MAX, cleanTags, nowIso } from './util.js';
+import { AdapterError, HttpError, NOTE_MAX, cleanTags, isNetworkPath, nowIso } from './util.js';
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
 import { previewPutBack, putBack, taskChanges } from './changes.js';
 import { ToolInputError } from './assistant-tools.js';
@@ -32,6 +32,8 @@ import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
 import { classify } from './router.js';
+import { profileFor, profileView, saveProfile, usualWay } from './profiles.js';
+import { listEditors, openInEditor } from './editors.js';
 import { previewRoute } from './route-preview.js';
 import { diagnostics, runDiagnostics } from './diagnostics.js';
 import { monthRoutes } from './months.js';
@@ -627,8 +629,32 @@ export function apiRoutes(app) {
   });
   app.delete('/api/tasks/:id', (req, res) => res.json(deleteTask(req.params.id)));
 
+  /** A folder being typed in a form, once it's one a task could work in; null before that. */
+  const usableFolder = (v) => {
+    try {
+      return typeof v === 'string' && v.trim() ? cleanFolder(v) : null;
+    } catch {
+      return null;
+    }
+  };
+
   // ── Projects and resuming sessions (projects.js) ──
   app.get('/api/projects', (req, res) => res.json(listProjects()));
+  /** What you usually want in a folder (profiles.js), for its card and the forms. */
+  app.get('/api/projects/profile', (req, res) => {
+    const folder = typeof req.query.folder === 'string' ? req.query.folder.trim() : '';
+    // Also for a folder that's gone, so its settings can still be removed.
+    res.json(folder && !isNetworkPath(folder) ? profileView(usableFolder(folder) ?? folder) : { profile: null, check: null });
+  });
+  app.put('/api/projects/profile', (req, res) => res.json(saveProfile(req.body ?? {})));
+  /** The editors RunFex knows, and which are installed here (editors.js). */
+  app.get('/api/editors', (req, res) => res.json(listEditors()));
+  /** Opens a project's folder in the editor chosen for it. A request can't name a program. */
+  app.post('/api/projects/open-editor', async (req, res) => {
+    const dir = cleanFolder(req.body?.folder);
+    if (!dir) throw new HttpError(400, 'Choose the project’s folder.');
+    res.json(await openInEditor(profileFor(dir)?.editor, dir));
+  });
   /** Opens a session again in its own app and folder, continuing it. */
   app.post('/api/sessions/:id/resume', (req, res) => res.json(resumeSession(req.params.id)));
   /** What putting back all of a task's changes would do now, without doing it. */
@@ -656,15 +682,7 @@ export function apiRoutes(app) {
   });
 
   // ── AI team ──
-  /** A folder being typed in a form, once it's one a task could work in; null before that. */
-  const usableFolder = (v) => {
-    try {
-      return typeof v === 'string' && v.trim() ? cleanFolder(v) : null;
-    } catch {
-      return null;
-    }
-  };
-  app.get('/api/team', (req, res) => res.json({ lineup: lineupView({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir), isolation: cleanIsolation(req.query.isolation), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null }) }));
+  app.get('/api/team', (req, res) => res.json({ lineup: lineupView({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir), isolation: req.query.isolation === undefined ? usualWay(usableFolder(req.query.dir), { team: true }) : cleanIsolation(req.query.isolation), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null }) }));
 
   /** Where a request would go, for the live hint under the command bar. Costs nothing: no AI is asked. */
   app.post('/api/route', (req, res) => {
@@ -674,12 +692,12 @@ export function apiRoutes(app) {
     if (req.body?.mode === 'team') return res.json({ ...kind, lineup: lineupView({ text }) });
     const engine = req.body?.engine ?? null;
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
-    res.json(previewRoute(text, { engine, folder: typeof req.body?.folder === 'string' ? req.body.folder.trim() : null, isolation: req.body?.isolation ?? null }));
+    res.json(previewRoute(text, { engine, folder: typeof req.body?.folder === 'string' ? req.body.folder.trim() : null, isolation: req.body?.isolation }));
   });
   app.post('/api/team-tasks', once, (req, res) => {
     // `check`: the folder's check command (remembered for it); absent runs the one saved for the folder, if any.
     const check = typeof req.body?.check === 'string' ? req.body.check : undefined;
-    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check, isolation: req.body?.isolation ?? null, includeChanges: req.body?.include_changes !== false });
+    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false });
     res.status(201).json({ id: t.id, status: t.status, lineup: t.lineup, mode: t.mode });
   });
   // ── Separate copies and their review (workspaces.js, workspace-review.js) ──
@@ -687,7 +705,7 @@ export function apiRoutes(app) {
   app.post('/api/workspaces/options', async (req, res) => {
     const dir = cleanFolder(req.body?.folder);
     if (!dir) throw new HttpError(400, 'Choose a folder first.');
-    res.json(await describeOptions(dir, { team: req.body?.team === true }));
+    res.json({ ...(await describeOptions(dir, { team: req.body?.team === true })), usual: usualWay(dir, { team: req.body?.team === true }) ?? 'direct' });
   });
   app.get('/api/workspaces', (req, res) => res.json(listReviews()));
   app.get('/api/workspaces/:id', async (req, res) => res.json(await getReview(req.params.id)));
@@ -738,7 +756,7 @@ export function apiRoutes(app) {
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give the task a name of 1–80 characters.');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 2000) throw new HttpError(400, 'Write the instructions, up to 2,000 characters.');
-    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined, isolation: req.body?.isolation ?? null, includeChanges: req.body?.include_changes !== false });
+    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false });
     res.status(201).json({ id: t.id, status: t.status, runner: t.runner });
   });
 

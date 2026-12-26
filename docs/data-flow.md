@@ -60,7 +60,7 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
 | 10 | Prompts | To run, repeat and show work | You type them | `tasks.description` and `detail`, `assistant_threads`; the last 30 from the command bar in the app's browser storage | No | With the task or conversation; signing out clears the command bar's list |
 | 11 | Responses and results | To show the work | Returned by the AI | `tasks.result` and `detail` (including each AI's part), `assistant_threads`, and the last daily summary in `settings` | No | With the task or conversation |
 | 12 | Attachments | To give text files to an AI | You attach them (4 files, 40 KB each, 100 KB together) | Their full text, inside the conversation | No | With the conversation |
-| 13 | Project names and paths | To group work and start runs in the right folder | You choose a folder; also from AI app logs | `tasks.detail`, `automations.folder`, standing instructions, check commands and `app_runs` | No | With the item |
+| 13 | Project names and paths | To group work and start runs in the right folder | You choose a folder; also from AI app logs | `tasks.detail`, `automations.folder`, standing instructions, check commands, project settings (preferred AI, model, way of changing files, roles, editor, folders left out) and `app_runs` | No | With the item; project settings until you remove them |
 | 14 | File diffs | To show what a task changed | RunFex reads the task's folder before and after | `task_changes.diff`, up to 2 MB a task. Text isn't kept for file names that suggest secrets, such as `.env` or private keys, but other files can contain secrets | No | With the task |
 | 15 | Original contents, for undo | So Put back can restore a file exactly | The text of a changed or deleted file from before the task | `task_changes.before_text`, up to 8 MB a task; not files whose names suggest secrets, binary files or files over 512 KB | No | 30 days after the task finishes, or until put back |
 | 16 | Standing instructions | To apply your preferences to runs | You write them | `settings`, and a copy on each task that used them (`tasks.standing`) | No | Until you remove them; the copy stays with the task |
@@ -116,8 +116,8 @@ you restore.
 kept in the database.
 
 A restore replaces your tools, tasks, conversations, alerts, automations,
-settings and standing instructions. It checks the file's values first and keeps
-your account and Claude API key. A recovery point is made first; if that fails,
+settings, standing instructions and project settings. It checks the file's
+values first and keeps your account and Claude API key. A recovery point is made first; if that fails,
 nothing is replaced.
 
 ### Deleting something doesn't change older copies

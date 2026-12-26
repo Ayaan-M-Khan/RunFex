@@ -7,6 +7,7 @@ import { fillBuiltIns, findBlanks } from './blanks.js';
 import { db, getSettings } from './db.js';
 import { chooseEngine, listEngines } from './engine-list.js';
 import { classify } from './router.js';
+import { usualWay } from './profiles.js';
 import { standingFor } from './standing.js';
 import { whyNone } from './sending.js';
 import { cleanFolder, teamLineup } from './team.js';
@@ -65,7 +66,7 @@ export function previewAutomation(input, now = new Date()) {
   const mode = check('mode', () => clean({ ...ALLOWED, mode: input.mode }).mode);
   const schedule = check('schedule', () => cleanSchedule(input.schedule));
   const folder = mode === 'compare' ? null : check('folder', () => cleanFolder(input.folder));
-  const isolation = folder ? check('isolation', () => clean({ ...ALLOWED, mode: mode ?? 'task', folder, isolation: input.isolation }).isolation) : null;
+  const isolation = folder ? check('isolation', () => clean({ ...ALLOWED, mode: mode ?? 'task', folder, isolation: input.isolation === undefined && !cur ? usualWay(folder, { team: mode === 'team' }) : input.isolation }).isolation) : null;
   if (prompt) {
     check('prompt', () => checkCanAsk(prompt, schedule ?? { every: 'manual' }, cur?.id ?? null));
     if (!findBlanks(prompt).length) check('prompt', () => fillBuiltIns(prompt, now));

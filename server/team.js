@@ -33,6 +33,7 @@ import { checkFor, definesCheck, parseCommand, runCheck, saveCheck } from './che
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { changedInCopy, enterCopy, folderToHold, handTo, keepResults, neverRan } from './workspace-review.js';
 import { cleanIsolation, createWorkspace, getWorkspace, isUnresolved, isolationProblem, notFor, quickBranchCheck } from './workspaces.js';
+import { profileFor, usualWay } from './profiles.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
 import { STAYED, checkSend, stoppedByYou, stoppedLocally, mayMove, movedNote, whyNone, DisclosureError } from './sending.js';
 import { CANCELLED, throwIfStopped } from './outcome.js';
@@ -126,7 +127,7 @@ function previousScans(d) {
       try {
         const summary = JSON.parse(task.changes ?? 'null');
         // One in a separate copy lists only what you accepted: nothing else of it reached the folder.
-        if ((!summary && !pd.workspace) || summary?.partial || summary?.more) partial = true;
+        if ((!summary && !pd.workspace) || summary?.partial || summary?.more || summary?.left_out?.length) partial = true;
       } catch {
         partial = true;
       }
@@ -183,11 +184,13 @@ export function teamLineup({ folder = false, dir = null, settings = getSettings(
   const pool = folder ? ready.filter((e) => e.kind === 'cli') : ready;
   if (!pool.length) return null;
   const cat = text ? classify(text).category : null;
+  const project = profileFor(dir);
   const pick = (role, avoid = []) => {
-    const choice = settings.team_roles?.[role] ?? 'auto';
-    if (choice !== 'auto') {
-      const chosen = pool.find((e) => e.id === choice);
-      if (chosen) return { ...chosen, chosen: true };
+    // The project's own choice, then yours in Settings; one that can't take part is passed over.
+    const here = project?.roles?.[role];
+    for (const [choice, by] of here === 'auto' ? [] : [[here, 'project'], [settings.team_roles?.[role], 'settings']]) {
+      const chosen = choice && choice !== 'auto' ? pool.find((e) => e.id === choice) : null;
+      if (chosen) return { ...chosen, chosen: true, by };
     }
     // With the goal known, each role goes to the AI best suited to that part of this kind of task,
     // weighed for plan headroom and recent failures like any routed request.
@@ -208,7 +211,7 @@ export function teamLineup({ folder = false, dir = null, settings = getSettings(
 export function lineupView(opts) {
   const l = teamLineup(opts);
   if (!l) return null;
-  return Object.fromEntries(Object.entries(l).map(([role, e]) => [role, { id: e.id, label: e.label, vendor: e.vendor, chosen: e.chosen }]));
+  return Object.fromEntries(Object.entries(l).map(([role, e]) => [role, { id: e.id, label: e.label, vendor: e.vendor, chosen: e.chosen, by: e.by ?? null }]));
 }
 
 export function cleanFolder(f) {
@@ -308,14 +311,15 @@ const MAX_COMPARE = 6;
  * mode 'team' splits the work by role; mode 'compare' ("Ask all") has every ready AI answer the same request on its
  * own, then the builder combines the answers into one.
  */
-export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, retryOf = null, check = undefined, isolation: wanted = null, includeChanges = true, workspace = null }) {
+export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, retryOf = null, check = undefined, isolation: wanted = undefined, includeChanges = true, workspace = null }) {
   assertTaskStartAllowed();
   if (typeof goal !== 'string' || !goal.trim()) throw new HttpError(400, 'Describe what the team should do.');
   if (goal.length > 4000) throw new HttpError(400, 'Keep the goal under 4,000 characters.');
   if (!['team', 'compare'].includes(mode)) throw new HttpError(400, 'Choose how the AIs work together.');
   const dir = cleanFolder(folder);
   if (dir && mode === 'compare') throw new HttpError(400, 'Asking all AIs works with text only. Leave the folder empty, or split the work instead.');
-  const isolation = cleanIsolation(wanted, { folder: Boolean(dir), team: mode === 'team' });
+  // When the request doesn't say, it's the way you usually work in this project (profiles.js).
+  const isolation = cleanIsolation(wanted === undefined ? usualWay(dir, { team: true }) : wanted, { folder: Boolean(dir), team: mode === 'team' });
   if (isolation === 'branch' && !workspace) quickBranchCheck(dir);
   // A check command runs in a folder. One given here is remembered for the folder (an empty one forgets it); without
   // one, the folder's remembered command runs, so follow-ups, new attempts and automations there run it too. It's
@@ -612,7 +616,7 @@ async function execute(id, lock) {
       const unread = current.unread.filter((p) => definesCheck(p, d.check.args) && !risky.includes(p));
       if (unread.length || risky.length || current.partial || previous.partial) {
         const files = `${risky.slice(0, 4).join(', ')}${risky.length > 4 ? ` and ${risky.length - 4} more` : ''}`;
-        const reason = risky.length ? `The AI changed ${files}` : unread.length ? `RunFex couldn’t read ${unread.slice(0, 4).join(', ')}, which decides what the check runs` : 'RunFex couldn’t check every file for changes';
+        const reason = risky.length ? `The AI changed ${files}` : unread.length ? `RunFex couldn’t read ${unread.slice(0, 4).join(', ')}, which decides what the check runs` : current.left_out?.length ? `This project leaves ${current.left_out.slice(0, 3).join(', ')} out of change tracking, so RunFex can’t tell whether the check still runs what it did` : 'RunFex couldn’t check every file for changes';
         Object.assign(s, { status: 'waiting', note: risky.length
           ? `The AI changed ${files}, which decides what “${d.check.command}” runs. Run it anyway?`
           : `${reason}. Run “${d.check.command}” anyway?` });

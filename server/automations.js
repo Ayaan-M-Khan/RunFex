@@ -17,6 +17,7 @@ import { finishedHooks } from './ingest.js';
 import { cleanFolder, startTeamTask } from './team.js';
 import { HttpError, median, notCancelledSql, nowIso, runMs } from './util.js';
 import { ISOLATION, cleanIsolation, quickBranchCheck } from './workspaces.js';
+import { usualWay } from './profiles.js';
 import { mainRateable, ratingOf } from './ratings.js';
 import { adapters } from './adapters/index.js';
 import { skippedAutomation } from './disclosure.js';
@@ -250,10 +251,14 @@ function logMiss(id, kind, reason, { due = null, now = new Date() } = {}) {
   db.prepare('DELETE FROM automation_log WHERE automation_id = ? AND id NOT IN (SELECT id FROM automation_log WHERE automation_id = ? ORDER BY id DESC LIMIT ?)').run(id, id, LOG_KEPT);
 }
 
+/** A new automation that doesn't say how it may change its folder works the way that project usually does (profiles.js). */
+export const withUsualWay = (input) => (input.isolation !== undefined || typeof input.folder !== 'string' || !input.folder.trim() ? input
+  : { ...input, isolation: usualWay(cleanFolder(input.folder), { team: input.mode === 'team' }) });
+
 export const PASSED = 'Choose a time that hasn’t passed yet.';
 
 export function createAutomation(input) {
-  const a = clean(input);
+  const a = clean(withUsualWay(input));
   checkCanAsk(a.prompt, a.schedule);
   const now = nowIso();
   const next = nextRun(a.schedule)?.toISOString() ?? null;

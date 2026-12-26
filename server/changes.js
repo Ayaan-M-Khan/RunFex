@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { folderBusy } from './folders.js';
+import { skippedIn } from './profiles.js';
 import { addEvent, db, tx } from './db.js';
 import { HttpError, nowIso } from './util.js';
 
@@ -64,8 +65,13 @@ const orderKey = (rel) => {
 
 export const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
 
-/** Reads a folder: every file's size and time, a checksum of its contents, and the text of text files. */
-export async function snapshot(root, limits = LIMITS) {
+/**
+ * Reads a folder: every file's size and time, a checksum of its contents, and the text of text files. `skip`: folders you
+ * chose to leave out for this project (profiles.js), relative to it. `left_out` says which of them were there.
+ */
+export async function snapshot(root, limits = LIMITS, skip = []) {
+  const leave = new Set(skip);
+  const leftOut = [];
   const files = new Map();
   const folders = new Set();
   const unreadable = new Set(); // an unknown path is never evidence that a file was absent
@@ -98,7 +104,8 @@ export async function snapshot(root, limits = LIMITS) {
         continue;
       }
       if (e.isDirectory()) {
-        if (!SKIP_DIRS.has(e.name)) {
+        if (leave.has(process.platform === 'win32' ? r.toLowerCase() : r)) leftOut.push(r);
+        else if (!SKIP_DIRS.has(e.name)) {
           subdirs.push(r);
           folders.add(r);
         }
@@ -144,7 +151,7 @@ export async function snapshot(root, limits = LIMITS) {
     // Pushed in reverse so they're read in name order.
     for (let i = subdirs.length - 1; i >= 0; i--) stack.push(subdirs[i]);
   }
-  return { root, files, folders, unreadable, unread, links, partial: stopped || unreadable.size > 0, stopped, lastKey, at: nowIso() };
+  return { root, files, folders, unreadable, unread, links, partial: stopped || unreadable.size > 0, stopped, lastKey, skip, left_out: leftOut, at: nowIso() };
 }
 
 const splitLines = (s) => {
@@ -326,6 +333,9 @@ export function compare(before, after, limits = LIMITS) {
 const isPartial = (before, after) => before.partial || after.partial
   || before.links.size !== after.links.size || [...before.links].some((l) => !after.links.has(l));
 
+/** The folders you chose to leave out that were there: what happened in them isn't known. */
+const leftOutOf = (before, after) => [...new Set([...(before.left_out ?? []), ...(after.left_out ?? [])])];
+
 const UNREAD_NOTE = 'Its contents couldn’t be read, so it was compared by size and time';
 const UNREAD = /^Its contents couldn’t be read/;
 
@@ -384,7 +394,7 @@ const active = new Map(); // task id -> the folder's reading when the task start
 export async function trackChanges(taskId, folder) {
   if (!folder) return;
   try {
-    active.set(taskId, await snapshot(folder));
+    active.set(taskId, await snapshot(folder, LIMITS, skippedIn(folder)));
   } catch (err) {
     console.error('[acc] change tracking:', err.message);
   }
@@ -396,7 +406,7 @@ export async function recordChanges(taskId) {
   active.delete(taskId);
   if (!before) return null;
   try {
-    const after = await snapshot(before.root);
+    const after = await snapshot(before.root, LIMITS, before.skip);
     const list = compare(before, after);
     const shown = list.slice(0, LIMITS.listed);
     const { rows, added, removed } = describeChanges(shown);
@@ -405,7 +415,7 @@ export async function recordChanges(taskId) {
     const newDirs = partial ? [] : [...after.folders].filter((d) => !before.folders.has(d)).slice(0, LIMITS.newDirs);
     const summary = {
       folder: before.root, files: list.length, added, removed, more: list.length - shown.length,
-      partial, from: before.at, to: after.at, new_dirs: newDirs,
+      partial, from: before.at, to: after.at, new_dirs: newDirs, left_out: leftOutOf(before, after),
     };
     if (!db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(taskId)) return null; // deleted while it ran
     tx(() => {
@@ -425,11 +435,11 @@ export async function recordChanges(taskId) {
 export async function changedSoFar(taskId) {
   const before = active.get(taskId);
   if (!before) return { paths: [], files: [], partial: true, unread: [] };
-  const after = await snapshot(before.root);
+  const after = await snapshot(before.root, LIMITS, before.skip);
   const list = compare(before, after);
   // `files` also says what each file holds now, so two readings tell which files changed in between (team.js).
   const files = list.map((c) => ({ path: c.path, hash: c.b ? c.b.hash ?? `${c.b.size}:${c.b.mtime}` : 'deleted' }));
-  return { paths: list.map((c) => c.path), files, partial: isPartial(before, after), unread: [...new Set([...before.unread, ...after.unread])] };
+  return { paths: list.map((c) => c.path), files, partial: isPartial(before, after) || leftOutOf(before, after).length > 0, unread: [...new Set([...before.unread, ...after.unread])], left_out: leftOutOf(before, after) };
 }
 
 /** Drops a reading without keeping anything, for a task that never ran (handed to another AI before it started). */

@@ -12,7 +12,7 @@ import { recordProgress } from './eta.js';
 import { evaluateAlerts } from './alerts.js';
 import { READ_TOOLS, ToolInputError, definition, runTool } from './assistant-tools.js';
 import { assistantIntegration, claudeClient, claudeErrorMessage, isAbort, recordUsage, MODEL } from './claude.js';
-import { chooseEngine, listEngines } from './engine-list.js';
+import { chooseEngine, listEngines, projectEngine } from './engine-list.js';
 import { classify, logRoute, routeTask } from './router.js';
 import { engineHasTools, runCliEngine } from './engines.js';
 import { dashboardSnapshot } from './assistant.js';
@@ -22,6 +22,7 @@ import { forgetChanges, trackChanges } from './changes.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { enterCopy, folderToHold, handTo, holdsReview, keepResults, neverRan } from './workspace-review.js';
 import { GIT_WORK, cleanIsolation, createWorkspace, getWorkspace, isUnresolved, isolationProblem, notFor, quickBranchCheck } from './workspaces.js';
+import { usualWay, wayLabel } from './profiles.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
 import { DisclosureError, STAYED, companyOf, mayMove, stoppedLocally, movedNote, sameCompanyOnly } from './sending.js';
 import { CANCELLED, CLOSED, NOT_STARTED, throwIfStopped } from './outcome.js';
@@ -111,17 +112,19 @@ function otherCompanies(from, { folder, git }) {
  * Creates the task and starts it, or queues it when two are already running. `from`: the AI whose work it carries on,
  * or that asked for it.
  */
-export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null, from = null, isolation: wanted = null, includeChanges = true, workspace = null }) {
+export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null, from = null, isolation: wanted = undefined, includeChanges = true, workspace = null }) {
   assertTaskStartAllowed();
   // With a folder, git requests may run git there (GitHub Copilot or Claude Code), and other work may change files.
   const dir = cleanFolder(folder);
   // How it may change the folder (workspaces.js): directly, or in a separate copy you review first, or not at all.
-  const isolation = cleanIsolation(wanted, { folder: Boolean(dir) });
+  // When the request doesn't say, it's the way you usually work in this project (profiles.js).
+  const usual = wanted === undefined ? usualWay(dir) : null;
+  const isolation = cleanIsolation(wanted ?? usual, { folder: Boolean(dir) });
   const git = Boolean(dir) && isolation !== 'read' && classify(`${name}\n${instructions}`).category === 'git';
-  if (git && isolation) throw new HttpError(400, GIT_WORK);
+  if (git && isolation) throw new HttpError(400, usual ? `${GIT_WORK} This project is set to “${wayLabel(usual)}”.` : GIT_WORK);
   if (isolation === 'branch' && !workspace) quickBranchCheck(dir);
   // On Automatic, the task goes to the best AI for it. Fails early, with a readable message, when nothing is ready.
-  const auto = (engineId ?? getSettings().assistant_engine ?? 'auto') === 'auto';
+  const auto = (engineId ?? (projectEngine(dir) ? 'auto' : getSettings().assistant_engine ?? 'auto')) === 'auto';
   const engine = chooseEngine(engineId, { exclude: auto ? otherCompanies(from, { folder: dir, git }) : [], text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git, folder: dir, isolation });
   if (dir && engine.kind !== 'cli') throw new HttpError(400, 'Working in a folder needs an AI app on this computer, not the Claude API.');
   if (git && !engine.git) throw new HttpError(400, `${engine.label} can’t be limited to git commands. Use Automatic, GitHub Copilot or Claude Code for git work.`);

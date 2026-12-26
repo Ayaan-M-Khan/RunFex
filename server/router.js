@@ -172,10 +172,11 @@ function metasByEngine() {
 /**
  * Ranks the ready AIs for a request. `blend` mixes kinds of work, e.g. a planner for a coding task:
  * [['planning', 0.6], ['code', 0.4]]. `rateBlend` is which of your ratings count, when that differs: a reviewer is
- * picked on its strength at the work, and on how you rated its reviews. Returns { category, label, ranking: [{ engine,
+ * picked on its strength at the work, and on how you rated its reviews. `prefer`: the AI the project prefers (profiles.js),
+ * which comes before your choice for the kind of task. Returns { category, label, ranking: [{ engine,
  * score, reasons, notes }] }.
  */
-export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null, folder = null } = {}) {
+export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null, folder = null, prefer = null } = {}) {
   const c = category ? { category, label: CATEGORIES[category] } : classify(text);
   const mix = blend ?? [[c.category, 1]];
   // Running git commands needs an AI app that can be limited to git alone (GitHub Copilot, Claude Code).
@@ -214,23 +215,27 @@ export function rankEngines(text, { needsTools = false, needsFiles = false, need
   });
   ranking.sort((a, b) => b.score - a.score);
 
-  // Your preferred AI for this kind of task goes first, unless it's at its limit or just failed.
+  // The project's preferred AI goes first, then yours for this kind of task, unless it's at its limit or just failed.
   let pref = null;
   if (mix.length === 1) {
-    const want = getSettings().route_prefs?.[mix[0][0]];
-    if (want && want !== 'auto') {
+    const kindPref = getSettings().route_prefs?.[mix[0][0]];
+    for (const [want, by] of [[prefer, 'project'], [kindPref, 'kind']]) {
+      if (!want || want === 'auto') continue;
+      let missed = null;
       const i = ranking.findIndex((x) => x.engine.id === want);
       if (i < 0) {
         const e = listEngines({ folder }).find((x) => x.id === want);
         const skipped = e?.held ? 'it isn’t allowed here' : !e?.ready ? 'it isn’t ready' : needsGit && !e.git ? 'it can’t be limited to git commands, so it can’t run git here'
           : needsFiles && e.kind !== 'cli' ? 'it can’t work in a folder' : 'it isn’t available for this';
-        pref = { id: want, label: e?.label ?? want, skipped };
+        missed = { id: want, label: e?.label ?? want, skipped, by };
       }
-      else if (ranking[i].blocked) pref = { id: want, label: ranking[i].engine.label, skipped: ranking[i].notes[0] };
+      else if (ranking[i].blocked) missed = { id: want, label: ranking[i].engine.label, skipped: ranking[i].notes[0], by };
       else {
         const [p] = ranking.splice(i, 1);
-        ranking.unshift({ ...p, preferred: true, reasons: [`your choice for ${STRONGEST[mix[0][0]]}`] });
+        ranking.unshift({ ...p, preferred: by, reasons: [by === 'project' ? 'this project’s choice' : `your choice for ${STRONGEST[mix[0][0]]}`] });
+        break;
       }
+      pref ??= missed;
     }
   }
   return { ...c, ranking, pref };
@@ -244,9 +249,9 @@ export function routeTask(text, opts = {}) {
   // Name only the AIs that would have won on strength alone, so the reason says what changed the choice.
   const skipped = top.preferred ? [] : r.ranking.slice(1).filter((x) => x.notes.length && (STRENGTHS[x.engine.id]?.[r.category] ?? 0) > (STRENGTHS[top.engine.id]?.[r.category] ?? 0));
   const why = `${r.label}: ${top.engine.label}${top.preferred ? `, ${top.reasons[0]}` : ` is ${top.reasons[0]}`}${top.notes.length && !top.preferred ? ` (${top.notes.join('; ')})` : ''}.`
-    + (r.pref ? ` Your choice, ${r.pref.label}, was skipped for now: ${r.pref.skipped}.` : '')
+    + (r.pref ? ` ${r.pref.by === 'project' ? 'This project’s' : 'Your'} choice, ${r.pref.label}, was skipped for now: ${r.pref.skipped}.` : '')
     + (skipped.length ? ` Skipped ${skipped.map((x) => `${x.engine.label}: ${x.notes[0]}`).join('; ')}.` : '');
-  return { engine: top.engine, category: r.category, label: r.label, why, ranking: r.ranking.map((x) => ({ id: x.engine.id, label: x.engine.label, score: x.score, notes: x.notes })) };
+  return { engine: top.engine, category: r.category, label: r.label, why, by: top.preferred ?? null, pref: r.pref, ranking: r.ranking.map((x) => ({ id: x.engine.id, label: x.engine.label, score: x.score, notes: x.notes })) };
 }
 
 export const ROUTES_KEPT = 300;

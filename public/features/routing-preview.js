@@ -47,6 +47,14 @@ export function createRoutePreview(h) {
       ${o.can ? `<button type="button" class="btn small" data-action="route-use" data-engine="${esc(o.id)}" aria-label="Use ${esc(o.label)} for this request">Use this</button>` : '<span class="faint small">Unavailable</span>'}</li>`;
   }
 
+  /** What the project's own settings decided, or why the AI it prefers was passed over. */
+  const project = (r) => {
+    const p = r.project;
+    if (!p) return '';
+    const set = [p.engine && 'the AI', p.model && `the model (${p.model})`, p.way && 'how files may change'].filter(Boolean);
+    return [set.length ? `Its settings chose ${set.length > 1 ? `${set.slice(0, -1).join(', ')} and ${set.at(-1)}` : set[0]}.` : '', p.passed ? `Its preferred AI, ${p.passed.label}, was passed over: ${p.passed.reason}` : ''].filter(Boolean).join(' ');
+  };
+
   function html(r) {
     const why = String(r.why ?? '').replace(/^[^:]+:\s*/, '');
     const head = r.engine
@@ -56,6 +64,7 @@ export function createRoutePreview(h) {
         ${r.mode === 'picked' ? '<button type="button" class="btn small" data-action="route-use" data-engine="">Back to your usual choice</button>' : ''}</div>
       <details class="rp-more" ${open ? 'open' : ''}><summary>Details and other AIs</summary>
         <dl class="rp-facts">${r.problem ? '' : `<div><dt>Files</dt><dd>${esc(files(r))}</dd></div>`}${!r.problem && cost(r) ? `<div><dt>Cost</dt><dd>${esc(cost(r))}</dd></div>` : ''}<div><dt>Standing instructions</dt><dd>${esc(rules(r))}</dd></div>
+          ${project(r) ? `<div><dt>This project</dt><dd>${esc(project(r))}</dd></div>` : ''}
           ${r.recommended ? `<div><dt>Automatic would use</dt><dd>${esc(r.recommended.label)}</dd></div>` : ''}</dl>
         ${r.others.length ? `<ul class="rp-others" aria-label="Other AIs">${r.others.map(other).join('')}</ul>` : ''}</details></div>`;
   }
@@ -111,6 +120,11 @@ export function createRoutePreview(h) {
     },
     show(r) {
       const box = $('#ct-route');
+      const usual = $('#ct-engine option[value=""]');
+      if (usual) {
+        usual.dataset.usual ??= usual.textContent;
+        usual.textContent = r.mode === 'project' ? `${r.engine.label} (this project’s choice)` : usual.dataset.usual;
+      }
       if (box) box.innerHTML = r.error ? `<p class="warn-text small">${esc(r.error)}</p>` : html(r);
     },
   });
@@ -123,7 +137,7 @@ export function createRoutePreview(h) {
       box.innerHTML = '';
       return;
     }
-    form.ask({ text, folder: $('#ct-folder').value.trim() || null, engine: $('#ct-engine').value || null, isolation: $('#ct-way [name="isolation"]:checked')?.value ?? null });
+    form.ask({ text, folder: $('#ct-folder').value.trim() || null, engine: $('#ct-engine').value || null, isolation: $('#ct-way')?.dataset.picked ? $('#ct-way [name="isolation"]:checked')?.value ?? null : undefined });
   }
   /** Which AI does the task: your usual choice, or one picked for it alone. */
   function picker(d) {

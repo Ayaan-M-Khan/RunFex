@@ -1,0 +1,6 @@
+/* A project's own settings on Projects (features/projects.js). */
+.proj-facts-list { display: grid; gap: 4px; margin: 6px 0 0; font-size: 12.5px; }
+.proj-facts-list > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }
+.proj-facts-list dt { color: var(--text-3); }
+.proj-facts-list dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+@media (max-width: 560px) { .proj-facts-list > div { grid-template-columns: 1fr; gap: 0; } }
