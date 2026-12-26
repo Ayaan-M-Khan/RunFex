@@ -1,0 +1,223 @@
+# What RunFex stores and sends
+
+An engineering inventory of RunFex 1.34.0, traced in the source on 26 December
+2026. It describes what the code does; it is not legal advice or a claim of
+legal compliance. When a change adds a stored field or a network request,
+update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
+`server/privacy.js` together.
+
+## In short
+
+- RunFex keeps its data in one folder: `%APPDATA%\RunFex` for the Windows app
+  (the database is in its `data` subfolder), or `./data` for the server version.
+- The project runs no server that receives your data. There is no analytics,
+  advertising or crash-report code in this repository. Downloads and update
+  checks go to GitHub.
+- Your content leaves the computer when an AI you connected works on it. That
+  includes the daily summary, which an AI writes by itself every few hours
+  unless you switch it to fixed rules.
+- The **Cloud Runner** is an optional app in your own Google AI Studio account.
+  Once connected, usage stats (counts) are on by default; cloud sync (encrypted
+  copies) is off until you turn it on.
+- The AI apps RunFex starts (Claude Code, Codex and the others) are separate
+  programs with their own network traffic, logs and settings.
+
+## Words used in the tables
+
+- **Database**: `acc.db`, a SQLite file. It isn't encrypted as a whole. Anyone
+  who can read your Windows user's files can read it.
+- **Encrypted**: AES-256-GCM with a key in `master.key` in the same folder, or
+  in `ACC_MASTER_KEY` if you set that (`server/crypto.js`). This keeps secrets
+  out of plain text in the database. It doesn't protect them from someone who
+  has both files.
+- **Backup**: the JSON file from Settings → Backup or Privacy & data
+  (`server/backup.js`). The file itself isn't encrypted. A **cloud copy** holds
+  the same contents, encrypted with your passphrase before it is uploaded.
+- **Erase**: Privacy & data → Delete everything (`eraseEverything` in
+  `server/privacy.js`). It empties every database table and deletes the working
+  folders. See [what erasing doesn't reach](#what-erasing-doesnt-reach).
+- **Retention setting**: "Keep finished work for". It is off by default, so
+  finished work stays until you delete it or choose 30, 90, 180 or 365 days.
+
+## Inventory: why, how, where, how long
+
+| # | Data | Why | How it is collected | Where it is kept | Encrypted here? | How long |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Account name (username) | To sign in | You type it at setup | `users`; the app's browser storage remembers the last one to greet you | No | Until you erase |
+| 2 | Email | To show and match a linked Google account, and to show which account an AI app uses | From Google when you link an account; from an AI app's own status command or sign-in file, where it reports one | `users.google_email`; `integrations.meta` | No | Until you unlink, remove the tool or erase |
+| 3 | Sign-in records | To check your password and second step | You set them | `users`: scrypt password hash, authenticator secret, hashed recovery codes, Google account ID | Password and recovery codes are hashed; the authenticator secret is encrypted | Until changed or erased |
+| 4 | Provider information | To show each tool and its state | You connect it; RunFex runs the AI app's version and sign-in checks | `integrations`: name, status, last error, account name or email, plan, version, limits; `sync_log`: last 20 syncs of each tool | No | Until you remove the tool; replaced at each sync |
+| 5 | API keys and client secrets | To call the services you connect | You paste them, or the Cloud Runner issues one when you sign in to it | `integrations.secret_enc` and `settings`. A short hint (the first 7 and last 4 characters) is kept beside each. Ingest tokens are kept only as a hash | Yes; the hint isn't | Until you replace or remove the key |
+| 6 | Session data | To keep you signed in and let you end sessions | Made at sign-in | `sessions`: a hash of the token, times, method, browser user agent. The cookie is in the app's profile | Token hashed | 12 hours without use, or 30 days with "Keep me signed in" |
+| 7 | Local activity | To show recent activity, alerts and routing choices, and tell RunFex's runs from yours | Written as things happen | `events`, `notifications`, `routing_log` (with up to the first 120 characters of the request), `app_runs` (AI app, folder, times) | No | Last 1,000 events and 300 routing notes; `app_runs` 40 days; alerts until erased (a cleared alert is hidden, not removed) or the retention setting applies |
+| 8 | AI app sessions | To list your sessions, projects and tokens | Read from the logs Claude Code, Codex, Gemini CLI and Copilot CLI keep on this computer | `tasks` with kind `session`: a title (often the start of your first message), folder, session ID, model, tokens. Full transcripts aren't copied | No | Up to 60 per app from the last 30 days, refreshed at each sync |
+| 9 | Conversations | To show and continue chats | You chat | `assistant_threads` | No | The 50 last used plus pinned ones, or the retention setting |
+| 10 | Prompts | To run, repeat and show work | You type them | `tasks.description` and `detail`, `assistant_threads`; the last 30 from the command bar in the app's browser storage | No | With the task or conversation; signing out clears the command bar's list |
+| 11 | Responses and results | To show the work | Returned by the AI | `tasks.result` and `detail` (including each AI's part), `assistant_threads`, and the last daily summary in `settings` | No | With the task or conversation |
+| 12 | Attachments | To give text files to an AI | You attach them (4 files, 40 KB each, 100 KB together) | Their full text, inside the conversation | No | With the conversation |
+| 13 | Project names and paths | To group work and start runs in the right folder | You choose a folder; also from AI app logs | `tasks.detail`, `automations.folder`, standing instructions, check commands and `app_runs` | No | With the item |
+| 14 | File diffs | To show what a task changed | RunFex reads the task's folder before and after | `task_changes.diff`, up to 2 MB a task. Text isn't kept for file names that suggest secrets, such as `.env` or private keys, but other files can contain secrets | No | With the task |
+| 15 | Original contents, for undo | So Put back can restore a file exactly | The text of a changed or deleted file from before the task | `task_changes.before_text`, up to 8 MB a task; not files whose names suggest secrets, binary files or files over 512 KB | No | 30 days after the task finishes, or until put back |
+| 16 | Standing instructions | To apply your preferences to runs | You write them | `settings`, and a copy on each task that used them (`tasks.standing`) | No | Until you remove them; the copy stays with the task |
+| 17 | Automation prompts | To run saved work | You write them | `automations`: prompt, folder, schedule, last fill-in values | No | Until you delete the automation |
+| 18 | Task details | To show status, search, sort and remind | From runs, your scripts, the Cloud Runner feed and you | `tasks`, `task_progress`, `automation_runs`, `ratings`: name, status, times, error, tags, note, reminder, rating | No | With the task |
+| 19 | Token counts | To show usage | From AI app logs, provider APIs, the runner's feed, API replies, your scripts or your entry | `usage_daily`: one row a day, tool and model | No | Until you remove the tool or erase; the retention setting doesn't touch it |
+| 20 | Spending and budgets | To show cost and warn you | From provider cost APIs, your scripts or your entry | `usage_daily.cost_usd`, `integrations.budget_usd`, `settings` | No | As above |
+| 21 | Cloud copies | To restore on another computer | Made only with cloud sync on | In your Cloud Runner's Google Cloud project. Here: the key made from your passphrase (encrypted), salt, device name and status in `settings` | Yes, before upload. The passphrase isn't stored | The runner is designed to keep the newest five and one a day for the week before; its code isn't in this repository |
+| 22 | Device name and ID | To tell your computers apart on the runner | A general name ("Windows PC") or one you type; the ID is derived from `master.key` | `settings` for the name; the ID isn't stored | No | Until cloud sync is turned off |
+| 23 | Diagnostics | To find problems | Errors are printed to the process console | No log file is written. The last error for a tool or task is kept in the database | No | Replaced or deleted with the item |
+| 24 | Update checks | To find and install new versions | Asks GitHub for the latest release | Version, release notes and time in `settings`; a downloaded installer in `%TEMP%\runfex-updates` | No | Replaced at the next check; old installer folders are removed at a later update download |
+| 25 | Interface preferences | To restore the window as you left it | You use the app | The app's browser storage: theme, open tabs, filters, projects you had open | No | Until changed; the open-project list is cleared when you sign out |
+
+## Inventory: who gets it, and your controls
+
+"The AI" means the provider whose app or API does the work. "Backup: yes" means
+it is in both the backup file and an encrypted cloud copy, and comes back when
+you restore.
+
+| # | Data | Does it leave the computer? | Who receives it | Export | Delete | Backup and restore |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Account name | No | No one | Shown in the app | Erase | Not included; a restore leaves your account alone |
+| 2 | Email | Google already has it. A connected AI can also see the account details RunFex holds for your connected AI apps, including an email, if it looks up your tools | Google; the AI answering in the chat or a task | Shown in the app | Unlink Google, remove the tool, or erase | Not included |
+| 3 | Sign-in records | No. During Google sign-in, a one-time code and your own OAuth client's secret go to Google | Google, only if you use it | No | Change, turn off or erase | Not included |
+| 4 | Provider information | Tool names, status and errors go to an AI that looks at your dashboard or writes the summary. Your own Cloud Runner gets each app's name and status | The AI; your runner if usage stats are on | Tool names and budgets | Remove the tool | Name, budget and on/off; not account details, status or keys |
+| 5 | Keys | Only to the service each key is for | Anthropic, OpenAI, Google or your runner | No | Remove the tool or key. Also revoke it at the provider | Not included; you add keys again. A restore keeps the runner connection while cloud sync is on |
+| 6 | Session data | No | No one | Shown in the app | Sign out, or end it in Sign-in & security | Not included |
+| 7 | Local activity | Alerts can go to an AI that looks them up. The runner gets the number unread | The AI; your runner | Alerts as CSV | Retention setting or erase | The newest 500 alerts; not activity, routing notes or `app_runs` |
+| 8 | AI app sessions | Titles can go to an AI that lists your tasks. The runner gets only the number | The AI; your runner | No | Turn sessions off in Privacy & data. The AI app keeps its own logs | Not included; read again from the logs |
+| 9 | Conversations | Yes, as much of the conversation as fits, with each message | The AI you're talking to. On Automatic, that can change within a conversation | Markdown, backup | Delete the conversation | Yes |
+| 10 | Prompts | Yes, when run. Ask all sends the same prompt to up to six AIs. An AI team shares it with each AI taking part | The AI or AIs doing the work | Markdown, backup | Delete the task or conversation | Yes, except the command bar's list |
+| 11 | Responses and results | A result can go to other AIs: in an AI team, in a combined answer, in a follow-up, or when an AI looks up a task | The AI or AIs doing the work | Markdown, backup | Delete the task or conversation | Yes |
+| 12 | Attachments | Yes, with the message and, where they fit, with later ones | The AI answering | Backup | Delete the conversation | Yes |
+| 13 | Project names and paths | The AI app runs in the folder, so it knows the path. A folder's path is also in a prompt when you type it there | The AI | Backup | Delete the item | Yes, except `app_runs` and check commands. A restored automation or project rule keeps a folder only if it exists |
+| 14 | File diffs | RunFex doesn't send stored diffs. AIs working in the folder can read the changed files themselves | The AI, for files it reads | Backup | Delete the task | Yes |
+| 15 | Original contents | No | No one | No | Put back, delete the task, or wait 30 days | Not included, so a restored task can't be put back |
+| 16 | Standing instructions | Yes, with each run they apply to, but not the daily summary | The AI doing the work | Backup | Clear the text. Delete tasks to remove their copies | Yes |
+| 17 | Automation prompts | Yes, each time one runs | The AI or AIs doing the work | Backup | Delete the automation | Yes; every automation comes back switched off |
+| 18 | Task details | Names, status, times and errors can go to an AI that looks at your tasks. RunFex leaves out your notes and tags. The runner gets counts | The AI; your runner | CSV, Markdown, backup | Delete the task | Yes; reminders aren't restored |
+| 19 | Token counts | Totals can go to an AI that looks at usage. The runner gets daily and monthly totals | The AI; your runner | CSV | Remove the tool or erase | Only what you logged, your scripts sent or the Claude API assistant used. The rest is read again, as far back as a sync goes |
+| 20 | Spending and budgets | Spend and budgets can go to an AI that writes the summary or looks at usage. Not sent to the runner | The AI | CSV | As above | Budgets and settings, and spending under the same rule as tokens |
+| 21 | Cloud copies | Yes, already encrypted. The runner can see the device name, app version, time, size and checksum | Your runner, on Google's servers | Restore on any computer with the passphrase | "Delete all" in Settings → Cloud sync, or in the runner. Turning sync off doesn't delete copies | This is the backup |
+| 22 | Device name and ID | Yes, if you use the runner | Your runner | Not separately | Turn off usage stats, revoke the key, and delete copies | Not included |
+| 23 | Diagnostics | RunFex sends no crash or error reports. The last cloud sync error is part of usage stats | Your runner, for that one error | No | Erase | Errors on tasks are included |
+| 24 | Update checks | Yes, see below | GitHub | No | Turn off "check for updates" in Settings → Desktop app | The on/off setting only |
+| 25 | Interface preferences | No | No one | No | Delete the app's folder | Not included |
+
+A restore replaces your tools, tasks, conversations, alerts, automations,
+settings and standing instructions. It checks the file's values first and keeps
+your account and Claude API key.
+
+## Every place RunFex connects to
+
+The receiver of any internet request sees your public IP address and the time.
+Requests use HTTPS, except to your own computer.
+
+| Destination | Code | What is sent | When | How to stop it |
+| --- | --- | --- | --- | --- |
+| `api.github.com` (latest release) | `latestRelease` in `server/updates.js` | A request for this repository's latest release, with the user agent `RunFex-updater`. GitHub sees the IP address, that user agent and the time. No account name, version number or device ID is sent | Desktop app: at start if six hours have passed, then about every six hours. Also when you press Check now | Settings → Desktop app, turn off the automatic check |
+| `github.com`, then a `*.githubusercontent.com` download host | `downloadInstaller` in `server/updates.js` | A request for the installer | When you choose to install an update | Don't install from the app |
+| GitHub through your GitHub CLI | `runGh` in `server/updates.js` | The same requests, under your GitHub CLI sign-in | Only when the direct check gets "not found" (a private repository) | As above |
+| `api.anthropic.com` (Claude API) | `server/claude.js`, used by `assistant.js`, `runner.js`, `team.js`, `summary.js` | Your Claude API key, the prompt, conversation, attachments, standing instructions, dashboard data the AI looks up, and results so far. Anthropic's library adds its version, your operating system, processor type and Node.js version | When the Claude API does the work, including the daily summary | Remove the key |
+| Web search by Anthropic | `web_search` in `assistant.js` and `runner.js` | Search terms Claude chooses, handled by Anthropic | Only with an API key and web search on (off by default) | Settings → Assistant |
+| `api.anthropic.com` (usage and cost) | `server/adapters/anthropic.js` | Your Admin key and a date range | At each sync, every 30 minutes by default | Turn off or remove the tool |
+| `api.openai.com` (usage and cost) | `server/adapters/openai.js` | Your Admin key and a date range | As above | As above |
+| `accounts.google.com` | `startGoogleFlow` in `server/google-auth.js`; opened in your browser | Your OAuth client ID, a local return address and one-time values; asks for `openid email` | When you link or sign in with Google | Don't use it, or remove the client |
+| `oauth2.googleapis.com`, `www.googleapis.com` | `finishGoogleFlow`, `googleKeys` | The one-time code, your client ID and secret; then a request for Google's public keys | At the end of that sign-in | As above |
+| Your Cloud Runner: `/connect` and token | `server/cloud-link.js` | Computer name, a local return address and one-time values | When you sign in to the runner | Don't connect it |
+| Your Cloud Runner: feed | `server/adapters/cloud-runner.js` | The access key. Jobs, results and token counts come back | At each sync | Turn off or remove the tool |
+| Your Cloud Runner: `/stats` | `server/cloud-stats.js` | Computer name and ID, app version, and a summary: tokens, requests, runs and success rates, kinds of request, ratings, app names and status, numbers of projects, sessions, automations and unread alerts, next automation time, cloud sync status and last error. No prompts, answers, task, project or folder names, or files | Checked every 10 minutes, sent on change and at least about every 20 minutes. **On by default once a runner is connected** | Settings → Cloud sync, turn off usage stats; this also asks the runner to remove them |
+| Your Cloud Runner: `/backups` | `server/cloud-sync.js` | The access key, an encrypted copy, computer name, app version, time and checksum | Only with cloud sync on: soon after a change, at most hourly otherwise, and when quitting | Settings → Cloud sync, turn it off |
+| Links you click | `electron/navigation.js` | Your browser opens the page | When you click | Don't click |
+| `127.0.0.1` | `server/app.js`, `server/local/mcp-bridge.cjs` | Traffic between the window, the AI apps' bridge and RunFex | Always | Stays on this computer |
+
+If you run RunFex as a server with `HOST=0.0.0.0`, other devices on your network
+can reach it. The desktop app always listens only on `127.0.0.1`.
+
+`ANTHROPIC_BASE_URL`, if you set it in your environment, sends Claude API
+requests, with your key, to that address instead of `api.anthropic.com`.
+
+### What GitHub sees in an update check
+
+The IP address, the time, the user agent `RunFex-updater`, and which repository
+was asked about. RunFex sends no cookie, token or identifier. GitHub handles the
+request under the
+[GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+### What an AI can read during a run
+
+RunFex starts an AI app with the access a task needs: none, read, edit or git
+(`invocation` in `server/adapters/local.js`). With a folder, the app can read
+files in it and send their contents to its provider. The list of files whose
+names suggest secrets only controls what RunFex keeps; **it doesn't stop an AI
+app from reading those files**. AI apps run as your Windows user.
+
+The AI in the chat, and in background tasks, can also look up your dashboard:
+tools and account labels, tasks and results, usage, spending and alerts
+(`READ_TOOLS` in `server/assistant-tools.js`). Antigravity gets a
+snapshot of it instead.
+
+The daily summary sends tool names, status, errors and budgets, the names of
+running, upcoming and failed tasks, and spending (`buildFacts` in
+`server/summary.js`). By default an AI writes it every six hours while the app
+runs. Settings → Assistant can build it from fixed rules, which sends nothing.
+
+## Electron and Chromium
+
+- **Spellchecker.** RunFex doesn't change Electron's default, which is on. On
+  Windows and Linux, Electron downloads the dictionary for your system language
+  from a Google content delivery network, so Google can see the IP address and
+  which dictionary was asked for. Electron says it doesn't send what you type to
+  Google
+  ([Electron: SpellChecker](https://www.electronjs.org/docs/tutorial/spellchecker)).
+  This is from Electron's documentation; it hasn't been measured on a RunFex
+  install.
+- **Crash reporter.** RunFex never starts Electron's `crashReporter`, so the app
+  sends no crash reports. Windows' own error reporting is separate and follows
+  your Windows settings.
+- **The page.** Its Content Security Policy allows only RunFex's own address.
+  Fonts and the chart library ship with the app. Links open in your browser.
+- **Permissions.** Requests for camera, microphone, location and the like are
+  refused; only copying to the clipboard is allowed.
+- **Profile.** Electron keeps cookies, browser storage and caches in
+  `%APPDATA%\RunFex`, beside the `data` folder.
+
+## The AI apps' own traffic
+
+Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot CLI and the Cursor
+CLI are other companies' programs that you install and sign in to. RunFex starts
+them; it doesn't see or control everything they send.
+
+- They contact their providers to answer prompts, and may do so to check your
+  sign-in. RunFex runs version and sign-in checks when it looks for installed
+  apps, and about every two minutes for connected ones.
+- They keep their own logs, which can hold full prompts, replies and file
+  contents. RunFex's delete, retention and erase controls don't touch them.
+- Some send usage or error data by default. For example,
+  [Claude Code's data usage page](https://code.claude.com/docs/en/data-usage)
+  describes its metrics and error reports, and
+  [GitHub CLI's telemetry page](https://docs.github.com/en/github-cli/github-cli/github-cli-telemetry)
+  describes its own. RunFex passes your environment through (without its own
+  `ACC_*` settings), so opt-out variables you set still reach them.
+- For the runs it starts, RunFex sets `DISABLE_AUTOUPDATER` and
+  `COPILOT_AUTO_UPDATE=false`. It sets no telemetry option.
+- **Install** and **Sign in** buttons open a console with the provider's own
+  command. Installing contacts npm, or `antigravity.google` or `cursor.com`.
+- Git tasks contact the remotes set in your repository. An AI team's check runs
+  the command you chose, which can connect to anything it likes.
+
+## What erasing doesn't reach
+
+"Delete everything" empties RunFex's database on this computer. It doesn't
+remove:
+
+- backup files and exports you saved;
+- cloud copies and usage stats in your Cloud Runner: delete those **first**,
+  while RunFex is still connected, or delete them in the runner;
+- `master.key`, small helper files, and the app's browser storage and caches.
+  Signing out clears the command bar's recent requests. To remove all of it,
+  quit RunFex and delete `%APPDATA%\RunFex`;
+- the AI apps' own logs and accounts, and anything a provider has received;
+- files that tasks changed in your folders;
+- keys at the provider: revoke those there.
+
+Uninstalling RunFex leaves `%APPDATA%\RunFex` in place by default.
