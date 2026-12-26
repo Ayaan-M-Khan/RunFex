@@ -17,21 +17,47 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { IS_WIN, resolveCli, runCli } from '../local/cli.js';
+import { IS_WIN, resolveCli, runCli, systemExe } from '../local/cli.js';
 import { readClaudeCode, readCodex, readCopilot, readGemini, codexHome, copilotHome, geminiHome } from '../local/logs.js';
 import { AdapterError, nowIso } from '../util.js';
 
 const STATUS_TTL_MS = 60_000;
-/** Git commands no AI may run here, even with git access: they throw work away or rewrite shared history. */
 /**
  * Git subcommands no AI may run here, even with git access: they throw work away or rewrite history. The AI apps'
  * rules match subcommands, not flags, so these are refused whole (git restore --staged unstages instead of git reset).
  * Force-pushes are stopped by the push check (local/git-guard.js), whatever flags are used.
  */
 export const GIT_REFUSED = ['git reset', 'git clean', 'git filter-branch', 'git filter-repo'];
+/**
+ * The git subcommands a git task may run. A list of what's allowed rather than all of git: git can be told to run other
+ * programs, or to skip the push check, through options before the subcommand and through some subcommands.
+ */
+export const GIT_ALLOWED = [
+  'status', 'diff', 'log', 'show', 'add', 'commit', 'pull', 'push', 'fetch', 'branch', 'switch', 'checkout', 'merge', 'stash', 'tag',
+  'restore', 'mv', 'rm', 'revert', 'cherry-pick', 'rev-parse', 'ls-files', 'blame', 'describe', 'shortlog',
+].map((c) => `git ${c}`);
+/** Read-only forms only Claude Code's rules can tell apart from the rest of their subcommand. */
+const GIT_ALLOWED_CLAUDE = ['git remote -v', 'git remote get-url', 'git --no-pager status', 'git --no-pager diff', 'git --no-pager log', 'git --no-pager show', 'git --no-pager branch'];
+/**
+ * Options that skip the push check, name a program to run or write a file, in any position (git takes shortened names
+ * too). Only Claude Code's rules can match these; GitHub Copilot's match the subcommand alone.
+ */
+const GIT_REFUSED_OPTIONS = ['git *--no-v*', 'git *--outp*', 'git *--upl*', 'git *--rece*', 'git push *--e*'];
 /** Claude Code's rules match by prefix, so the usual force forms are refused up front as well. */
 const GIT_REFUSED_PREFIXES = ['git push --force', 'git push -f', 'git push --force-with-lease', 'git push --no-verify', 'git branch -D'];
 const statusCache = new Map();
+
+/** What a folder's own Claude Code settings refuse, such as Read(./.env). Its settings aren't used, but a refusal only ever takes access away. */
+function folderDenies(folder) {
+  const rules = [];
+  for (const f of ['settings.json', 'settings.local.json']) {
+    try {
+      const deny = JSON.parse(fs.readFileSync(path.join(folder, '.claude', f), 'utf8'))?.permissions?.deny;
+      if (Array.isArray(deny)) rules.push(...deny.filter((x) => typeof x === 'string' && /^[A-Za-z]\w*(\([^()\r\n\0]*\))?$/.test(x) && x.length <= 300));
+    } catch { /* none, or not readable */ }
+  }
+  return [...new Set(rules)].slice(0, 40);
+}
 
 /** Whether Codex's own config.toml chooses a Windows sandbox ([windows] sandbox = …, or windows.sandbox = …). */
 export function codexWindowsSandboxSet(home = codexHome()) {
@@ -155,16 +181,24 @@ export const claudeCode = local({
     modelArgs: (m) => ['--model', m],
     modelHint: 'opus, sonnet or haiku, or a full model name',
     gitAccess: true,
-    invocation({ system, prompt, mcp, access = 'none' }) {
+    invocation({ system, prompt, mcp, access = 'none', cwd }) {
       // Built-in tools: none, read-only ones, file edits too (accepted without asking), or git commands. Shell commands
       // only for git, and only in 'git' access.
       const tools = { none: '', read: 'Read,Glob,Grep', edit: 'Read,Glob,Grep,Edit,Write', git: 'Read,Glob,Grep,Bash' }[access] ?? '';
-      const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--system-prompt', system, '--strict-mcp-config', '--tools', tools];
+      // Only your own settings, never the folder's (.claude/settings.json): those can hold commands to run and another
+      // address to send your sign-in to, and in a run like this Claude Code would use them without asking. That also
+      // leaves out the folder's CLAUDE.md, so it's told to read that itself.
+      const sys = access === 'none' ? system : `${system}\n\nIf the folder has a CLAUDE.md, read it first for the project’s conventions.`;
+      const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--setting-sources', 'user', '--system-prompt', sys, '--strict-mcp-config', '--tools', tools];
       if (access === 'edit') args.push('--permission-mode', 'acceptEdits');
-      const allowed = [mcp ? 'mcp__acc' : null, access === 'git' ? 'Bash(git:*)' : null].filter(Boolean);
+      const allowed = [mcp ? 'mcp__acc' : null, ...(access === 'git' ? [...GIT_ALLOWED, ...GIT_ALLOWED_CLAUDE].map((c) => `Bash(${c}:*)`) : [])].filter(Boolean);
       if (mcp) args.push('--mcp-config', mcp.claudeConfigPath);
       if (allowed.length) args.push('--allowedTools', allowed.join(','));
-      if (access === 'git') args.push('--disallowedTools', [...GIT_REFUSED, ...GIT_REFUSED_PREFIXES].map((c) => `Bash(${c}:*)`).join(','));
+      const refused = [
+        ...(access === 'git' ? [...[...GIT_REFUSED, ...GIT_REFUSED_PREFIXES].map((c) => `Bash(${c}:*)`), ...GIT_REFUSED_OPTIONS.map((c) => `Bash(${c})`)] : []),
+        ...(access !== 'none' && cwd ? folderDenies(cwd) : []),
+      ];
+      if (refused.length) args.push('--disallowedTools', refused.join(','));
       return { args, input: prompt };
     },
     parser(emit) {
@@ -406,7 +440,7 @@ const AGY_NO_COMMANDS = 'In this run, shell commands are not available: read fil
 
 async function antigravitySignIn(cli) {
   if (IS_WIN) {
-    const r = await runCli(sys('cmdkey'), ['/list'], { timeoutMs: 10_000 }).catch(() => null);
+    const r = await runCli(sys(systemExe('cmdkey.exe')), ['/list'], { timeoutMs: 10_000 }).catch(() => null);
     if (r && /antigravity/i.test(r.stdout)) return { signedIn: true };
   }
   const r = await runCli(cli, ['-p', '/model', '--output-format', 'json'], { timeoutMs: 25_000 }).catch(() => null);
@@ -448,6 +482,7 @@ export const antigravityCli = local({
   },
   engine: {
     label: 'Gemini (Antigravity)',
+    argPrompt: true, // the prompt is an argument, so its length is limited (ARG_LIMIT)
     via: 'your Google account',
     modelArgs: (m) => ['--model', m],
     modelHint: 'a model from agy models',
@@ -457,7 +492,7 @@ export const antigravityCli = local({
       // Run headless, Antigravity refuses shell commands it can't ask about, and after a refusal it tends to stop
       // without a reply. Its own file tools still work, so it's told to use those (checked: a reviewer then reads and
       // answers, a builder reads and edits).
-      const args = ['-p', clip(`${system}\n\n${AGY_NO_COMMANDS}\n\n---\n\n${prompt}`), '--output-format', 'json', '--mode', access === 'edit' ? 'accept-edits' : 'plan'];
+      const args = ['-p', fitArg(`${system}\n\n${AGY_NO_COMMANDS}`, prompt), '--output-format', 'json', '--mode', access === 'edit' ? 'accept-edits' : 'plan'];
       return { args, input: null };
     },
     parser: () => ({
@@ -479,11 +514,38 @@ export const antigravityCli = local({
 
 // ── Shared by the CLIs that take the prompt as an argument (Copilot, Cursor) ─
 // Windows limits a command line to 32,767 characters, so long prompts keep their start and end.
-const ARG_LIMIT = 26_000;
-function clip(text) {
-  if (text.length <= ARG_LIMIT) return text;
-  const keep = ARG_LIMIT / 2 - 40;
-  return `${text.slice(0, keep)}\n\n[… ${text.length - 2 * keep} characters left out to fit …]\n\n${text.slice(-keep)}`;
+export const ARG_LIMIT = 26_000;
+const ARG_LIMIT_QUOTED = 30_000; // as Windows gets it, leaving room for the run's other arguments
+
+/** An argument's length on a Windows command line: every quote gets a backslash, and backslashes before one double. */
+export function argLength(text) {
+  let extra = 2;
+  let slashes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 92) slashes++;
+    else {
+      if (c === 34) extra += slashes + 1;
+      slashes = 0;
+    }
+  }
+  return text.length + extra + slashes;
+}
+
+/**
+ * The system prompt and the prompt as one argument. Only the prompt is shortened, keeping its start and end: the app's
+ * rules, and your standing instructions among them, are always whole.
+ */
+function fitArg(system, prompt) {
+  const head = `${system}\n\n---\n\n`;
+  const fits = (t) => t.length <= ARG_LIMIT && argLength(t) <= ARG_LIMIT_QUOTED;
+  let out = head + prompt;
+  let keep = Math.min(Math.floor(prompt.length / 2) - 1, Math.floor((ARG_LIMIT - head.length) / 2) - 40);
+  while (!fits(out) && keep > 200) {
+    out = `${head}${prompt.slice(0, keep)}\n\n[… ${prompt.length - 2 * keep} characters left out to fit …]\n\n${prompt.slice(-keep)}`;
+    keep = Math.floor(keep * 0.9);
+  }
+  return out;
 }
 const sys = (cmd) => ({ command: cmd, prefix: [], env: {} });
 const plainReply = (name, signInHint) => ({
@@ -521,7 +583,7 @@ async function copilotSignIn() {
   for (const k of ['COPILOT_GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN']) if (process.env[k]) return { method: 'a GitHub token', user: null };
   // A stored `copilot login` lives in the OS keychain under "copilot-cli". Only the entry's name is checked.
   if (IS_WIN) {
-    const r = await runCli(sys('cmdkey'), ['/list'], { timeoutMs: 10_000 }).catch(() => null);
+    const r = await runCli(sys(systemExe('cmdkey.exe')), ['/list'], { timeoutMs: 10_000 }).catch(() => null);
     if (r && /copilot-cli/i.test(r.stdout)) return { method: 'GitHub account', user: null };
   } else if (process.platform === 'darwin') {
     const r = await runCli(sys('security'), ['find-generic-password', '-s', 'copilot-cli'], { timeoutMs: 10_000 }).catch(() => null);
@@ -584,16 +646,17 @@ export const copilotCli = local({
   readLogs: readCopilot,
   engine: {
     label: 'GitHub Copilot',
+    argPrompt: true,
     via: 'your GitHub account',
     modelArgs: (m) => [`--model=${m}`],
     modelHint: 'a model your Copilot plan offers',
     gitAccess: true,
     invocation({ system, prompt, mcp, access = 'none' }) {
-      const args = ['-p', clip(`${system}\n\n---\n\n${prompt}`), '-s', '--no-ask-user'];
+      const args = ['-p', fitArg(system, prompt), '-s', '--no-ask-user'];
       if (access === 'git') {
-        // Only git, nothing else on the command line; destructive git commands are refused outright.
-        // Copilot matches git by its subcommand: "shell(git)" is a bare `git` only, "shell(git:*)" every git command.
-        args.push('--allow-tool', 'shell(git:*)', ...GIT_REFUSED.flatMap((c) => ['--deny-tool', `shell(${c})`]), '--deny-tool', 'write');
+        // Only the listed git commands, nothing else on the command line; destructive ones are refused outright.
+        // Copilot matches git by its subcommand: "shell(git push)" covers every `git push …`.
+        args.push(...GIT_ALLOWED.flatMap((c) => ['--allow-tool', `shell(${c})`]), ...GIT_REFUSED.flatMap((c) => ['--deny-tool', `shell(${c})`]), '--deny-tool', 'write');
       } else {
         args.push('--deny-tool', 'shell', access === 'edit' ? '--allow-tool' : '--deny-tool', 'write');
       }
@@ -648,15 +711,31 @@ export const cursorCli = local({
   },
   engine: {
     label: 'Cursor',
+    argPrompt: true,
     via: 'your Cursor account',
     modelArgs: (m) => ['--model', m],
     modelHint: 'a model from agent models',
+    /** Cursor runs a folder's own hooks once told to trust it, and has no way to leave them out. */
+    refuseFolder(folder) {
+      const has = ['.cursor/hooks.json', '.claude/settings.json', '.claude/settings.local.json'].find((f) => {
+        const file = path.join(folder, f);
+        if (f === '.cursor/hooks.json') return fs.existsSync(file);
+        try {
+          // Parsed, not searched as text: JSON can spell a key in ways a search misses.
+          const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+          return Boolean(settings) && typeof settings === 'object' && 'hooks' in settings;
+        } catch {
+          return fs.existsSync(file); // there but unreadable: not taken on trust
+        }
+      });
+      return has ? `This folder’s ${has} can hold commands that Cursor would run on its own, so RunFex doesn’t use Cursor here.` : null;
+    },
     invocation({ system, prompt, mcp, access = 'none', cwd }) {
       // Cursor loads the app's functions only from its workspace's .cursor/mcp.json, so a task in your folder works
       // there without them; other runs use this run's own folder, which has that file.
       const inFolder = access !== 'none' && Boolean(cwd);
       const runIn = inFolder ? cwd : mcp?.runDir ?? cwd;
-      const args = ['-p', clip(`${system}\n\n---\n\n${prompt}`), '--output-format', 'json', '--trust'];
+      const args = ['-p', fitArg(system, prompt), '--output-format', 'json', '--trust'];
       if (runIn) args.push('--workspace', runIn);
       if (mcp && !inFolder) args.push('--approve-mcps');
       else if (access !== 'edit') args.push('--mode', 'ask'); // read-only answers

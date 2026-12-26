@@ -1,4 +1,8 @@
 import { mountMap, buildMapModel, mapListHtml } from './map.js';
+import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
+import { createMonths } from './features/months.js';
+import { createInstructions } from './features/instructions.js';
+import { chatExtras } from './features/chat.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -22,7 +26,7 @@ const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'n
 const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const utcToday = () => new Date().toISOString().slice(0, 10);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const reportingCost = (n) => `From ${plural(n, 'tool')} that report${n === 1 ? 's' : ''} cost`;
+const reportingCost = (n) => (n ? `From ${plural(n, 'tool')}` : 'No tool reports it');
 const sumOrNull = (xs) => (xs.some((v) => v != null) ? xs.reduce((a, v) => a + (v ?? 0), 0) : null);
 
 const svg = (body, attrs = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"') =>
@@ -333,20 +337,18 @@ function renderAuth() {
   let main;
   if (a.view === 'setup') {
     main = `<form class="si-form" data-form="setup" autocomplete="on">
-      <div class="si-step">First run</div>
       <h1>Create your account</h1>
-      <p class="si-lead">This is the only account for RunFex on this computer. You’ll use it to sign in each time.</p>
-      <p class="si-note">${ICON.repeat}<span><b>Moving from another computer?</b> Create your account here first, then bring your data over from your Cloud Runner. RunFex shows you how once you’re in.</span></p>
+      <p class="si-lead">The only account for RunFex on this computer.</p>
       <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>
-      ${passField('f-pass', 'Password', 'new-password', 'minlength="12" aria-describedby="pw-rules"')}
+      <div class="si-two">${passField('f-pass', 'Password', 'new-password', 'minlength="12" aria-describedby="pw-rules"')}${passField('f-pass2', 'Confirm password', 'new-password')}</div>
       <div class="si-meter" aria-hidden="true"><i id="pw-bar"></i></div>
       <ul class="si-rules" id="pw-rules"><li data-rule="len">At least 12 characters</li><li data-rule="mix">A mix of letters, numbers or symbols</li><li data-rule="user">Doesn’t contain your username</li></ul>
-      ${passField('f-pass2', 'Confirm password', 'new-password')}
       ${preset ? `<input type="hidden" name="setupCode" value="${esc(preset)}">` : '<div class="si-field"><label for="f-code">Setup code</label><input class="si-input" id="f-code" name="setupCode" autocomplete="one-time-code" required spellcheck="false"><span class="si-help">Printed in the server console when it started.</span></div>'}
       ${remember}
       <button class="si-btn primary" type="submit">Create account</button>
       ${errorBox}
       <p class="si-fine">Your account and everything the app keeps stay on this computer. There’s no analytics or tracking. Data goes to an AI company only when you use that AI, under your own account with it. You can see, export or delete all of it under Privacy &amp; data.</p>
+      <details class="si-more"><summary>Moving from another computer?</summary><p>Create your account here first, then bring your data over from your Cloud Runner. RunFex shows you how once you’re in.</p></details>
     </form>`;
   } else if (a.view === 'verify') {
     main = `<form class="si-form" data-form="verify" autocomplete="off">
@@ -391,7 +393,7 @@ function renderAuth() {
     </form>`;
   }
   $('#root').innerHTML = `<div class="si">
-    <div class="si-shell">
+    <div class="si-shell${a.view === 'setup' ? ' wide' : ''}">
       <div class="si-brand"><div class="si-mark" aria-hidden="true">${ICON.brand}</div><div class="si-name">RunFex</div></div>
       <main class="si-main">${main}</main>
       <p class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</p>
@@ -480,7 +482,7 @@ function renderShell() {
       <div class="wb-tabs" id="wb-tabs" role="tablist" aria-label="Open pages"></div>
       <header class="wb-bar topbar">
         <nav class="wb-crumbs topbar-title" aria-label="You are here"><span class="wb-crumb-root">RunFex</span><span class="wb-crumb-sep" aria-hidden="true">›</span><h1 id="page-title"></h1></nav>
-        <button class="wb-search" data-action="open-palette" aria-label="Search or run a command">${ICON.search}<span>Search or run a command</span><kbd>Ctrl P</kbd></button>
+        <button class="wb-search" data-action="open-palette" aria-label="Search or run a command">${ICON.search}<span>Search</span><kbd>Ctrl P</kbd></button>
         <button class="btn icon-btn ghost" data-action="toggle-dock" aria-pressed="false" aria-label="Chat panel" title="Chat panel (Ctrl+L)">${ICON.chat}</button>
         <a class="btn icon-btn ghost" href="#notifications" aria-label="Alerts" title="Alerts">${ICON.bell}<span class="dot-badge" id="bell-count" hidden></span></a>
         <a class="btn icon-btn ghost hide-lg" href="#settings" aria-label="Settings">${ICON.gear}</a>
@@ -542,6 +544,22 @@ function updateTabs() {
     return `<div class="wb-tab ${on ? 'on' : ''}" role="presentation"><a role="tab" aria-selected="${on}" href="#${k}" title="${esc(l.text)}">${l.icon}<span>${esc(l.text)}</span></a>
       <button class="wb-tab-x" data-action="close-tab" data-key="${esc(k)}" aria-label="Close ${esc(l.text)}" title="Close">${ICON.close}</button></div>`;
   }).join('');
+  fitTabs();
+}
+
+/** When tabs get too narrow to read, the ones in the background show only their icon (the title still names them). */
+function fitTabs() {
+  const el = $('#wb-tabs');
+  if (!el) return;
+  el.classList.remove('tight');
+  let tight = false;
+  for (const tab of el.querySelectorAll('.wb-tab:not(.on)')) {
+    const label = tab.querySelector('a > span:last-child');
+    const cut = label.scrollWidth > label.clientWidth;
+    tab.classList.toggle('cut', cut);
+    if (cut && label.clientWidth < 40) tight = true;
+  }
+  el.classList.toggle('tight', tight);
   el.querySelector('.wb-tab.on')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
@@ -579,7 +597,7 @@ const SHORTCUTS = [
   ['?', 'Show these shortcuts'],
 ];
 function openShortcuts() {
-  const keys = (k) => k.split(' or ').map((alt) => alt.split(' ').map((x) => `<kbd>${esc(x)}</kbd>`).join(' ')).join(' <span class="faint">or</span> ');
+  const keys = (k) => k.split(' or ').map((alt) => alt.split(' ').map((x) => (x === 'to' ? '<span class="faint">to</span>' : `<kbd>${esc(x)}</kbd>`)).join(' ')).join(' <span class="faint">or</span> ');
   openPanel('Keyboard shortcuts', `<dl class="shortcuts">${SHORTCUTS.map(([k, what]) => `<dt>${keys(k)}</dt><dd>${esc(what)}</dd>`).join('')}</dl>`, { center: true });
 }
 
@@ -589,6 +607,18 @@ function syncRecordText(t) {
   const ms = r.typical_ms == null ? null : r.typical_ms < 1000 ? `${r.typical_ms} ms` : `${(r.typical_ms / 1000).toFixed(1)} s`;
   const what = t.kind === 'local' ? 'checks' : 'syncs';
   return [r.of > 1 ? `${r.ok} of the last ${r.of} ${what} worked` : r.ok ? `Its last ${what.slice(0, -1)} worked` : `Its last ${what.slice(0, -1)} failed`, ms && `usually ${ms}`, r.last_fail_at && r.ok ? `last failed ${rel(r.last_fail_at)}` : null].filter(Boolean).join(' · ');
+}
+
+/** Whether that record is worth a colour: 'warn' when the last sync failed or fewer than 90% worked, else ''. */
+function syncRecordTone(t) {
+  const r = t.sync_record;
+  return r?.of && (t.status === 'error' || t.last_error || r.ok / r.of < 0.9) ? 'warn' : '';
+}
+
+/** The same as HTML, with only its count colored, and only when syncRecordTone says so. */
+function syncRecordHtml(t) {
+  const [count, ...rest] = syncRecordText(t).split(' · ');
+  return [syncRecordTone(t) ? `<span class="warn-text">${esc(count)}</span>` : esc(count), ...rest.map(esc)].join(' · ');
 }
 
 /** The explorer's Running and Up next sections. */
@@ -636,7 +666,7 @@ function updateStatus() {
   left.innerHTML = [
     d.demo ? '<button class="wb-si wb-si-demo" data-action="toggle-demo" title="Exit demo">Demo data</button>' : '',
     `<a class="wb-si" href="#settings" title="Which AI answers">${ICON.spark}<span>${esc(engine)}</span></a>`,
-    `<a class="wb-si ${s.needs_attention ? 'warn' : ''}" href="#tools" title="Connected tools"><span class="nav-dot ${s.needs_attention ? 'd-warn' : 'd-ok'}"></span><span>${plural(s.connected, 'tool')}${s.needs_attention ? ` · ${s.needs_attention} need attention` : ''}</span></a>`,
+    `<a class="wb-si ${s.needs_attention ? 'warn' : ''}" href="#tools" title="Connected tools"><span class="nav-dot ${s.needs_attention ? 'd-warn' : 'd-ok'}"></span><span>${plural(s.connected, 'tool')}${s.needs_attention ? ` · ${s.needs_attention} ${s.needs_attention === 1 ? 'needs' : 'need'} attention` : ''}</span></a>`,
     cloud ? `<button class="wb-si ${cloud.tone === 'warn' ? 'warn' : ''}" data-action="go-cloud-sync" title="Cloud sync">${cloud.tone === 'busy' ? '<span class="spin"></span>' : `<span class="nav-dot ${cloudDot[cloud.tone]}"></span>`}<span>${esc(cloud.text)}</span></button>` : '',
     `<a class="wb-si" href="#tasks" title="Running now">${ICON.play}<span>${s.running} running</span></a>`,
     next && d.automations_paused ? `<a class="wb-si hide-md" href="#automations" title="Nothing runs on a schedule until you resume them">${ICON.pause}<span>Automations paused</span></a>`
@@ -806,6 +836,13 @@ function accountLine(t) {
   return `${who}${a.plan ? ` · ${cap1(a.plan)} plan` : ''}`;
 }
 
+/** Whose account a signed-in app uses, without repeating that it's signed in: "you@example.com · Max plan". */
+function accountWho(t) {
+  const a = t.kind === 'local' && t.status !== 'missing' && t.status !== 'signin' ? t.account : null;
+  if (!a) return null;
+  return [a.email ?? a.user ?? (a.method && `with ${a.method}`), a.plan && `${cap1(a.plan)} plan`].filter(Boolean).join(' · ') || null;
+}
+
 function capShort(key, level) {
   if (key === 'limits' && level === 'manual') return 'Your budget';
   return CAP_SHORT[level] ?? level;
@@ -915,8 +952,8 @@ function taskRow(t, { compact = false } = {}) {
     <div class="row-main">
       <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)}</div>
       <div class="row-sub">${esc(t.tool_name)}${kind ? ` · ${kind}` : ''} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}${tags}${ratedMark(t.rated)}</div>
-      ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span></div>` : ''}
-      ${compact && session ? '' : etaLine(t)}
+      ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span>${compact ? '' : etaLine(t)}</div>` : ''}
+      ${compact ? (session ? '' : etaLine(t)) : prog ? '' : etaLine(t)}
       ${t.note && !compact ? `<div class="row-sub row-note">${ICON.note}<span class="ellipsis">${esc(t.note.split('\n')[0])}</span></div>` : ''}
       ${t.status === 'failed' && t.error && !compact ? `<div class="row-sub err-text">${esc(t.error)}</div>` : ''}
       ${!compact && S.page === 'tasks' && S.taskFilter === 'notgood' && t.rated?.down ? `<div class="row-sub row-why">${ICON.thumb}${t.rated.why?.length ? esc(t.rated.why.map((x) => RATE_REASONS[x] ?? x).join(' · ')) : 'No reason given'}</div>` : ''}
@@ -1005,7 +1042,7 @@ function hero(d) {
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Working late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const ask = d.demo
-    ? `<p class="hero-note">The assistant works with your real data. Exit demo to ask it something.</p>${d.team?.lineup ? `<div class="lineup-label">AI team lineup</div>${lineupStrip(d.team.lineup)}` : ''}`
+    ? `<p class="hero-note">The assistant works with your real data. Exit demo to ask it something.</p>${d.team?.lineup ? `<div class="hero-team"><span class="lineup-label">AI team</span>${lineupStrip(d.team.lineup)}</div>` : ''}`
     : !e
       ? connectPrompt(d)
       : heroCommand(d);
@@ -1145,8 +1182,12 @@ function replyRate(turn, r, label) {
   return btn(1, `Good reply${from}`, 'You rated this reply good') + btn(-1, `Not good reply${from}`, `You rated this reply not good${why}`);
 }
 
+// Attached files and "Ask another AI" (features/chat.js).
+const CHAT = chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, renderMsgs });
+
 function chatItem(it, i) {
-  if (it.role === 'user') return `<div class="msg user"><div class="bubble">${esc(it.text)}</div></div>${it.route ? routeNote(it.route) : ''}`;
+  if (it.role === 'user' && it.again) return CHAT.againLine(it);
+  if (it.role === 'user') return `<div class="msg user"><div class="bubble">${esc(it.text)}${CHAT.sentFiles(it)}</div></div>${it.route ? routeNote(it.route) : ''}`;
   if (it.role === 'assistant') {
     // The AI that wrote this reply: on Automatic, different requests in one conversation can go to different AIs.
     const tid = it.engine ?? S.chat.thread?.route?.engine ?? S.chat.thread?.engine;
@@ -1159,7 +1200,7 @@ function chatItem(it, i) {
     const why = rate && rating?.value === -1 && S.chat.why === it.turn
       ? `<div class="reply-why">${reasonChips(rating.reason, `data-action="reply-reason" data-turn="${it.turn}"`)}</div>` : '';
     const tools = copy || rate ? `<div class="bubble-tools${rating?.value ? ' rated' : ''}">${rate}${copy}</div>` : '';
-    return `<div class="msg ai">${e ? engineLogo(e, 'xs') : `<span class="logo xs hue-brand">${ICON.spark}</span>`}<div class="bubble md">${it.text ? md(it.text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>${tools}</div>${why}`;
+    return `<div class="msg ai">${e ? engineLogo(e, 'xs') : `<span class="logo xs hue-brand">${ICON.spark}</span>`}<div class="bubble md">${CHAT.byline(S.chat.thread?.items ?? [], i, e?.label)}${it.text ? md(it.text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>${tools}</div>${why}`;
   }
   if (it.role === 'action') {
     const icon = it.pending ? '<span class="spin"></span>' : it.ok ? ICON.check : ICON.x;
@@ -1177,8 +1218,9 @@ function renderMsgs() {
   // Conversations from before per-message routing have one route for the whole thread; show it at the top.
   const r = c.thread?.route;
   const top = r && !items.some((it) => it.route) ? routeNote(r) : '';
+  const askable = CHAT.askable(items);
   el.innerHTML = items.length
-    ? top + items.map(chatItem).join('')
+    ? top + items.map((it, i) => chatItem(it, i) + (i === askable ? CHAT.againRow(items) : '')).join('')
     : `<div class="chat-empty"><h3>What can I do for you?</h3>
         <div class="chips">${suggestions(S.data).map((p) => `<button class="chip" data-action="ask-here" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}</div></div>`;
   if (nearBottom || c.streaming) el.scrollTop = el.scrollHeight;
@@ -1205,25 +1247,38 @@ async function loadThreads() {
 async function openThread(id) {
   S.chat.thread = await api(`/api/assistant/threads/${id}`);
   S.chat.why = null;
+  S.chat.againOpen = false;
   if (chatOnScreen()) renderChat();
 }
 
-/** Sends a message and reads the reply as it streams in. */
-async function sendChat(text) {
+/**
+ * Sends a message, with any files attached to it, and reads the reply as it streams in. `again` (an AI's id) sends the
+ * last message once more, to that AI, instead of new text.
+ */
+async function sendChat(text, { files = [], again = null } = {}) {
   const c = S.chat;
   text = text.trim();
-  if (!text || c.streaming) return;
+  if ((!text && !again) || c.streaming) return;
   if (!c.thread) {
     c.thread = await api('/api/assistant/threads', { method: 'POST' });
     c.threads.unshift({ id: c.thread.id, title: 'New conversation', updated_at: c.thread.updated_at });
   }
   const thread = c.thread;
-  thread.items.push({ role: 'user', text });
+  const asked = { role: 'user', text, ...(again ? { again } : {}), ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) };
+  thread.items.push(asked);
+  // A message that couldn't be sent goes back to the composer whole: its text and its files.
+  const giveBack = (unsent, { lost = true } = {}) => {
+    if (again || lost) thread.items = thread.items.filter((x) => x !== asked);
+    if (again) return;
+    c.draft = unsent;
+    if (files.length) c.files = [...files, ...(c.files ?? [])].slice(0, 4);
+  };
+  c.againOpen = false;
   c.streaming = true;
   c.draft = '';
   c.why = null; // a reply's 'Why?' chips close when you send the next message
   let current = null; // the assistant bubble being written
-  let turnEngine = null; // the AI this request went to, once the server says
+  let turnEngine = again; // the AI this request went to, once the server says
   const assistantBubble = () => {
     if (!current) {
       current = { role: 'assistant', text: '', engine: turnEngine };
@@ -1248,7 +1303,7 @@ async function sendChat(text) {
     const res = await fetch(`/api/assistant/threads/${thread.id}/messages`, {
       method: 'POST',
       headers: { 'x-acc-request': '1', 'content-type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(again ? { again: true, engine: again } : { text, ...(files.length ? { files: files.map(({ name, text: t }) => ({ name, text: t })) } : {}) }),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
@@ -1270,8 +1325,7 @@ async function sendChat(text) {
         if (ev.type === 'route') {
           thread.route = ev;
           turnEngine = ev.engine;
-          const asked = [...thread.items].reverse().find((x) => x.role === 'user');
-          if (asked) asked.route = ev;
+          asked.route = ev;
           if (current) current.engine = ev.engine;
         } else if (ev.type === 'text') {
           finishPending();
@@ -1291,7 +1345,7 @@ async function sendChat(text) {
         } else if (ev.type === 'notice' || ev.type === 'error') {
           dropEmpty();
           thread.items.push({ role: ev.type === 'error' ? 'error' : 'notice', text: ev.type === 'error' ? ev.message : ev.text, handoff: Boolean(ev.handoff) });
-          if (ev.unsent) c.draft = ev.unsent;
+          if (ev.unsent) giveBack(ev.unsent);
         } else if (ev.type === 'done') {
           if (S.chat.thread?.id === ev.thread.id) {
             const notes = thread.items.filter((x) => (x.role === 'error' || x.role === 'notice') && !x.handoff);
@@ -1306,11 +1360,12 @@ async function sendChat(text) {
   } catch (err) {
     dropEmpty();
     thread.items.push({ role: 'error', text: err.message });
-    c.draft = err.unsent ?? text;
+    giveBack(err.unsent ?? text, { lost: Boolean(err.unsent) }); // cut off midway: it may have arrived, so it stays
   } finally {
     c.streaming = false;
     finishPending();
     if (chatOnScreen()) {
+      c.draft ||= $('#chat-input')?.value ?? ''; // what you typed for your next message while this one was answered
       renderChat();
       $('#chat-input')?.focus();
     }
@@ -1357,32 +1412,23 @@ const VIEWS = {
     const work = running.filter((t) => t.kind !== 'session');
     const stalled = work.filter((t) => t.stalled).length;
     const nextEta = work.map((t) => t.eta_at && !t.overdue && Date.parse(t.eta_at)).filter(Boolean).sort((a, b) => a - b)[0];
-    const runningSub = stalled ? `${stalled} may be stuck` : nextEta ? `Next one done ${rel(new Date(nextEta).toISOString())}` : s.sessions_running ? `${plural(s.sessions_running, 'live session')} · ${s.queued} queued` : `${s.queued} queued · ${s.scheduled} scheduled`;
+    const runningSub = stalled ? `${stalled} may be stuck` : nextEta ? `Next done ${rel(new Date(nextEta).toISOString())}` : s.sessions_running ? `${s.sessions_running} live · ${s.queued} queued` : `${s.queued} queued · ${s.scheduled} scheduled`;
 
     return `<div class="dash">
       ${hero(d)}
       <div class="tiles a-tiles">
         ${tile('Running now', s.running, runningSub, { cls: stalled ? 'warn' : s.running ? 'info' : '', icon: 'play' })}
-        ${tile('Tokens today', fmtNum(s.tokens_today), 'From tools that report tokens', { icon: 'bolt', trend: dailyTotal(d, 'tokens') })}
-        ${tile('Spend this month', fmtUsd(s.cost_mtd), ceilPct != null ? `${Math.round(ceilPct)}% of ${fmtUsd(s.ceiling_usd)} ceiling` : reportingCost(s.tools_reporting_cost), { cls: ceilPct == null ? '' : barCls(ceilPct, warnAt), trend: dailyTotal(d, 'cost'), na: 'No cost data' })}
-        ${tile('Completed today', s.completed_today, 'Tasks your tools reported', { icon: 'check' })}
-        ${tile('Failed today', s.failed_today, s.failed_today ? 'Open Tasks to see why' : 'Nothing has failed', { cls: s.failed_today ? 'err' : '', icon: 'x' })}
-        ${tile('Tools connected', s.connected, s.needs_attention ? `${s.needs_attention} need attention` : `${s.active} active now`, { cls: s.needs_attention ? 'warn' : '', icon: 'tools' })}
+        ${tile('Tokens today', fmtNum(s.tokens_today), 'Where reported', { icon: 'bolt', trend: dailyTotal(d, 'tokens') })}
+        ${tile('Spend this month', fmtUsd(s.cost_mtd), ceilPct != null ? `${Math.round(ceilPct)}% of ${fmtUsd(s.ceiling_usd)}` : reportingCost(s.tools_reporting_cost), { cls: ceilPct == null ? '' : barCls(ceilPct, warnAt), trend: dailyTotal(d, 'cost'), na: 'No cost data' })}
+        ${tile('Completed today', s.completed_today, 'By your tools', { icon: 'check' })}
+        ${tile('Failed today', s.failed_today, s.failed_today ? 'Details in Tasks' : 'Nothing has failed', { cls: s.failed_today ? 'err' : '', icon: 'x' })}
+        ${tile('Tools connected', s.connected, s.needs_attention ? `${s.needs_attention} ${s.needs_attention === 1 ? 'needs' : 'need'} attention` : `${s.active} active now`, { cls: s.needs_attention ? 'warn' : '', icon: 'tools' })}
       </div>
 
+      <div class="dash-col a-main">
       <section class="card a-running">
         <div class="card-head"><h3>Running now</h3><a class="aside" href="#tasks">All tasks ${ICON.chevron}</a></div>
         ${running.length ? `<div class="rows">${running.slice(0, 6).map((t) => taskRow(t, { compact: true })).join('')}</div>` : emptyBlock('Nothing is running', 'Tasks and live sessions show up here as they happen.')}
-      </section>
-
-      <section class="card summary a-summary">
-        <div class="card-head">${ICON.spark}<h3>Daily summary</h3></div>
-        <p>${esc(sm?.text ?? 'No summary yet. It is generated after the first sync, or you can generate one now.')}</p>
-        <div class="meta">
-          ${sm ? `<span>${esc(smSource)} · ${esc(rel(sm.generated_at))}</span>` : ''}
-          ${sm?.error ? `<span class="warn-text">${esc(sm.error)}</span>` : ''}
-          ${!d.demo ? '<button class="btn small ghost" data-action="refresh-summary">Regenerate</button>' : ''}
-        </div>
       </section>
 
       <section class="card a-tools">
@@ -1395,19 +1441,22 @@ const VIEWS = {
             <div class="row-end"><span class="num">${esc(fig)}</span>${pill(st.cls, st.label)}</div></a>`;
         }).join('')}</div>
       </section>
+      </div>
+
+      <div class="dash-col a-side">
+      <section class="card summary a-summary">
+        <div class="card-head">${ICON.spark}<h3>Daily summary</h3></div>
+        <p>${esc(sm?.text ?? 'No summary yet. It is generated after the first sync, or you can generate one now.')}</p>
+        <div class="meta">
+          ${sm ? `<span>${esc(smSource)} · ${esc(rel(sm.generated_at))}</span>` : ''}
+          ${sm?.error ? `<span class="warn-text">${esc(sm.error)}</span>` : ''}
+          ${!d.demo ? '<button class="btn small ghost" data-action="refresh-summary">Regenerate</button>' : ''}
+        </div>
+      </section>
 
       <section class="card a-upcoming">
         <div class="card-head"><h3>Up next</h3><a class="aside" href="#automations">Automations ${ICON.chevron}</a></div>
         ${upNext(d)}
-      </section>
-
-      <section class="card a-limits">
-        <div class="card-head"><h3>Budgets and limits</h3><a class="aside" href="#usage">Usage ${ICON.chevron}</a></div>
-        ${s.ceiling_usd ? `<div class="meter"><div class="meter-top"><span>All tools this month</span><b>${or(fmtUsd(s.cost_mtd), 'No cost data')} / ${esc(fmtUsd(s.ceiling_usd))}</b></div>${bar(ceilPct ?? 0, barCls(ceilPct ?? 0, warnAt))}</div>` : ''}
-        ${budgeted.map((t) => `<div class="meter"><div class="meter-top"><span>${esc(t.name)}</span><b>${t.budget_pct == null ? '<span class="faint">No cost data</span>' : `${esc(fmtUsd(t.cost_mtd))} / ${esc(fmtUsd(t.budget_usd))}`}</b></div>${bar(t.budget_pct ?? 0, barCls(t.budget_pct ?? 0, warnAt))}</div>`).join('')}
-        ${limited.map((t) => `<div class="limit-group"><div class="limit-name">${logo(t, 'xs')}${esc(t.name)} plan limits</div>${limitMeters(t)}</div>`).join('')}
-        ${!budgeted.length && !s.ceiling_usd && !limited.length ? emptyBlock('No budgets set', 'Set a monthly budget on a tool, or a ceiling in Settings, to track limits here.') : ''}
-        <p class="fine">Claude.ai and ChatGPT plan limits aren’t available through their APIs. Codex’s limits appear here when Codex reports them in its logs.</p>
       </section>
 
       <section class="card a-activity">
@@ -1417,12 +1466,22 @@ const VIEWS = {
           return `<div class="row"><div class="status-ico s-${sev}">${ICON[SEVERITY_ICON[sev]]}</div><div class="row-main"><div class="row-sub strong">${esc(e.message)}</div></div><div class="row-time">${esc(rel(e.created_at))}</div></div>`;
         }).join('')}</div>` : emptyBlock('No activity yet', 'Syncs, task updates and connection changes are listed here.')}
       </section>
+      </div>
+
+      <section class="card a-limits">
+        <div class="card-head"><h3>Budgets and limits</h3><a class="aside" href="#usage">Usage ${ICON.chevron}</a></div>
+        <div class="limits-grid">${s.ceiling_usd || budgeted.length ? `<div class="limit-budgets">${s.ceiling_usd ? `<div class="meter"><div class="meter-top"><span>All tools this month</span><b>${or(fmtUsd(s.cost_mtd), 'No cost data')} / ${esc(fmtUsd(s.ceiling_usd))}</b></div>${bar(ceilPct ?? 0, barCls(ceilPct ?? 0, warnAt))}</div>` : ''}
+        ${budgeted.map((t) => `<div class="meter"><div class="meter-top"><span>${esc(t.name)}</span><b>${t.budget_pct == null ? '<span class="faint">No cost data</span>' : `${esc(fmtUsd(t.cost_mtd))} / ${esc(fmtUsd(t.budget_usd))}`}</b></div>${bar(t.budget_pct ?? 0, barCls(t.budget_pct ?? 0, warnAt))}</div>`).join('')}</div>` : ''}
+        ${limited.map((t) => `<div class="limit-group"><div class="limit-name">${logo(t, 'xs')}${esc(t.name)} plan limits</div>${limitMeters(t)}</div>`).join('')}</div>
+        ${!budgeted.length && !s.ceiling_usd && !limited.length ? emptyBlock('No budgets set', 'Set a monthly budget on a tool, or a ceiling in Settings, to track limits here.') : ''}
+        <p class="fine">Claude.ai and ChatGPT plan limits aren’t available through their APIs. Codex’s limits appear here when Codex reports them in its logs.</p>
+      </section>
     </div>`;
   },
 
   assistant() {
     const d = S.data;
-    if (d.demo) return `<div class="card">${emptyBlock('The assistant works with your real data', 'Exit demo to chat about your tools and tasks.', '<button class="btn" data-action="toggle-demo">Exit demo</button>')}</div>`;
+    if (d.demo) return `<div class="assistant-demo">${emptyBlock('The assistant works with your real data', 'Exit demo to chat about your tools and tasks.', '<button class="btn" data-action="toggle-demo">Exit demo</button>')}</div>`;
     if (!d.engine) return assistantSetup(d);
     return `<div class="chat-page">${chatBody(d)}</div>`;
   },
@@ -1432,32 +1491,32 @@ const VIEWS = {
     const warnAt = d.settings.usage_warn_pct;
     const card = (t) => {
       const st = toolStatus(t);
+      // The pill has the status, so this line is only for what it can't say: the error itself, or the work under way.
       const activity = t.last_error
         ? `<span class="dotx err"></span><span class="err-text">${esc(t.last_error)}</span>`
-        : t.current_activity
-          ? `<span class="dotx on"></span><span>Running: ${esc(t.current_activity)}</span>`
-          : `<span class="dotx"></span><span>${esc(accountLine(t) ?? (t.active ? 'Recently active' : 'Idle'))}</span>`;
+        : t.current_activity ? `<span class="dotx on"></span><span>Running: ${esc(t.current_activity)}</span>` : '';
+      const who = t.kind === 'local' ? `${t.vendor} · ${accountWho(t) ?? 'Your account'}` : t.status === 'tracked' ? t.vendor : `${KIND_LABEL[t.kind] ?? t.adapter_name} · ${t.vendor}`;
+      const record = t.sync_record ? syncRecordText(t) : '';
       const last = t.last_activity_at ? `Active ${rel(t.last_activity_at)}` : t.last_usage_day ? `Last usage ${shortDay(t.last_usage_day)}` : 'No activity yet';
       return `<a class="card tool" href="#tool-${t.id}">
         <div class="tool-head">${logo(t)}
-          <div class="min0" title="${esc(`${t.name} · ${KIND_LABEL[t.kind] ?? t.adapter_name} · ${t.vendor}`)}"><div class="tool-name">${esc(t.name)}</div><div class="tool-kind">${esc(KIND_LABEL[t.kind] ?? t.adapter_name)} · ${esc(t.vendor)}</div></div>
+          <div class="min0" title="${esc(`${t.name} · ${KIND_LABEL[t.kind] ?? t.adapter_name} · ${t.vendor}${accountWho(t) ? ` · ${accountWho(t)}` : ''}`)}"><div class="tool-name">${esc(t.name)}</div><div class="tool-kind">${esc(who)}</div></div>
           ${pill(st.cls, st.label)}</div>
         <dl class="kv">
           <div><dt>Tokens this month</dt><dd class="${t.tokens_mtd == null ? 'na' : ''}">${or(fmtNum(t.tokens_mtd))}</dd></div>
           <div><dt>Spend this month</dt><dd class="${t.cost_mtd == null ? 'na' : ''}">${or(fmtUsd(t.cost_mtd), t.kind === 'local' ? 'Included in plan' : 'Not available')}</dd></div>
         </dl>
         ${t.budget_usd ? `<div class="meter flat"><div class="meter-top"><span class="muted">Monthly budget</span><b>${t.budget_pct == null ? '<span class="faint">No cost data</span>' : `${esc(fmtPct(t.budget_pct))} of ${esc(fmtUsd(t.budget_usd))}`}</b></div>${bar(t.budget_pct ?? 0, barCls(t.budget_pct ?? 0, warnAt))}</div>` : ''}
-        <div class="tool-activity">${activity}</div>
-        ${t.sync_record ? `<div class="tool-conn small ${t.sync_record.ok < t.sync_record.of ? 'warn-text' : 'faint'}" title="${esc(syncRecordText(t))}">${ICON.refresh}<span>${esc(syncRecordText(t))}</span></div>` : ''}
-        <div class="tool-foot"><span>${esc(last)}</span><span class="go">Open ${ICON.chevron}</span></div>
+        ${activity ? `<div class="tool-activity">${activity}</div>` : ''}
+        <div class="tool-foot"><span class="tool-last"${record ? ` title="${esc(record)}"` : ''}>${esc(last)}${record ? ` · <span class="${syncRecordTone(t) ? 'warn-text' : ''}">${esc(record.split(' · ')[0])}</span>` : ''}</span><span class="go">${ICON.chevron}</span></div>
       </a>`;
     };
     return `<div class="page-head"><div><h2>AI Tools</h2><p>${plural(d.tools.length, 'tool')} · each card shows what that connection can actually see.</p></div>
       <button class="btn primary" data-action="add-tool" ${d.demo ? 'disabled title="Demo data is read-only"' : ''}>${ICON.plus}Connect a tool</button></div>
       ${d.tools.length ? `<div class="tools-grid">${d.tools.map(card).join('')}</div>` : `<div class="card">${emptyBlock('No tools yet', 'Connect one to start tracking it.', '<button class="btn primary" data-action="add-tool">Connect a tool</button>')}</div>`}
-      <div class="card"><div class="card-head"><h3>What the labels mean</h3></div>
+      <details class="tools-key"><summary>${ICON.chevron}What the labels mean</summary>
         <dl class="detail-grid">${Object.entries(CAP_SHORT).map(([k, v]) => `<dt>${esc(v)}</dt><dd>${esc(CAP_LONG[k])}</dd>`).join('')}<dt>Your budget</dt><dd>A monthly dollar budget you set. Provider plan limits are not read.</dd></dl>
-      </div>`;
+      </details>`;
   },
 
   tool() {
@@ -1471,7 +1530,7 @@ const VIEWS = {
     const waiting = t.cli ? S.waiting[t.adapter] : null;
     const tasks = d.tasks.filter((x) => x.integration_id === t.id);
     const series = d.usage.series.find((x) => x.id === t.id);
-    const acct = accountLine(t);
+    const acct = accountWho(t);
 
     const actions = [];
     if (!demo && engine?.ready) actions.push(`<button class="btn primary" data-action="chat-with" data-engine="${engine.id}">${ICON.chat}Chat with ${esc(engine.label)}</button>`);
@@ -1518,11 +1577,11 @@ const VIEWS = {
         ${tile('Tokens this month', fmtNum(t.tokens_mtd), t.input_tokens_mtd != null ? `${fmtNum(t.input_tokens_mtd)} in · ${fmtNum(t.output_tokens_mtd)} out, plus cache` : 'Input, output and cache', { icon: 'bolt' })}
         ${tile('Tokens today', fmtNum(t.tokens_today), 'UTC day', { trend: series?.tokens.slice(-14) })}
         ${tile('Requests this month', t.requests_mtd?.toLocaleString() ?? null, t.kind === 'local' ? 'Model responses in its logs' : 'Where the tool reports them')}
-        ${tile('Spend this month', fmtUsd(t.cost_mtd), t.budget_usd ? `Budget ${fmtUsd(t.budget_usd)}` : t.kind === 'local' ? 'Plan usage isn’t priced per token' : 'No budget set', { na: t.kind === 'local' ? 'Included in plan' : 'Not reported', cls: t.budget_pct == null ? '' : barCls(t.budget_pct, warnAt) })}
+        ${tile('Spend this month', fmtUsd(t.cost_mtd), t.budget_usd ? `Budget ${fmtUsd(t.budget_usd)}${t.budget_pct != null ? ` · ${fmtPct(t.budget_pct)} used` : ''}` : t.kind === 'local' ? 'Plan usage isn’t priced per token' : 'No budget set', { na: t.kind === 'local' ? 'Included in plan' : 'Not reported', cls: t.budget_pct == null ? '' : barCls(t.budget_pct, warnAt) })}
         ${tile(t.kind === 'local' ? 'Live sessions' : 'Running tasks', t.kind === 'local' ? t.sessions_running : tasks.filter((x) => x.status === 'running').length, t.last_activity_at ? `Last active ${rel(t.last_activity_at)}` : 'No activity yet', { icon: 'play' })}
       </div>
 
-      <div class="grid-2">
+      <div class="${(engine?.ready && !demo) || t.limits ? 'grid-2' : t.can_sync ? 'tool-split' : 'tool-solo'}">
         <section class="card">
           <div class="card-head"><h3>Daily tokens</h3><span class="aside">Last 30 days</span></div>
           ${series ? '<div class="chart"><canvas id="ch-tool" aria-label="Daily tokens"></canvas></div>' : emptyBlock('No usage yet', t.kind === 'local' ? `Usage appears after ${t.adapter_name} has been used on this computer.` : 'Charts fill in once usage is reported.')}
@@ -1532,13 +1591,12 @@ const VIEWS = {
           <p class="muted small">Ask about your tools and tasks, or hand it work. It runs with ${esc(engine.via)} and can use this app’s functions.</p>
           <form class="command compact" data-form="ask-tool" data-engine="${engine.id}"><input class="command-input" name="text" placeholder="e.g. Draft a summary of this week’s usage" autocomplete="off" maxlength="8000" aria-label="Ask ${esc(engine.label)}"><button class="btn primary" type="submit">${ICON.send}</button></form>
           <div class="chips">${['What did I use this for today?', 'Am I close to any limits?', 'Start a task: write a weekly usage report'].map((p) => `<button class="chip" data-action="ask-tool" data-engine="${engine.id}" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}</div>
-        </section>` : t.limits ? `<section class="card"><div class="card-head"><h3>Plan limits</h3></div>${limitMeters(t)}</section>` : `<section class="card"><div class="card-head"><h3>This month</h3></div><dl class="detail-grid">
-          <dt>Spend</dt><dd>${or(fmtUsd(t.cost_mtd), t.kind === 'local' ? 'Included in plan' : 'Not available')}</dd>
-          <dt>Budget</dt><dd>${t.budget_usd ? `${esc(fmtUsd(t.budget_usd))}${t.budget_pct != null ? ` · ${esc(fmtPct(t.budget_pct))} used` : ''}` : '<span class="faint">Not set</span>'}</dd>
-          ${t.can_sync ? `<dt>Last ${t.kind === 'local' ? 'check' : 'sync'}</dt><dd>${or(t.last_sync_at && when(t.last_sync_at), 'Not yet')}</dd>` : ''}
-          ${t.sync_record ? `<dt>Connection</dt><dd>${esc(syncRecordText(t))}</dd>` : ''}
-          ${t.data_refreshed_at && t.kind === 'api' ? `<dt>Data complete to</dt><dd>${esc(when(t.data_refreshed_at))}</dd>` : ''}
-        </dl></section>`}
+        </section>` : t.limits ? `<section class="card"><div class="card-head"><h3>Plan limits</h3></div>${limitMeters(t)}</section>` : t.can_sync ? `<section class="card"><div class="card-head"><h3>Connection</h3></div><dl class="fact-rows">
+          <div><dt>Last ${t.kind === 'local' ? 'check' : 'sync'}</dt><dd>${or(t.last_sync_at && when(t.last_sync_at), 'Not yet')}</dd></div>
+          ${t.sync_record ? syncRecordText(t).split(' · ').map((x, i) => `<div><dt>${i === 0 ? 'Record' : x.startsWith('usually') ? 'Usual time' : 'Last failed'}</dt><dd class="${!i && syncRecordTone(t) ? 'warn-text' : ''}">${esc(i ? x.replace(/^(usually|last failed) /, '') : x)}</dd></div>`).join('') : ''}
+          ${t.data_refreshed_at && t.kind === 'api' ? `<div><dt>Data complete to</dt><dd>${esc(when(t.data_refreshed_at))}</dd></div>` : ''}
+          <div><dt>Budget</dt><dd>${t.budget_usd ? `${esc(fmtUsd(t.budget_usd))}${t.budget_pct != null ? ` · ${esc(fmtPct(t.budget_pct))} used` : ''}` : '<span class="faint">Not set</span>'}</dd></div>
+        </dl></section>` : ''}
       </div>
       ${engine?.ready && t.limits && !demo ? `<section class="card"><div class="card-head"><h3>Plan limits</h3></div>${limitMeters(t)}</section>` : ''}
       ${toolRatingsCard(engine)}
@@ -1581,7 +1639,7 @@ const VIEWS = {
       <div class="tiles tiles-5">
         ${tile('Spend this month', fmtUsd(s.cost_mtd), reportingCost(s.tools_reporting_cost), { na: 'No cost data' })}
         ${tile('Tokens this month', fmtNum(s.tokens_mtd), 'Input, output and cache', { trend: dailyTotal(d, 'tokens', 30) })}
-        ${tile('Requests this month', s.requests_mtd?.toLocaleString() ?? null, 'Where the tool reports them')}
+        ${tile('Requests this month', s.requests_mtd?.toLocaleString() ?? null, 'Where tools report them')}
         ${tile('At this pace', paceOf(s.cost_mtd)?.projected == null ? null : fmtUsd(paceOf(s.cost_mtd).projected), paceText(s, d.tools), { na: paceOf(s.cost_mtd) ? 'Too early to tell' : 'No cost data', cls: paceCls(s, warnAt) })}
         ${tile('Ceiling used', ceilPct == null ? null : fmtPct(ceilPct), s.ceiling_usd ? `Of ${fmtUsd(s.ceiling_usd)} this month` : 'Set a ceiling in Settings', { cls: ceilPct == null ? '' : barCls(ceilPct, warnAt), na: s.ceiling_usd ? 'No cost data' : 'No ceiling' })}
       </div>
@@ -1597,7 +1655,8 @@ const VIEWS = {
       <section class="card"><div class="card-head"><h3>By model</h3><span class="aside">This month</span></div>
         ${models ? `<div class="table-wrap"><table><thead><tr><th>Model</th><th class="r">Tokens</th><th class="r">Spend</th><th class="r">Requests</th></tr></thead><tbody>${models}</tbody></table></div>` : emptyBlock('No model data', 'Per-model figures come from API tools and AI apps on this computer.')}
         <p class="fine">OpenAI reports cost per day without a model split, so its models show tokens but no spend.</p></section>
-      ${synced.length ? `<section class="card"><div class="card-head"><h3>Data freshness</h3></div><div class="rows">${synced.map((t) => `<div class="row">${logo(t, 'xs')}<div class="row-main"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${t.last_sync_at ? `${t.kind === 'local' ? 'Logs read' : 'Synced'} ${esc(rel(t.last_sync_at))}` : 'Not synced yet'}${t.sync_record ? ` · <span class="${t.sync_record.ok < t.sync_record.of ? 'warn-text' : ''}">${esc(syncRecordText(t))}</span>` : ''}${t.data_refreshed_at && t.kind === 'api' ? ` · provider data complete up to ${esc(when(t.data_refreshed_at))}` : ''}</div></div>${pill(toolStatus(t).cls, toolStatus(t).label)}</div>`).join('')}</div>
+      ${months.html()}
+      ${synced.length ? `<section class="card"><div class="card-head"><h3>Data freshness</h3></div><div class="rows">${synced.map((t) => `<div class="row">${logo(t, 'xs')}<div class="row-main"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${t.last_sync_at ? `${t.kind === 'local' ? 'Logs read' : 'Synced'} ${esc(rel(t.last_sync_at))}` : 'Not synced yet'}${t.sync_record ? ` · ${syncRecordHtml(t)}` : ''}${t.data_refreshed_at && t.kind === 'api' ? ` · provider data complete up to ${esc(when(t.data_refreshed_at))}` : ''}</div></div>${pill(toolStatus(t).cls, toolStatus(t).label)}</div>`).join('')}</div>
         <p class="fine">Anthropic usually publishes usage within 4 hours (up to 24). OpenAI cost data is daily. Apps on this computer are read every 2 minutes.</p></section>` : ''}`;
   },
 
@@ -1705,14 +1764,16 @@ const VIEWS = {
         ${tile('Requests this month', t.requests_mtd?.toLocaleString() ?? null, 'Where tools report them')}
         ${tile('AI runs this month', t.runs_mtd, t.success_pct == null ? 'Tasks your AIs ran here' : `${pct(t.success_pct)} finished successfully`)}
         ${tile('AI team tasks', t.team_runs, t.team_median_ms == null ? 'Last 30 days' : `Usually take ${dur(t.team_median_ms)}`)}
-        ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'No usage yet', { na: 'No usage yet' })}
+        ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'In tokens', { na: 'No usage yet' })}
       </div>
       ${st.week ? weekCard(st.week) : ''}
-      ${activityCard(st.activity)}
-      ${tagCard(st.tags)}
+      <div class="stats-pair">
+        ${activityCard(st.activity)}
+        <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
+      </div>
       <div class="stats-top">
         <section class="card"><div class="card-head"><h3>Tokens per day</h3>${hasDaily ? '<div class="legend-inline" aria-hidden="true"><span><i></i>Tokens</span><span><i class="line"></i>7-day average</span></div>' : ''}</div>${daily}</section>
-        <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
+        ${tagCard(st.tags)}
       </div>
       <section class="card"><div class="card-head"><h3>How your AIs perform</h3><span class="aside">Last 30 days</span></div>
         ${perfRows ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>AI</th><th class="r">Runs</th><th>Succeeded</th><th class="r">Typical time</th><th class="r" title="How often the first review approved what this AI built">Work approved</th><th class="r" title="How often this AI approved the work it reviewed">Approvals given</th><th class="r" title="Good and Not good you gave its results, its parts in AI teams, its Ask all answers and its chat replies">You rated</th></tr></thead><tbody>${perfRows}</tbody></table></div>
@@ -1728,10 +1789,10 @@ const VIEWS = {
     const d = S.data;
     const { groups, labels } = taskGroups(d);
     const canRun = !d.demo && d.engine;
-    return `<div class="page-head"><div><h2>Tasks</h2><p>What your agents and apps report, live sessions from AI apps on this computer, and work the assistant and the AI team do here.</p></div>
-      <div class="form-actions"><a class="btn ghost" href="#automations">${ICON.repeat}Automations</a>${canRun ? `<button class="btn" data-action="new-claude-task">${ICON.spark}New assistant task</button><button class="btn primary" data-action="new-team-task">${ICON.team}New AI team task</button>` : ''}</div></div>
+    return `<div class="page-head"><div><h2>Tasks</h2><p>Tasks your AIs report, live sessions, and work you start here.</p></div>
+      <div class="form-actions"><a class="btn${canRun ? ' ghost' : ''}" href="#automations">${ICON.repeat}Automations</a>${canRun ? `<button class="btn" data-action="new-claude-task">${ICON.spark}New assistant task</button><button class="btn primary" data-action="new-team-task">${ICON.team}New AI team task</button>` : ''}</div></div>
       <div class="task-tools">
-        <div class="chips" role="group" aria-label="Filter tasks">${Object.keys(groups).map((k) => `<button class="chip" data-action="task-filter" data-filter="${k}" aria-pressed="${S.taskFilter === k}">${labels[k]} <span class="n num">${groups[k].length}</span></button>`).join('')}</div>
+        <div class="chips" role="group" aria-label="Filter tasks">${Object.keys(groups).map((k) => `<button class="chip" data-action="task-filter" data-filter="${k}" aria-pressed="${S.taskFilter === k}">${labels[k]}${groups[k].length ? ` <span class="n num">${groups[k].length}</span>` : ''}</button>`).join('')}</div>
         <input class="input task-search" id="task-search" type="search" placeholder="Search tasks" value="${esc(S.taskQuery ?? '')}" aria-label="Search tasks" autocomplete="off">
         ${d.demo || !d.tasks.length ? '' : `<button class="btn ghost" data-action="task-select" aria-pressed="${Boolean(S.selecting)}">${ICON.check}${S.selecting ? 'Done selecting' : 'Select'}</button>`}
       </div>
@@ -1757,7 +1818,7 @@ const VIEWS = {
 
   projects() {
     const d = S.data;
-    const head = `<div class="page-head"><div><h2>Projects</h2><p>The folders your AI apps worked in recently, from the sessions listed on Tasks and the tasks RunFex ran in a folder. Resume a session to pick it up where it left off.</p></div></div>`;
+    const head = `<div class="page-head"><div><h2>Projects</h2><p>Folders your AI apps and RunFex tasks worked in recently. Resume a session to pick it up where it left off.</p></div></div>`;
     // Loaded for the current mode: the demo has sample projects, so it never shows your real folders.
     if (!S.projects || S.projects.demo !== Boolean(d.demo)) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
     return `${head}<div class="task-tools"><input class="input task-search" id="project-search" type="search" placeholder="Search projects and sessions" value="${esc(S.projectQuery ?? '')}" aria-label="Search projects and sessions" autocomplete="off"></div>
@@ -1774,20 +1835,21 @@ const VIEWS = {
     const paused = Boolean(d.automations_paused);
     const firstNext = timed.filter((a) => a.next_run_at).sort((a, b) => a.next_run_at.localeCompare(b.next_run_at))[0]?.next_run_at;
     const ideas = AUTO_TEMPLATES.map((t, i) => ({ t, i })).filter(({ t }) => !list.some((a) => a.name === t.name));
-    return `<div class="page-head"><div><h2>Automations</h2><p>Prompts that run on a schedule, once at a time you pick, or whenever you start them. Each run goes to the AI best suited to it, shows up in Tasks with live progress, and alerts you when it finishes.</p></div>
+    return `<div class="page-head"><div><h2>Automations</h2><p>Prompts that run on a schedule, once, or when you start them. Runs show in Tasks and alert you when done.</p></div>
       <div class="form-actions">${canEdit && timed.length ? `<button class="btn" data-action="pause-automations" aria-pressed="${paused}">${paused ? `${ICON.play}Resume all` : `${ICON.pause}Pause all`}</button>` : ''}
       ${canEdit ? `<button class="btn primary" data-action="new-automation">${ICON.plus}New automation</button>` : ''}</div></div>
       ${!d.demo && !d.engine ? '<div class="callout warn">Connect an AI app or add a Claude API key first. Automations need one to run.</div>' : ''}
       ${paused ? `<div class="callout warn auto-paused">${ICON.pause}<span class="grow"><b>Automations are paused.</b> Nothing runs on a schedule until you resume them; runs that come due meanwhile are skipped. Saved prompts and Run now still work.</span>${canEdit ? '<button class="btn small" data-action="pause-automations">Resume all</button>' : ''}</div>` : ''}
       ${list.length ? `<p class="auto-summary">${[timed.length ? `${plural(timed.length, 'scheduled automation')} · ${paused ? 'all paused' : `${on} on`}${on && !paused ? ` · next run ${esc(rel(firstNext) ?? 'not scheduled')}` : ''}` : '', saved ? plural(saved, 'saved prompt') : ''].filter(Boolean).join(' · ')}</p>
-        <div class="autos">${list.map(autoCard).join('')}</div>` : ''}
+        ${comingUpCard(d.coming_up, { esc, plural })}
+        <section class="card autos">${list.map(autoCard).join('')}</section>` : ''}
       ${ideas.length ? `<section class="card">
         <div class="card-head"><h3>${list.length ? 'More ideas' : 'Start from an idea'}</h3><span class="aside">Edit any of them before saving</span></div>
         <div class="auto-ideas">${ideas.map(({ t, i }) => `<button class="auto-idea" data-action="new-automation" data-template="${i}" ${canEdit ? '' : 'disabled'}>
           <span class="auto-ico sm">${ICON[t.mode === 'team' ? 'team' : t.mode === 'compare' ? 'chat' : 'repeat']}</span>
           <span class="min0"><b>${esc(t.name)}</b><span class="faint small block">${esc(scheduleText(t.schedule))} · ${esc(MODE_LABEL[t.mode])}</span></span></button>`).join('')}</div>
       </section>` : ''}
-      <p class="fine">Times are this computer’s local time. Automations run while RunFex is open or in the tray. A run that was due while the app was closed is skipped rather than run late.</p>`;
+      <p class="fine">Each run goes to the AI best suited to it. Times are this computer’s local time. Automations run while RunFex is open or in the tray. A run that was due while the app was closed is skipped rather than run late.</p>`;
   },
 
   notifications() {
@@ -1802,7 +1864,7 @@ const VIEWS = {
       ? `<div class="callout warn inline del-confirm" role="group" aria-label="Clear read alerts"><span class="grow">Clear ${plural(read, 'read alert')} from this list? Unread ones stay.</span><button class="btn small danger" data-action="clear-read-alerts">Clear</button><button class="btn small ghost" data-action="clear-read-cancel">Keep</button></div>`
       : `${d.unread ? '<button class="btn" data-action="read-all">Mark all as read</button>' : ''}${read ? `<button class="btn ghost" data-action="clear-read-ask">${ICON.trash}Clear read</button>` : ''}`;
     const snoozed = d.snoozed && !d.demo ? ` · ${plural(d.snoozed, 'snoozed alert')} <button class="link" data-action="wake-alerts">Bring back now</button>` : '';
-    return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'}${snoozed} · choose which alerts you get in Settings.</p></div>
+    return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'}${snoozed} · choose which alerts you get in <button class="link" data-action="jump-to" data-to="set-alerts">Settings</button>.</p></div>
       <div class="form-actions">${d.notifications.length ? `<button class="btn ghost" data-action="alerts-csv" title="Save every alert here as a spreadsheet file">${ICON.download}CSV</button>` : ''}${actions}</div></div>
       ${seg ? `<div class="task-tools">${seg}</div>` : ''}
       <section class="card">${list.length ? byDay(list, (n) => n.created_at).map(([day, items]) => `<h3 class="day-head">${esc(day)}</h3><div class="rows">${items.map((n) => notifRow(n, d.demo)).join('')}</div>`).join('')
@@ -1810,12 +1872,10 @@ const VIEWS = {
   },
 
   map() {
-    const d = S.data;
-    const tools = d.tools.filter((t) => t.kind !== 'builtin');
-    return `<div class="page-head"><div><h2>Map</h2><p>Your command center and the AI tools around it, grouped by company, with the routes your requests take.</p></div>
-        <div class="form-actions"><button class="btn" data-action="add-tool">${ICON.plus}Connect a tool</button></div></div>
+    return `<div class="page-head"><div><h2>Map</h2><p>Your AI tools by company, and the routes your requests take.</p></div>
+        <div class="form-actions" id="map-add" hidden><button class="btn" data-action="add-tool">${ICON.plus}Connect a tool</button></div></div>
       <div class="map" id="map" tabindex="0" aria-label="AI map. Arrow keys move it, plus and minus zoom, 0 shows everything, Tab moves between places."></div>
-      <details class="map-list card" ${tools.length ? '' : 'hidden'}><summary>${ICON.tasks}<span>Every place as a list</span></summary><div id="map-list"></div></details>`;
+      <details class="map-list card" hidden><summary>${ICON.tasks}<span>Every place as a list</span></summary><div id="map-list"></div></details>`;
   },
 
   security() {
@@ -1848,7 +1908,7 @@ const VIEWS = {
     } else if (x.two_factor) {
       twoStep = `<p class="muted small">Signing in with your password also needs a code from your authenticator app. ${plural(x.recovery_left ?? 0, 'recovery code')} left.</p>
         ${S.secForm === '2fa-off' || S.secForm === '2fa-recovery' ? `<form class="form sec-inline" data-form="${S.secForm}">
-          <div class="form-row">${pwField('tf-pass', 'password', 'Your password', 'current-password')}${S.secForm === '2fa-off' ? '<div class="field"><label for="tf-code">Code or recovery code</label><input class="input" id="tf-code" name="code" inputmode="text" autocomplete="one-time-code" required maxlength="16"></div>' : ''}</div>
+          <div class="form-row">${pwField('tf-pass', 'password', 'Your password', 'current-password')}<div class="field"><label for="tf-code">Code or recovery code</label><input class="input" id="tf-code" name="code" inputmode="text" autocomplete="one-time-code" required maxlength="16"></div></div>
           <div class="form-actions"><button class="btn ${S.secForm === '2fa-off' ? 'danger' : 'primary'}" type="submit">${S.secForm === '2fa-off' ? 'Turn off two-step verification' : 'Make new recovery codes'}</button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div>
           ${S.secForm === '2fa-recovery' ? '<p class="fine">Your old recovery codes stop working.</p>' : ''}
           <div class="error-text" data-error></div></form>`
@@ -1934,7 +1994,6 @@ const VIEWS = {
     return `${head}
       ${d.demo ? '<div class="callout warn">You’re looking at demo data elsewhere in the app. This page always describes your real data, and its controls are off while the demo is showing.</div>' : ''}
       <section class="card pv-hero">
-        <span class="pv-badge">${ICON.shield}</span>
         <div class="min0"><h3>Your data stays on this computer</h3>
           <p>Everything the app keeps is in one folder on this computer. There’s no analytics, tracking or advertising, and nothing is sent to the makers of this app. Data leaves this computer only to the services you connect, and only when you use them.</p>
           <div class="pv-path"><code title="${esc(p.folder)}">${esc(p.folder)}</code>${p.desktop_app ? `<button class="btn small" data-action="open-data-folder">${ICON.folder}Open folder</button>` : ''}</div></div>
@@ -1957,11 +2016,11 @@ const VIEWS = {
           <p class="fine">Your password is stored only as a salted hash. API keys are encrypted with a key kept in the same folder. Backups never include either.</p>
         </section>
         <section class="card"><div class="card-head">${ICON.external}<h3>Where data goes</h3></div>
-          <ol class="pv-flows">${p.flows.map((f) => `<li><b>${esc(f.to)}</b><span>${esc(f.what)}</span><span class="faint small">${esc(f.when)} ${esc(f.terms)}</span></li>`).join('')}</ol>
+          <ol class="pv-flows">${p.flows.map((f) => `<li><b>${esc(f.to)}</b><span>${esc(f.what)}</span>${`${f.when}${f.terms}`.length > 260 ? `<details><summary>When, and how to stop it</summary><span class="faint small">${esc(f.when)} ${esc(f.terms)}</span></details>` : `<span class="faint small">${esc(f.when)} ${esc(f.terms)}</span>`}</li>`).join('')}</ol>
         </section>
       </div>
       <section class="card"><div class="card-head">${ICON.gear}<h3>Controls</h3></div>
-        <div class="switch"><span><span class="switch-label">Keep finished work for</span><span class="faint small">Finished tasks and their results, conversations, alerts, activity and routing notes older than this are deleted once a day. Running work, automations, tools and usage totals are kept. ${esc(pruned)}</span></span>
+        <div class="switch"><span><span class="switch-label">Keep finished work for</span><span class="faint small">Finished tasks and their results, conversations, alerts, activity and routing notes older than this are deleted once a day. Running work, pinned tasks and conversations, automations, tools and usage totals are kept. ${esc(pruned)}</span></span>
           <select class="input pv-select" data-privacy="retention_days" aria-label="Keep finished work for" ${dis}>${p.retention_choices.map((n) => `<option value="${n}" ${st.retention_days === n ? 'selected' : ''}>${esc(days(n))}</option>`).join('')}</select></div>
         ${sw('read_sessions', 'List sessions from AI apps on this computer', 'Read from each app’s own logs: when and where it ran, the model and tokens. Off removes them here; the apps’ own history isn’t touched.')}
         ${sw('session_titles', 'Name sessions after their first message', 'Off lists them as “Claude Code session” and so on, without what you typed.')}
@@ -2007,7 +2066,7 @@ const VIEWS = {
       return 'Not installed. Connect to see how to install it.';
     };
     return `<div class="page-head"><div><h2>Settings</h2><p>The assistant, alerts, appearance and your account.</p></div></div>
-      <nav class="jump-links" aria-label="On this page"><span class="faint small">On this page</span>${SETTINGS_JUMPS.filter(([id]) => id !== 'set-desktop' || d.desktop_app).map(([id, label]) => `<button type="button" class="chip" data-action="jump-to" data-to="${id}">${label}</button>`).join('')}</nav>
+      <nav class="jump-links" aria-label="On this page">${SETTINGS_JUMPS.filter(([id]) => id !== 'set-desktop' || d.desktop_app).map(([id, label]) => `<button type="button" class="chip" data-action="jump-to" data-to="${id}">${label}</button>`).join('')}</nav>
       ${d.demo ? '<div class="callout warn">Settings are read-only while demo data is showing.</div>' : ''}
       <div class="grid-2">
         <section class="card span-2" id="set-assistant" tabindex="-1"><div class="card-head">${ICON.chat}<h3>Assistant</h3></div>
@@ -2022,9 +2081,11 @@ const VIEWS = {
           <label class="switch summary-switch"><span><span class="switch-label">Write the daily summary with AI</span><span class="faint small">One short request to the AI above every ${esc(st.summary_interval_hours)} hours. Off: the summary is built from your data by fixed rules, with no AI use.</span></span><input type="checkbox" data-summary-mode ${st.summary_mode !== 'rules' ? 'checked' : ''} ${dis}></label>
         </section>
 
+        ${standing.settingsCard(d, dis)}
+
         <section class="card span-2" id="set-routing" tabindex="-1"><div class="card-head">${ICON.pulse}<h3>Smart routing</h3></div>
           <p class="muted small">On Automatic, each request goes to the AI best suited to its kind of task, using your plans before any API key and passing over AIs at their limit or failing. Pick an AI here to always use it for that kind of task; Automatic still steps in if it’s at its limit or its last run failed.</p>
-          <div class="role-grid">${Object.entries(d.task_kinds ?? {}).map(([kind, label]) => {
+          <div class="role-grid two">${Object.entries(d.task_kinds ?? {}).map(([kind, label]) => {
             const cur = st.route_prefs?.[kind] ?? 'auto';
             return `<label class="role-opt"><span class="min0"><b>${esc(label)}</b></span>
               <select class="input" data-route-pref="${kind}" ${dis} aria-label="Preferred AI for ${esc(label)}">
@@ -2081,7 +2142,7 @@ const VIEWS = {
           </form></section>
 
         <section class="card" id="set-alerts" tabindex="-1"><div class="card-head">${ICON.bell}<h3>Alerts</h3></div>
-          ${Object.entries(NOTIFY_LABELS).map(([k, [label, help]]) => `<label class="switch"><span><span class="switch-label">${esc(label)}</span><span class="faint small">${esc(help)}</span></span><input type="checkbox" id="n-${k}" data-notify="${k}" ${st.notify[k] ? 'checked' : ''} ${dis}></label>`).join('')}
+          <div class="switch-grid">${Object.entries(NOTIFY_LABELS).map(([k, [label, help]]) => `<label class="switch"><span><span class="switch-label">${esc(label)}</span><span class="faint small">${esc(help)}</span></span><input type="checkbox" id="n-${k}" data-notify="${k}" ${st.notify[k] ? 'checked' : ''} ${dis}></label>`).join('')}</div>
         </section>
 
         ${d.desktop_app ? `<section class="card" id="set-desktop" tabindex="-1"><div class="card-head">${ICON.grid}<h3>Desktop app</h3></div>
@@ -2120,7 +2181,7 @@ const VIEWS = {
           <div class="switch"><span><span class="switch-label">Theme</span><span class="faint small">Saved on this device</span></span>
             <div class="seg" role="group" aria-label="Theme">${['system', 'dark', 'light'].map((v) => `<button type="button" class="seg-btn" data-action="set-theme" data-theme="${v}" aria-pressed="${theme === v}">${cap1(v)}</button>`).join('')}</div></div>
           <label class="switch"><span><span class="switch-label">Show demo data</span><span class="faint small">Sample tools and tasks, labeled as demo. Your data is untouched.</span></span><input type="checkbox" id="s-demo" data-action-change="toggle-demo" ${S.demo ? 'checked' : ''}></label>
-          <div class="switch static"><span>Signed in as <b>${esc(S.user.username)}</b></span><button class="btn small" data-action="logout">Sign out</button></div>
+          <div class="switch static"><span><span class="switch-label">Signed in as <b>${esc(S.user.username)}</b></span></span><button class="btn small" data-action="logout">Sign out</button></div>
         </section>
       </div>`;
   },
@@ -2131,7 +2192,7 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-routing', 'Smart routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop app'], ['set-backup', 'Backup'], ['set-account', 'Account']];
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
 
 /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
 async function jumpToSetting(id) {
@@ -2142,9 +2203,36 @@ async function jumpToSetting(id) {
   }
   const sec = document.getElementById(id);
   if (!sec) return;
+  jumpedTo = id;
   sec.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   sec.focus({ preventScroll: true });
+  markSettingsSection();
 }
+
+/** Marks the section in view in the row of Settings links, at most once a frame. One you jumped to stays marked until
+    you scroll yourself, because the last sections can't reach the top of the page. */
+let jumpedTo = null;
+let markQueued = false;
+function markSettingsSection() {
+  if (markQueued) return;
+  markQueued = true;
+  requestAnimationFrame(() => {
+    markQueued = false;
+    const nav = S.page === 'settings' && $('.page-settings .jump-links');
+    if (!nav) return;
+    const box = $('#content');
+    const line = nav.getBoundingClientRect().bottom + 60;
+    const links = [...nav.querySelectorAll('[data-to]')];
+    const atEnd = box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+    const on = links.find((l) => l.dataset.to === jumpedTo)
+      ?? (atEnd ? links.at(-1) : links.findLast((l) => document.getElementById(l.dataset.to)?.getBoundingClientRect().top <= line) ?? links[0]);
+    if (on.getAttribute('aria-current')) return;
+    for (const l of links) l.removeAttribute('aria-current');
+    on.setAttribute('aria-current', 'true');
+    nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+  });
+}
+const forgetJump = () => { jumpedTo = null; };
 
 function taskGroups(d) {
   const groups = {
@@ -2181,12 +2269,14 @@ function projectListHtml() {
   // Folders that are gone (deleted clones, test folders) wait in their own section at the bottom, closed at first.
   const gone = list.filter(isGoneProject);
   const count = q ? `<p class="faint small search-count">${list.length} of ${plural(all.length, 'project')}</p>` : '';
-  const shown = count + list.filter((p) => !isGoneProject(p)).map((p) => projectCard(p, Boolean(q))).join('');
+  const here = list.filter((p) => !isGoneProject(p));
+  const group = (ps) => (ps.length ? `<section class="card proj-list">${ps.map((p) => projectCard(p, Boolean(q))).join('')}</section>` : '');
+  const shown = count + group(here);
   if (!gone.length) return shown;
   const open = Boolean(q) || S.projectsGoneOpen;
   return `${shown}<div class="proj-gone${open ? ' open' : ''}">
     <button class="proj-gone-head" data-action="projects-gone-toggle" aria-expanded="${open}">${ICON.chevron}<span>${plural(gone.length, 'project')} whose folder no longer exists</span></button>
-    ${open ? gone.map((p) => projectCard(p, Boolean(q))).join('') : ''}</div>`;
+    ${open ? group(gone) : ''}</div>`;
 }
 
 const isGoneProject = (p) => Boolean(p.folder) && !p.exists;
@@ -2199,7 +2289,7 @@ function projectCard(p, searching) {
   const apps = p.apps.map((a) => `<span class="proj-app" title="${esc(a.name)}: ${esc(plural(a.sessions, a.id === 'team' || a.id === 'claude-api' ? 'task' : 'session'))}">${logo({ adapter: a.id, vendor: a.vendor, name: a.name }, 'xs')}<span class="num">${a.sessions}</span></span>`).join('');
   const facts = [plural(p.sessions, 'session'), p.tasks ? plural(p.tasks, 'RunFex task') : null, p.tokens != null ? `${fmtNum(p.tokens)} tokens` : null, p.last_at ? `active ${rel(p.last_at)}` : null, projectRatingsText(p.ratings)].filter(Boolean).join(' · ');
   const tags = `${p.running ? ' <span class="tag accent">Active now</span>' : ''}${p.folder && !p.exists ? ' <span class="tag">Folder gone</span>' : ''}`;
-  return `<section class="card proj${open ? ' open' : ''}">
+  return `<div class="proj${open ? ' open' : ''}">
     <button class="proj-head" data-action="project-toggle" data-key="${esc(p.key)}" aria-expanded="${open}">
       <span class="proj-ico">${ICON.folder}</span>
       <span class="proj-main"><span class="proj-name">${esc(p.name)}${tags}</span>
@@ -2209,11 +2299,12 @@ function projectCard(p, searching) {
       <span class="proj-chev">${ICON.chevron}</span>
     </button>
     ${open ? `<div class="proj-body">
+      ${standing.projectNote(p)}
       <div class="rows">${p.items.map(projectItem).join('')}</div>
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
-      ${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<div class="form-actions"><button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button></div>` : ''}
+      <div class="form-actions">${standing.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
     </div>` : ''}
-  </section>`;
+  </div>`;
 }
 
 /** Your ratings of a project's RunFex tasks, for its card: "2 rated Good · 1 to rate". */
@@ -2380,9 +2471,9 @@ function activityCard(days) {
   const active = days.filter((d) => d.completed + d.failed).length;
   const busiest = days.reduce((a, b) => (b.completed + b.failed > a.completed + a.failed ? b : a));
   const sum = total
-    ? `${plural(total, 'task')} finished or failed on ${plural(active, 'day')}. Busiest: ${long(busiest.day)}, with ${busiest.completed + busiest.failed}.`
+    ? `${plural(total, 'task')} your AIs ran here finished or failed on ${plural(active, 'day')}. Busiest: ${long(busiest.day)}, with ${busiest.completed + busiest.failed}.`
     : 'Nothing finished here in the last 12 weeks yet.';
-  return `<section class="card activity"><div class="card-head"><h3>Activity</h3><span class="aside">Last 12 weeks · work your AIs ran here</span>${total ? `<button type="button" class="btn small ghost" data-action="activity-csv">${ICON.download}CSV</button>` : ''}</div>
+  return `<section class="card activity"><div class="card-head"><h3>Activity</h3><span class="aside">Last 12 weeks</span>${total ? `<button type="button" class="btn small ghost" data-action="activity-csv">${ICON.download}CSV</button>` : ''}</div>
     <div class="heat-wrap"><div class="heat" style="grid-template-columns:auto repeat(${weeks}, var(--heat-size))">${heads}${side}${cells}</div>
       <div class="heat-legend" aria-hidden="true"><span class="faint small">Less</span>${[0, 1, 2, 3, 4].map((l) => `<span class="heat-cell h${l}"></span>`).join('')}<span class="faint small">More</span></div></div>
     <p class="fine">${esc(sum)} Days are in UTC, like the rest of Statistics.</p></section>`;
@@ -2433,7 +2524,7 @@ function updateCard(d) {
     : u.available
       ? `<a class="btn primary" href="${esc(u.url)}" target="_blank" rel="noopener">${ICON.external}Get ${esc(u.latest)} from GitHub</a>`
       : '';
-  return `<section class="card" id="updates"><div class="card-head">${ICON.refresh}<h3>Updates</h3>${u.available ? '<span class="tag accent">New version</span>' : ''}</div>
+  return `<section class="card" id="updates" tabindex="-1"><div class="card-head">${ICON.refresh}<h3>Updates</h3>${u.available ? '<span class="tag accent">New version</span>' : ''}</div>
     <p class="small update-status">${status}</p>
     ${u.error ? `<div class="callout warn small">Couldn’t check: ${esc(u.error)}</div>` : ''}
     ${u.available && u.notes ? `<details class="release-notes"><summary>What’s new in ${esc(u.latest)}</summary><div class="md">${md(u.notes)}</div></details>` : ''}
@@ -2509,7 +2600,7 @@ function cloudSyncCard(d) {
   const dis = d.demo ? 'disabled' : '';
   const st = syncStanding(c);
   const tag = st ? `<span class="tag ${st.tone === 'warn' ? 'warn-tag' : 'accent'}">${st.tone === 'warn' ? 'Needs attention' : 'On'}</span>` : '';
-  const wrap = (body) => `<section class="card" id="cloud-sync"><div class="card-head">${ICON.repeat}<h3>Cloud sync</h3>${tag}</div>${body}</section>`;
+  const wrap = (body) => `<section class="card" id="cloud-sync" tabindex="-1"><div class="card-head">${ICON.repeat}<h3>Cloud sync</h3>${tag}</div>${body}</section>`;
   if (!c) return wrap('<p class="muted small">Loading…</p>');
   const intro = '<p class="muted small">Keeps an encrypted copy of your tools, tasks and their results, conversations, alerts and settings in your Cloud Runner, your own app in Google AI Studio, so another computer can pick up where this one left off. It’s encrypted here with your passphrase, which never leaves this computer, so neither the runner nor Google can read it. Like a backup file, it never includes your password or API keys.</p>';
   if (!c.connection) {
@@ -2629,6 +2720,7 @@ function cloudSetupForm(c) {
       <div class="field"><label for="cs-pass2">Passphrase again</label><input class="input" id="cs-pass2" name="confirm" type="password" autocomplete="new-password" required></div>
     </div>
     <div class="field"><label for="cs-device">Name for this computer</label><input class="input" id="cs-device" name="device" maxlength="80" value="${esc(c.device)}"></div>
+    ${pwField('cs-account', 'password', 'Your RunFex password', 'current-password')}
     <p class="fine">${from ? `Use the passphrase you chose on <b>${esc(from)}</b>, so your computers share one set of copies.` : `At least ${c.min_passphrase} characters. Use the same passphrase on your other computers.`} RunFex can’t recover it, and without it the copies in the cloud can’t be opened, so keep it somewhere safe.</p>
     <label class="switch" data-mismatch hidden><span><span class="switch-label">Start over with this passphrase</span><span class="faint small">Only if you’ve lost the old one. Copies made with the old one stay in the runner but won’t open with this one, so use this one on your other computers from now on.</span></span><input type="checkbox" name="new_passphrase"></label>
     <div class="form-actions"><button class="btn primary" type="submit">${ICON.shield}Turn on and back up</button><button class="btn ghost" type="button" data-action="cloud-setup-cancel">Cancel</button></div>
@@ -2658,7 +2750,7 @@ function cloudBackupsList(d) {
 
 function cloudRestoreForm(b) {
   return `<form class="callout warn restore-box" data-form="cloud-restore" data-id="${esc(b.id)}">
-    <b>Restore this copy?</b> It replaces everything in the app now: tools, tasks and their results, conversations, alerts, automations and settings. Your account, the Claude API key and the Cloud Runner connection stay as they are; other tools’ keys need adding again.
+    <b>Restore this copy?</b> It replaces everything in the app now: tools, tasks and their results, conversations, alerts, automations, standing instructions and settings. Your account, the Claude API key and the Cloud Runner connection stay as they are; other tools’ keys need adding again.
     <div class="form-row">
       <div class="field"><label for="cr-phrase">The copy’s passphrase</label><input class="input" id="cr-phrase" name="passphrase" type="password" autocomplete="off" maxlength="1024" required></div>
       <div class="field"><label for="cr-password">Your RunFex password</label><input class="input" id="cr-password" name="password" type="password" autocomplete="current-password" required></div>
@@ -2929,19 +3021,24 @@ function chatBody(d, { docked = false } = {}) {
   const auto = d.engine_choice === 'auto';
   const answering = auto && c.thread?.engine ? d.engines.find((x) => x.id === c.thread.engine) ?? null : null;
   const e = answering ?? d.engine;
-  const options = c.threads.map((t) => `<option value="${t.id}" ${c.thread?.id === t.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('');
+  const option = (t) => `<option value="${t.id}" ${c.thread?.id === t.id ? 'selected' : ''}>${esc(t.title)}</option>`;
+  const pins = c.threads.filter((t) => t.pinned);
+  const options = pins.length ? `<optgroup label="Pinned">${pins.map(option).join('')}</optgroup>${pins.length < c.threads.length ? `<optgroup label="Recent">${c.threads.filter((t) => !t.pinned).map(option).join('')}</optgroup>` : ''}` : c.threads.map(option).join('');
   return `<div class="chat-bar">
       <label class="engine-pick">${engineLogo(e, 'xs')}<select class="input" id="engine-pick" data-action-change="pick-engine" aria-label="Which AI answers" ${c.streaming ? 'disabled' : ''}>${engineOptions(d, answering)}</select></label>
       <select class="input" id="thread-pick" data-action-change="pick-thread" aria-label="Conversation" ${c.streaming ? 'disabled' : ''}>
         ${c.thread ? '' : '<option value="" selected>New conversation</option>'}${options}</select>
       <button class="btn ${docked ? 'icon-btn' : ''}" data-action="new-chat" title="New chat" aria-label="New chat" ${c.streaming ? 'disabled' : ''}>${ICON.plus}${docked ? '' : '<span class="hide-sm">New chat</span>'}</button>
-      ${c.thread ? `<button class="btn icon-btn ghost" data-action="rename-chat" aria-label="Rename this conversation" title="Rename" ${c.streaming ? 'disabled' : ''}>${ICON.pencil}</button>
+      ${c.thread ? `<button class="btn icon-btn ghost" data-action="pin-chat" aria-pressed="${Boolean(c.thread.pinned)}" aria-label="Pin this conversation" title="${c.thread.pinned ? 'Unpin' : 'Pin: listed first, and never cleaned up'}" ${c.streaming ? 'disabled' : ''}>${ICON.pin}</button>
+        <button class="btn icon-btn ghost" data-action="rename-chat" aria-label="Rename this conversation" title="Rename" ${c.streaming ? 'disabled' : ''}>${ICON.pencil}</button>
         <button class="btn icon-btn ghost" data-action="save-chat" aria-label="Save this conversation as a Markdown file" title="Save as a file" ${c.streaming || !c.thread.items?.length ? 'disabled' : ''}>${ICON.download}</button>
         <button class="btn icon-btn ghost" data-action="delete-chat" aria-label="Delete this conversation" title="Delete this conversation" ${c.streaming ? 'disabled' : ''}>${ICON.trash}</button>` : ''}
     </div>
     <section class="card chat">
       <div class="msgs" id="msgs" aria-live="polite"></div>
       <form class="composer" id="chat-form" data-form="chat">
+        ${CHAT.composerFiles()}
+        ${CHAT.clipButton()}
         <textarea class="input" id="chat-input" name="text" rows="1" maxlength="8000" placeholder="${auto && !answering ? 'Message the assistant…' : `Message ${esc(e.label)}…`}" aria-label="Message the assistant">${esc(c.draft)}</textarea>
         <button class="btn primary icon-btn" type="submit" data-role="send" aria-label="Send">${ICON.send}</button>
         <button class="btn icon-btn" type="button" data-action="stop-chat" data-role="stop" aria-label="Stop" hidden>${ICON.stop}</button>
@@ -2955,7 +3052,8 @@ function chatMarkdown(th) {
   const name = (id) => S.data?.engines.find((e) => e.id === id)?.label ?? 'The assistant';
   const out = [`# ${th.title}`, '', `Saved from RunFex on ${new Date().toLocaleString()}. Replies are AI-generated and can be wrong.`, ''];
   for (const it of th.items ?? []) {
-    if (it.role === 'user') out.push(`**You:** ${it.text}`, '');
+    if (it.role === 'user' && it.again) out.push(`> The same message, asked ${CHAT.engineName(it.again)}`, '');
+    else if (it.role === 'user') out.push(`**You:** ${it.text}`, '', ...CHAT.markdownFiles(it));
     else if (it.role === 'assistant') {
       if (it.text) out.push(`**${name(it.engine ?? th.route?.engine ?? th.engine)}:**`, '', it.text, '');
     } else if (it.role === 'action') out.push(`> ${it.ok === false ? 'Didn’t work' : 'Done'}: ${it.label}${it.error ? ` (${it.error})` : ''}`, '');
@@ -3012,7 +3110,9 @@ function mountChat() {
     ready
       .then(() => {
         if (!chatOnScreen()) return;
-        if (!S.chat.thread && S.chat.threads[0] && !S.chat.streaming) return openThread(S.chat.threads[0].id);
+        // The one you used last, not the first in the list: pinned ones are listed first.
+        const last = S.chat.threads.reduce((a, t) => (!a || t.updated_at > a.updated_at ? t : a), null);
+        if (!S.chat.thread && last && !S.chat.streaming) return openThread(last.id);
         renderChat();
       })
       .catch((err) => toast(err.message, true));
@@ -3105,15 +3205,23 @@ function mountTheMap() {
   // A different data set (demo on or off) starts from a fresh view.
   if (S.map.demo !== S.demo) S.map = { view: null, sel: null, layers: S.map.layers, legend: S.map.legend, demo: S.demo };
   S.mapInst = mountMap(el, { data: S.data, stats: mapStats(), state: S.map, h: MAP_HELPERS });
+  mapExtras();
+}
+
+/** What sits around the map. An empty map has its own Connect button and nothing to list. */
+function mapExtras() {
   const list = $('#map-list');
-  if (list) list.innerHTML = mapListHtml(S.mapInst.model(), MAP_HELPERS);
+  if (!list) return;
+  const model = S.mapInst.model();
+  list.innerHTML = mapListHtml(model, MAP_HELPERS);
+  list.parentElement.hidden = !model.nodes.length;
+  $('#map-add').hidden = !model.nodes.length;
 }
 
 function refreshMap() {
   if (!S.mapInst || !$('#map')) return;
   S.mapInst.update(S.data, mapStats());
-  const list = $('#map-list');
-  if (list) list.innerHTML = mapListHtml(S.mapInst.model(), MAP_HELPERS);
+  mapExtras();
 }
 
 // ── Automations ──────────────────────────────────────────────────────────
@@ -3123,6 +3231,8 @@ const scheduleText = (s) => (s.every === 'manual' ? 'When you run it' : s.every 
 /** A day in this computer's local time, as a date box wants it ("2026-11-28"). */
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const AUTO_TEMPLATES = [
+  { name: 'Look into a topic', mode: 'task', schedule: { every: 'manual' },
+    prompt: 'Give me a short briefing on {{topic}} for {{audience}}: what it is, why it matters, the main options and their trade-offs, and what to read next.' },
   { name: 'Explain a project', mode: 'task', schedule: { every: 'manual' },
     prompt: 'Read the project in this folder and write a short guide to it: what it does, how it’s organized, how to run it, and anything that looks unfinished or risky.' },
   { name: 'Weekly usage report', mode: 'task', schedule: { every: 'week', at: '09:00', day: 1 },
@@ -3176,34 +3286,36 @@ function autoCard(a) {
   const skip = !canSkip ? '' : a.skipped
     ? `<button class="btn small ghost" data-action="skip-run" data-id="${a.id}" data-undo="1" title="Run at its usual next time again">Don’t skip</button>`
     : `<button class="btn small ghost" data-action="skip-run" data-id="${a.id}" title="Leave out its next run; it runs the time after">${ICON.chevron}Skip next run</button>`;
-  return `<section class="card auto ${a.enabled && !a.done && !(d.automations_paused && !a.manual) ? '' : 'off'}">
+  return `<div class="auto ${a.enabled && !a.done && !(d.automations_paused && !a.manual) ? '' : 'off'}">
     <div class="auto-head">
       <span class="auto-ico">${ICON[a.mode === 'team' ? 'team' : a.mode === 'compare' ? 'chat' : 'repeat']}</span>
       <div class="min0"><div class="row-title">${esc(a.name)}</div><div class="row-sub">${esc(a.schedule_text)} · ${esc(a.mode_label)}</div></div>
       ${state}
     </div>
+    <div class="auto-main">
     <p class="auto-prompt">${esc(a.prompt)}</p>
     ${a.folder ? `<div class="faint small auto-folder">${ICON.folder}<code>${esc(a.folder)}</code></div>` : ''}
-    <dl class="auto-meta">
-      <div><dt>Next run</dt><dd>${next}</dd></div>
-      <div><dt>Last run</dt><dd>${last ? `<button class="link" data-action="open-task" data-id="${last.id}">${esc(lastStatus?.label ?? last.status)} · ${esc(rel(a.last_run_at))}</button>` : a.last_run_at ? esc(rel(a.last_run_at)) : '<span class="faint">Not yet</span>'}</dd></div>
-      ${a.run_record ? `<div class="wide"><dt>${a.run_record.of > 1 ? `Its last ${a.run_record.of} runs` : 'Its run'}</dt><dd><span class="${a.run_record.completed < a.run_record.of ? 'warn-text' : ''}">${a.run_record.completed} of ${a.run_record.of} completed</span>${a.run_record.typical_ms != null ? ` · usually ${esc(dur(a.run_record.typical_ms))}` : ''}</dd></div>` : ''}
-      ${a.then ? `<div class="wide"><dt>When a run completes</dt><dd>${ICON.chevron}Then runs <b>${esc(a.then.name)}</b></dd></div>` : ''}
-      ${runRatingsText(a.run_ratings) ? `<div class="wide"><dt>Your ratings of its runs</dt><dd id="auto-rr-${a.id}">${esc(runRatingsText(a.run_ratings))}</dd></div>` : ''}
-    </dl>
     ${last?.rate && !d.demo ? `<div class="auto-rate">${rateRow(last.id, last.rate.part, last.rate.engine, last.rate.engine_label, last.rate.current)}</div>` : ''}
     ${a.last_error ? `<div class="callout warn small">${esc(a.last_error)}</div>` : ''}
     <div class="auto-actions">
       ${confirm
         ? `<span class="small err-text">Delete this automation? Tasks it already ran stay.</span><button class="btn small danger" data-action="confirm-delete-automation" data-id="${a.id}">Delete</button><button class="btn small ghost" data-action="cancel-delete-automation">Keep</button>`
-        : `<button class="btn small" data-action="run-automation" data-id="${a.id}" ${dis || (d.engine ? '' : 'disabled')}>${ICON.play}Run now</button>
+        : `<button class="btn small" data-action="run-automation" data-id="${a.id}" ${dis || (d.engine ? '' : 'disabled')}>${ICON.play}Run now${a.blanks?.length ? '…' : ''}</button>
            ${skip}
            ${a.run_ids?.length ? `<button class="btn small ghost" data-action="automation-history" data-id="${a.id}">${ICON.clock}History <span class="num faint">${a.run_ids.length}</span></button>` : ''}
            <button class="btn small ghost" data-action="edit-automation" data-id="${a.id}" ${dis}>${ICON.pencil}Edit</button>
            <span class="auto-icons"><button class="btn small ghost icon-btn" data-action="duplicate-automation" data-id="${a.id}" aria-label="Duplicate ${esc(a.name)}" title="Duplicate: a copy to change" ${dis}>${ICON.copy}</button>
            <button class="btn small ghost icon-btn" data-action="delete-automation" data-id="${a.id}" aria-label="Delete ${esc(a.name)}" title="Delete" ${dis}>${ICON.trash}</button></span>`}
     </div>
-  </section>`;
+    </div>
+    <dl class="auto-meta">
+      <div><dt>Next run</dt><dd>${next}</dd></div>
+      <div><dt>Last run</dt><dd>${last ? `<button class="link" data-action="open-task" data-id="${last.id}">${esc(lastStatus?.label ?? last.status)} · ${esc(rel(a.last_run_at))}</button>` : a.last_run_at ? esc(rel(a.last_run_at)) : '<span class="faint">Not yet</span>'}</dd></div>
+      ${a.run_record ? `<div class="wide"><dt>${a.run_record.of > 1 ? `Last ${a.run_record.of} runs` : 'Its run'}</dt><dd><span class="${a.run_record.completed < a.run_record.of ? 'warn-text' : ''}">${a.run_record.completed} of ${a.run_record.of} completed</span>${a.run_record.typical_ms != null ? ` · usually ${esc(dur(a.run_record.typical_ms))}` : ''}</dd></div>` : ''}
+      ${a.then ? `<div class="wide" title="When a run completes, it starts this one"><dt>Then runs</dt><dd>${esc(a.then.name)}</dd></div>` : ''}
+      ${runRatingsText(a.run_ratings) ? `<div class="wide"><dt>Your ratings</dt><dd id="auto-rr-${a.id}">${esc(runRatingsText(a.run_ratings))}</dd></div>` : ''}
+    </dl>
+  </div>`;
 }
 
 /**
@@ -3236,7 +3348,9 @@ function openAutomation(a = {}) {
     <form class="form" data-form="automation" ${a.id ? `data-id="${a.id}"` : ''}>
       <div class="field"><label for="au-name">Name</label><input class="input" id="au-name" name="name" maxlength="80" required value="${esc(a.name ?? '')}" placeholder="Weekly usage report"></div>
       <div class="field"><label for="au-prompt">What should it do each time?</label><textarea class="input" id="au-prompt" name="prompt" rows="5" maxlength="4000" required placeholder="Summarize last week’s AI usage and flag anything close to a limit.">${esc(a.prompt ?? '')}</textarea>
-        <span class="help">Write it as you would for a one-off task. The AI starts fresh each run. Each run sends this prompt, and any dashboard data the AI asks for, to the AI it goes to, while you’re away.</span></div>
+        <span class="help">Write it as you would for a one-off task. The AI starts fresh each run. Each run sends this prompt, and any dashboard data the AI asks for, to the AI it goes to, while you’re away.</span>
+        <span class="help">For a part that changes, write a blank like {{topic}}: you’re asked for it each time you run it. {{date}} and {{weekday}} fill themselves in.</span>
+        <span class="help au-found" id="au-found" aria-live="polite">${blanksNote(a.prompt ?? '', s.every, { esc })}</span></div>
       <div class="field"><label>How it runs</label>
         <div class="choice-row" role="radiogroup">${Object.entries(MODE_LABEL).map(([k, v]) => `<label class="choice"><input type="radio" name="mode" value="${k}" ${mode === k ? 'checked' : ''} data-auto-mode><span><b>${v}</b><span class="faint small block">${k === 'task' ? 'The best AI for it works alone' : k === 'team' ? 'Plan, build, review, fix' : 'Every AI answers, then a merge'}</span></span></label>`).join('')}</div></div>
       <div class="field" id="au-folder-field" ${mode === 'compare' ? 'hidden' : ''}><label for="au-folder">Folder to work in (optional)</label>
@@ -3245,17 +3359,19 @@ function openAutomation(a = {}) {
         <span class="help">With a folder, the AI can change files in it on every run; for git work (commit, push, pull), it runs git there instead, through GitHub Copilot or Claude Code. Use a folder you have a copy of, such as a git project.</span></div>
       <div class="form-row">
         <div class="field"><label for="au-every">When it runs</label><select class="input" id="au-every" name="every" data-auto-every>
-          ${opt('manual', 'Only when I run it', s.every)}${opt('once', 'Once, on a date', s.every)}${opt('hour', 'Every hour', s.every)}${opt('day', 'Every day', s.every)}${opt('weekday', 'Every weekday (Mon–Fri)', s.every)}${opt('week', 'Once a week', s.every)}</select></div>
+          ${opt('manual', 'Only when I run it', s.every)}${opt('once', 'Once, on a date', s.every)}${opt('hour', 'Every hour', s.every)}${opt('day', 'Every day', s.every)}${opt('weekday', 'Every weekday (Mon–Fri)', s.every)}${opt('week', 'Once a week', s.every)}${opt('days', 'On chosen days', s.every)}${opt('month', 'Once a month', s.every)}</select></div>
+        ${monthField(s)}
         <div class="field" id="au-day-field" ${s.every === 'week' ? '' : 'hidden'}><label for="au-day">On</label><select class="input" id="au-day" name="day">${WEEKDAYS.map((w, i) => opt(i, w, s.day ?? 1)).join('')}</select></div>
-        <div class="field" id="au-date-field" ${s.every === 'once' ? '' : 'hidden'}><label for="au-date">On</label><input class="input" id="au-date" name="date" type="date" min="${localDay()}" value="${esc(s.date ?? localDay())}"></div>
+        <div class="field" id="au-date-field" ${s.every === 'once' ? '' : 'hidden'}><label for="au-date">On</label><input class="input" id="au-date" name="date" type="date" min="${localDay()}" value="${esc(s.every === 'once' ? s.date : localDay())}"></div>
         <div class="field" id="au-at-field" ${s.every === 'manual' ? 'hidden' : ''}><label for="au-at" id="au-at-label">${s.every === 'hour' ? 'Minutes past the hour' : 'At'}</label><input class="input" id="au-at" name="at" type="time" value="${esc(s.at ?? '09:00')}"></div>
+        ${daysField(s)}
       </div>
       ${(() => {
         // Then run: another automation starts when a run of this one completes (not when it fails).
         const others = (S.data.automations ?? []).filter((x) => x.id !== a.id);
         if (!others.length) return '';
         return `<div class="field"><label for="au-then">When a run completes, then run</label><select class="input" id="au-then" name="then_id">
-          <option value="">Nothing</option>${others.map((x) => `<option value="${x.id}" ${a.then?.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+          <option value="">Nothing</option>${others.map((x) => `<option value="${x.id}" ${a.then?.id === x.id ? 'selected' : ''} ${x.blanks?.length ? 'disabled' : ''}>${esc(x.name)}${x.blanks?.length ? ' (has blanks to fill in)' : ''}</option>`).join('')}</select>
           <span class="help">Only after a run that completes, and only while automations aren’t paused. Up to 5 in a row; a chain can’t come back round to itself.</span></div>`;
       })()}
       <div class="form-actions"><button class="btn primary" type="submit">${a.id ? 'Save changes' : `${ICON.repeat}Save automation`}</button>${a.id ? '' : '<span class="faint small">It starts at the next scheduled time. Use Run now to try it first.</span>'}</div>
@@ -3264,12 +3380,22 @@ function openAutomation(a = {}) {
   $('#au-name')?.focus();
 }
 
+/** Starts an automation now, with its blanks filled in when it has any, and opens the task it started. */
+async function runAutomationNow(id, values = null) {
+  const r = await api(`/api/automations/${id}/run`, { method: 'POST', ...(values ? { body: { values } } : {}) });
+  if (values) closeModal();
+  toast(r.status === 'queued' ? 'Queued. It starts when a running task finishes.' : 'Started. Follow it in Tasks.');
+  await load({ force: true });
+  if (r.task_id) openTask(r.task_id);
+}
+
 function welcome() {
   const local = S.local;
+  const first = local?.find((l) => l.installed && !l.connected_id); // the one primary button
   const item = (l) => {
     const state = !l.installed ? 'Not installed' : l.signed_in ? 'Installed and signed in' : 'Installed, not signed in';
     return `<div class="welcome-app">${logo({ vendor: l.vendor, name: l.name, adapter: l.id }, 'sm')}<div class="min0"><b>${esc(l.name)}</b><span class="faint small block">${esc(state)} · ${esc(l.account_kind)}</span></div>
-      ${l.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}">Open</a>` : `<button class="btn small ${l.installed ? 'primary' : ''}" data-action="connect-local" data-id="${esc(l.id)}">Connect</button>`}</div>`;
+      ${l.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}">Open</a>` : `<button class="btn small ${l === first ? 'primary' : ''}" data-action="connect-local" data-id="${esc(l.id)}">Connect</button>`}</div>`;
   };
   return `<section class="hero welcome">
     <div class="eyebrow">Welcome, ${esc(S.user.username)}</div>
@@ -3282,13 +3408,17 @@ function welcome() {
 }
 
 function assistantSetup(d) {
-  return `<section class="hero welcome">
-    <div class="eyebrow">Assistant</div>
-    <h2>Choose an AI for the assistant</h2>
-    <p>The assistant can answer questions about your tools and tasks, change budgets, and run tasks in the background with live progress. Connect an app signed in with your own account, or add a Claude API key.</p>
-    <div class="welcome-apps">${d.engines.map((e) => `<div class="welcome-app">${engineLogo(e, 'sm')}<div class="min0"><b>${esc(e.label)}</b><span class="faint small block">${esc(e.ready ? e.via : e.reason)}</span></div>
-      ${e.kind === 'api' ? '<a class="btn small" href="#settings">Add key</a>' : e.integration_id ? `<a class="btn small primary" href="#tool-${e.integration_id}">Set up</a>` : `<button class="btn small primary" data-action="connect-local" data-id="${e.id}">Connect</button>`}</div>`).join('')}</div>
-  </section>`;
+  // One suggestion at most: an app you already connected that still needs a step. Every other button stays neutral.
+  const next = d.engines.find((e) => e.kind === 'cli' && e.integration_id && !e.ready);
+  const action = (e) => (e.kind === 'api' ? `<a class="btn small" href="#settings">${e.ready ? 'Open Settings' : 'Add key'}</a>`
+    : e.integration_id ? `<a class="btn small${e === next ? ' primary' : ''}" href="#tool-${e.integration_id}" aria-label="${e.ready ? 'Open' : 'Set up'} ${esc(e.label)}">${e.ready ? 'Open' : 'Set up'}</a>`
+      : `<button class="btn small" data-action="connect-local" data-id="${e.id}" aria-label="Connect ${esc(e.label)}">Connect</button>`);
+  return `<div class="assistant-setup">
+    <div class="page-head"><div><h2>Choose an AI for the assistant</h2>
+      <p>It answers questions about your tools and tasks, changes budgets, and runs tasks in the background. Connect an app signed in with your own account, or add a Claude API key.</p></div></div>
+    <section class="card"><div class="rows">${d.engines.map((e) => `<div class="row">${engineLogo(e, 'sm')}<div class="row-main"><div class="row-title">${esc(e.label)}</div>
+      <div class="row-sub">${esc(e.ready ? `Ready with ${e.via}` : e.integration_id ? e.reason : `Uses ${e.via}`)}</div></div>${action(e)}</div>`).join('')}</div></section>
+  </div>`;
 }
 
 function manageSection(t) {
@@ -3404,8 +3534,23 @@ function chartBase(text, grid) {
   };
 }
 
+// Usage & Costs, month by month (features/months.js).
+const months = createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortDay, plural, tile, bar, barCls, logo, emptyBlock, focusSpot, saveFile, toast });
+
 const AFTER = {
+  tasks() {
+    // The filters scroll sideways when they don't fit: keep the chosen one in view.
+    const on = $('.task-tools .chip[aria-pressed="true"]');
+    const box = on?.parentElement;
+    if (box && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
+  },
   settings() {
+    // Named functions, so a redraw doesn't add them twice.
+    const box = $('#content');
+    box.addEventListener('scroll', markSettingsSection, { passive: true });
+    for (const ev of ['wheel', 'touchmove', 'pointerdown', 'keydown']) box.addEventListener(ev, forgetJump, { passive: true });
+    if (!box.scrollTop) forgetJump();
+    markSettingsSection();
     loadCloudSync();
   },
   projects() {
@@ -3523,6 +3668,7 @@ const AFTER = {
     }));
   },
   usage() {
+    months.load();
     if (!window.Chart || !S.data.usage.series.length) return;
     const { series, other, surface, text, grid } = palette();
     const labels = S.data.usage.days.map(shortDay);
@@ -3673,7 +3819,7 @@ async function openTask(id, { refresh = false } = {}) {
     ${t.error ? `<div class="callout err">${esc(t.error)}</div>` : ''}
     ${t.step && t.status === 'running' ? `<p class="now-step"><span class="faint">Now:</span> ${esc(t.step)}</p>` : ''}
     ${t.step && t.status === 'queued' ? `<p class="now-step faint">${esc(t.step)}</p>` : ''}
-    ${t.progress != null ? `<div class="meter flat"><div class="meter-top"><span class="muted">Progress</span><b>${Math.round(t.progress)}%</b></div>${bar(t.progress, t.stalled ? 'err' : 'info')}</div>` : ''}
+    ${t.progress != null && t.status !== 'completed' ? `<div class="meter flat"><div class="meter-top"><span class="muted">Progress</span><b>${Math.round(t.progress)}%</b></div>${bar(t.progress, t.stalled ? 'err' : 'info')}</div>` : ''}
     ${e ? `<div class="callout ${e.cls === 'err' ? 'err' : e.cls === 'warn' ? 'warn' : 'info'}"><b>${esc(e.text)}</b>${e.basis ? `, ${esc(e.basis)}` : ''}.</div>` : ''}
     <dl class="detail-grid">
       ${row('Tool', esc(t.tool_name))}
@@ -3686,7 +3832,7 @@ async function openTask(id, { refresh = false } = {}) {
       ${row('Scheduled for', t.scheduled_for && esc(when(t.scheduled_for)))}
       ${row(session ? 'Last active' : 'Finished', (session ? t.updated_at : t.finished_at) && esc(when(session ? t.updated_at : t.finished_at)))}
       ${row(session ? 'Length' : 'Took', (session ? t.started_at : t.finished_at && t.started_at) && esc(dur(Date.parse(session ? t.updated_at : t.finished_at) - Date.parse(t.started_at))))}
-      ${session ? '' : row('Last update', esc(when(t.updated_at)))}
+      ${session || (t.finished_at && when(t.finished_at) === when(t.updated_at)) ? '' : row('Last update', esc(when(t.updated_at)))}
     </dl>
     ${noteSection(t)}
     ${tagSection(t)}
@@ -3703,7 +3849,8 @@ async function openTask(id, { refresh = false } = {}) {
   };
   // The demo can't read a folder, so its sample task brings its changes with it.
   if (S.data.demo && t.demo_changes) $('#task-detail')?.insertAdjacentHTML('beforebegin', changesSection(t.demo_changes, t));
-  if (S.data.demo || (!t.has_result && !t.team && !t.changes)) return restore();
+  if (S.data.demo && t.demo_standing) $('#task-detail')?.insertAdjacentHTML('afterend', standing.taskSection(t.standing, t.demo_standing));
+  if (S.data.demo || (!t.has_result && !t.team && !t.changes && !t.standing)) return restore();
   try {
     const detail = await api(`/api/tasks/${t.id}`);
     if (S.openTask?.id !== t.id) return;
@@ -3740,6 +3887,7 @@ async function openTask(id, { refresh = false } = {}) {
         })()}${nextToRateBtn(t.id)}</div>`);
     }
     if (box && detail.changes) box.insertAdjacentHTML('beforebegin', changesSection(detail.changes, t));
+    if (box) box.insertAdjacentHTML('afterend', standing.taskSection(t.standing, detail.standing));
     restore();
   } catch (err) {
     if (!refresh) toast(err.message, true);
@@ -3951,8 +4099,8 @@ function toolRatingsCard(engine) {
 /** One alert. A "finished" alert for work that completed asks how it was, under the alert itself (not inside its button). */
 function notifRow(n, demo) {
   const row = `<button class="row ${n.read ? 'read' : ''}" data-action="read-notif" data-id="${n.id}">
-        <div class="status-ico s-${esc(n.severity)}">${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
-        <div class="row-main"><div class="row-title">${n.read ? '' : '<span class="new-dot" aria-label="Unread"></span>'}${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
+        <div class="status-ico s-${esc(n.severity)}">${n.read ? '' : '<span class="new-dot" role="img" aria-label="Unread"></span>'}${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
+        <div class="row-main"><div class="row-title">${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
         <div class="row-time">${esc(rel(n.created_at))}</div></button>`;
   return demo ? notifTask(n, row, demo) : `<div class="notif-line">${notifTask(n, row, demo)}<details class="snooze"><summary class="btn small ghost icon-btn" aria-label="Snooze ${esc(n.title)}" title="Snooze">${ICON.clock}</summary>
     <div class="snooze-menu" role="group" aria-label="Snooze until"><button class="btn small ghost" data-action="snooze-alert" data-id="${n.id}" data-until="hour">For an hour</button><button class="btn small ghost" data-action="snooze-alert" data-id="${n.id}" data-until="tomorrow">Until 8 am tomorrow</button></div></details></div>`;
@@ -3988,6 +4136,7 @@ function taskReport(t, detail) {
   if (t.note) lines.push('', '## My note', '', t.note);
   const ask = detail?.description ?? t.description;
   if (ask) lines.push('', `## ${t.team ? 'Goal' : 'Instructions'}`, '', ask);
+  lines.push(...standing.reportLines(detail?.standing));
   if (t.team?.stages?.length) {
     lines.push('', '## Steps', '');
     for (const s of t.team.stages) lines.push(`- **${s.label ?? s.role}** (${s.engine_label ?? s.engine}): ${s.status}${s.verdict ? `, ${s.verdict}` : ''}${s.note ? `. ${s.note}` : ''}${s.error ? `. ${s.error}` : ''}`);
@@ -4070,8 +4219,8 @@ function paceText(s, tools) {
   if (p.projected == null) return 'From the 3rd of the month';
   const end = p.month_end.toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const over = tools.filter((t) => t.enabled && t.budget_usd > 0 && paceOf(t.cost_mtd)?.projected > t.budget_usd);
-  const ceil = s.ceiling_usd ? (p.projected > s.ceiling_usd ? `over your ${fmtUsd(s.ceiling_usd)} ceiling` : `within your ${fmtUsd(s.ceiling_usd)} ceiling`) : null;
-  return [`By ${end}, about ${fmtUsd(p.daily)} a day`, ceil, over.length ? `${over.map((t) => t.name).join(', ')} over budget` : null].filter(Boolean).join(' · ');
+  const ceil = s.ceiling_usd ? (p.projected > s.ceiling_usd ? `over ${fmtUsd(s.ceiling_usd)} ceiling` : `within ${fmtUsd(s.ceiling_usd)} ceiling`) : null;
+  return [`${fmtUsd(p.daily)} a day to ${end}`, ceil, over.length ? `${over.map((t) => t.name).join(', ')} over budget` : null].filter(Boolean).join(' · ');
 }
 function paceCls(s, warnAt) {
   const p = paceOf(s.cost_mtd);
@@ -4086,30 +4235,30 @@ function weekFigures(w) {
   const n = (v) => (v == null ? null : v.toLocaleString());
   return [
     ['Work finished', w.completed, p.completed, n, w.failed ? `${w.failed} failed` : 'none failed'],
-    ['Sessions in your AI apps', w.sessions, p.sessions, n, null],
+    ['AI app sessions', w.sessions, p.sessions, n, null],
     ['Automation runs', w.automation_runs, p.automation_runs, n, null],
     ['Your ratings', w.good + w.poor, p.good + p.poor, n, w.good + w.poor ? `${w.good} Good · ${w.poor} Not good` : null],
     ['Tokens', w.tokens, p.tokens, fmtNum, w.busiest_day ? `Busiest: ${shortDay(w.busiest_day.day)}` : null],
     ['Spend reported', w.cost_usd, p.cost_usd, fmtUsd, null],
   ];
 }
-/** "up from 17", "down from $15.90", "same as the week before", or nothing when either week has no figure. */
+/** "up from 17", "down from $15.90", "same as before", or nothing when either week has no figure. */
 function weekChange(cur, prev, fmt) {
   if (cur == null || prev == null) return '';
-  if (cur === prev) return 'same as the week before';
+  if (cur === prev) return 'same as before';
   return `${cur > prev ? 'up' : 'down'} from ${fmt(prev)}`;
 }
 function weekCard(w) {
   const range = `${shortDay(w.from)} to ${shortDay(w.to)}`;
   const figs = weekFigures(w).map(([label, cur, prev, fmt, sub]) => `<div class="week-fig"><span class="faint small">${esc(label)}</span>
       <b class="num">${cur == null ? '<span class="faint">Not reported</span>' : esc(fmt(cur))}</b>
-      <span class="faint small">${esc([sub, weekChange(cur, prev, fmt)].filter(Boolean).join(' · ') || ' ')}</span></div>`).join('');
+      ${[weekChange(cur, prev, fmt), sub].filter(Boolean).map((x) => `<span class="faint small">${esc(x)}</span>`).join('')}</div>`).join('');
   const max = Math.max(1, ...w.by_ai.map((a) => a.completed + a.failed));
   const byAi = w.by_ai.length
     ? `<div class="week-ai"><div class="lineup-label">Who did the work</div>${w.by_ai.map((a) => `<div class="hbar"><span class="min0 ellipsis">${esc(a.label)}</span><div class="bar thin"><i style="width:${(100 * (a.completed + a.failed)) / max}%"></i></div><b class="num">${a.completed}${a.failed ? ` <span class="faint">+ ${a.failed} failed</span>` : ''}</b></div>`).join('')}</div>`
     : '';
   const reason = w.top_reason ? `<p class="small muted">What you said was wrong most: <b>${esc(w.top_reason.label)}</b> (${w.top_reason.n})</p>` : '';
-  return `<section class="card week" aria-labelledby="week-title"><div class="card-head"><h3 id="week-title">Your week</h3><span class="aside">${esc(range)}, next to the 7 days before</span>
+  return `<section class="card week" aria-labelledby="week-title"><div class="card-head"><h3 id="week-title">Your week</h3><span class="aside">${esc(range)}, against the 7 days before</span>
       <button type="button" class="btn small ghost" data-action="copy-week">Copy as Markdown</button></div>
     <div class="week-figs">${figs}</div>${byAi}${reason}</section>`;
 }
@@ -4282,16 +4431,31 @@ function teamTimeline(t) {
   const ask = waiting ? `<div class="callout warn check-ask"><span class="grow"><b>The check is waiting for you.</b> ${esc(waiting.note ?? '')}</span>
       <button class="btn small primary" data-action="check-answer" data-id="${t.id}" data-run="1">${ICON.play}Run the check</button>
       <button class="btn small ghost" data-action="check-answer" data-id="${t.id}" data-run="0">Skip it</button></div>` : '';
+  // Steps skipped one after another for the same reason share a row, so the reason is said once.
+  const stages = [];
+  for (const s of t.team.stages) {
+    const last = stages.at(-1);
+    if (s.status === 'skipped' && !s.error && last?.skips && last.note === s.note) last.skips.push(s);
+    else stages.push(s.status === 'skipped' && !s.error ? { note: s.note, skips: [s] } : s);
+  }
+  const skipRow = ({ note, skips }) => `<li class="tl skipped">
+        <span class="tl-dot">${ICON.chevron}</span>
+        <div class="min0">
+          <div class="tl-head"><span class="tl-skips">${skips.map((s) => `<span><b>${esc(s.label)}</b> ${esc(s.role === 'check' ? 'RunFex runs your command' : s.engine_label)}</span>`).join('')}</span><span class="tl-meta">Skipped</span></div>
+          ${note ? `<div class="faint small">${esc(note)}</div>` : ''}
+          ${skips.map((s) => `<div class="tl-out" id="tl-out-${esc(s.key)}"></div>`).join('')}
+        </div></li>`;
   return `<div class="section"><h4>${ICON.team} ${t.team.mode === 'compare' ? 'Every AI’s answer' : 'The team'}${t.team.check ? ` <span class="faint small">· check <code>${esc(t.team.check)}</code></span>` : ''}</h4>
     ${ask}
-    <ol class="timeline">${t.team.stages.map((s) => {
+    <ol class="timeline">${stages.map((s) => {
+      if (s.skips) return skipRow(s);
       const st = STAGE_STATE[s.status] ?? STAGE_STATE.pending;
       const took = s.started_at && s.finished_at ? ` · ${dur(Date.parse(s.finished_at) - Date.parse(s.started_at))}` : '';
       const verdict = s.status === 'done' && s.verdict
         ? (s.verdict === 'approve' ? 'Approved' : s.verdict === 'pass' ? 'Passed' : s.verdict === 'fail' ? 'Failed' : 'Asked for changes') : st.text;
       // A step that's working shows how long it has been at it, kept up to date while the panel is open.
       const since = s.status === 'running' && s.started_at ? ` · <span data-since="${esc(s.started_at)}">${esc(dur(Date.now() - Date.parse(s.started_at)))}</span>` : '';
-      return `<li class="tl ${s.status}">
+      return `<li class="tl ${esc(s.status)}">
         <span class="tl-dot">${st.icon ? ICON[st.icon] : '<span class="spin"></span>'}</span>
         <div class="min0">
           <div class="tl-head">${s.role === 'check' ? `<span class="logo xs hue-brand">${ICON.check}</span>` : engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.role === 'check' ? 'RunFex runs your command' : s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' || s.verdict === 'fail' || s.status === 'waiting' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
@@ -4418,10 +4582,10 @@ function renderAdd() {
       const l = S.local?.find((x) => x.id === c.id);
       const state = !l ? '<span class="faint small"><span class="spin"></span> Checking this computer…</span>'
         : l.connected_id ? '<span class="state ok">Already connected</span>'
-          : !l.installed ? '<span class="state warn">Not installed yet</span>'
-            : l.signed_in ? `<span class="state ok">Installed and signed in${l.account?.email ? ` as ${esc(l.account.email)}` : ''}</span>` : '<span class="state warn">Installed, not signed in yet</span>';
+          : !l.installed ? '<span class="faint small">Not installed yet</span>'
+            : l.signed_in ? `<span class="state ok">Installed and signed in${l.account?.email ? ` as ${esc(l.account.email)}` : ''}</span>` : '<span class="faint small">Installed, not signed in yet</span>';
       const action = l?.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}" data-action="close">Open</a>` : `<button class="btn small ${l?.installed ? 'primary' : ''}" data-action="connect-local" data-id="${esc(c.id)}" ${l ? '' : 'disabled'}>Connect</button>`;
-      return `<div class="cat-item local">${logo({ ...c, adapter: c.id })}<div class="min0"><b>${esc(c.name)}</b> <span class="faint small">${esc(c.account)}</span><p>${esc(c.description)}</p>${state}</div>${action}</div>`;
+      return `<div class="cat-item local">${logo({ ...c, adapter: c.id })}<div class="min0"><div class="cat-top"><b>${esc(c.name)}</b> <span class="faint small">${esc(c.account)}</span>${state}</div><p>${esc(c.description.replace(' No API key.', ''))}</p></div>${action}</div>`;
     };
     openPanel('Connect a tool', `
       <div class="section"><h4>${ICON.signin} Sign in with your account · no API key</h4><div class="catalog">${S.catalog ? S.catalog.filter((c) => c.kind === 'local').map(localItem).join('') : '<div class="faint small"><span class="spin"></span> Loading…</div>'}</div>
@@ -4576,7 +4740,7 @@ const FORMS = {
     await loadSecurity();
   },
   async '2fa-recovery'(fd) {
-    const r = await api('/api/security/2fa/recovery', { method: 'POST', body: { password: fd.password } });
+    const r = await api('/api/security/2fa/recovery', { method: 'POST', body: { code: fd.code, password: fd.password } });
     S.secForm = null;
     S.secCodes = r.recovery_codes;
     await loadSecurity();
@@ -4617,7 +4781,7 @@ const FORMS = {
     if (fd.passphrase !== fd.confirm) throw new Error('The two passphrases don’t match.');
     let r;
     try {
-      r = await api('/api/cloud-sync/enable', { method: 'POST', body: { passphrase: fd.passphrase, device: fd.device, new_passphrase: fd.new_passphrase === 'on' } });
+      r = await api('/api/cloud-sync/enable', { method: 'POST', body: { password: fd.password, passphrase: fd.passphrase, device: fd.device, new_passphrase: fd.new_passphrase === 'on' } });
     } catch (err) {
       // The copies already there use another passphrase: offer to start over, rather than quietly splitting your computers.
       const over = form.querySelector('[data-mismatch]');
@@ -4639,7 +4803,7 @@ const FORMS = {
     S.cloudBackups = null;
     S.local = null;
     S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
-    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}`);
+    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
     await load({ force: true });
     renderPage();
   },
@@ -4663,7 +4827,7 @@ const FORMS = {
   },
   async automation(fd, form) {
     // An assistant task or an AI team can work in a folder; Ask all gives a text result.
-    const schedule = fd.every === 'manual' ? { every: 'manual' } : fd.every === 'once' ? { every: 'once', date: fd.date, at: fd.at } : { every: fd.every, at: fd.at, day: Number(fd.day) };
+    const schedule = readSchedule(form);
     const body = { name: fd.name, prompt: fd.prompt, mode: fd.mode, folder: fd.mode !== 'compare' ? fd.folder?.trim() || null : null, schedule };
     if ('then_id' in fd) body.then_id = fd.then_id ? Number(fd.then_id) : null;
     const id = form.dataset.id;
@@ -4672,6 +4836,9 @@ const FORMS = {
     toast(a.manual ? 'Saved. Run it from here or with Ctrl+P whenever you need it.' : a.enabled && a.next_run_at ? `Saved. ${S.data.automations_paused ? 'Automations are paused; once resumed, it' : 'It'} runs ${when(a.next_run_at)}` : 'Saved');
     if (S.page !== 'automations') location.hash = '#automations';
     await load({ force: true });
+  },
+  async 'run-blanks'(fd, form) {
+    await runAutomationNow(form.dataset.id, readBlanks(form));
   },
   async 'rename-thread'(fd, form) {
     const r = await api(`/api/assistant/threads/${form.dataset.id}`, { method: 'PATCH', body: { title: fd.title } });
@@ -4767,7 +4934,10 @@ async function onSubmit(e) {
   }
   if (kind === 'ask' || kind === 'chat' || kind === 'ask-tool') {
     const text = String(new FormData(form).get('text') ?? '').trim();
-    if (!text) return;
+    if (!text) {
+      if (kind === 'chat' && S.chat.files?.length) toast('Say what to do with the attached files.');
+      return;
+    }
     if (kind === 'ask') return askAssistant(text);
     if (kind === 'ask-tool') {
       try {
@@ -4780,7 +4950,15 @@ async function onSubmit(e) {
     if (S.chat.streaming) return;
     form.reset();
     autosize($('#chat-input'));
-    return sendChat(text).catch((err) => toast(err.message, true));
+    const files = S.chat.files ?? [];
+    S.chat.files = [];
+    CHAT.redrawFiles();
+    return sendChat(text, { files }).catch((err) => {
+      // The conversation couldn't even be started: nothing was sent.
+      Object.assign(S.chat, { files, draft: text });
+      renderChat();
+      toast(err.message, true);
+    });
   }
   const btn = form.querySelector('button[type="submit"]');
   const errEl = form.querySelector('[data-error]');
@@ -4789,7 +4967,7 @@ async function onSubmit(e) {
   if (btn) {
     btn.disabled = true;
     btn.textContent = kind === 'add-tool' || kind === 'secret' ? 'Testing connection…' : kind === 'login' ? 'Signing in…' : kind === 'setup' ? 'Creating account…' : kind === 'verify' ? 'Verifying…'
-      : kind === 'cloud-on' ? 'Encrypting and uploading…' : kind === 'cloud-restore' ? 'Restoring…' : kind === 'runner-link' ? 'Opening your browser…' : 'Saving…';
+      : kind === 'cloud-on' ? 'Encrypting and uploading…' : kind === 'cloud-restore' ? 'Restoring…' : kind === 'runner-link' ? 'Opening your browser…' : kind === 'run-blanks' ? 'Starting…' : 'Saving…';
   }
   try {
     await FORMS[kind](Object.fromEntries(new FormData(form)), form);
@@ -5077,6 +5255,8 @@ const ACTIONS = {
   'new-chat'() {
     S.chat.thread = null;
     S.chat.draft = '';
+    S.chat.files = [];
+    if ($('#chat-input')) $('#chat-input').value = ''; // the side panel keeps what's typed across a redraw
     renderChat();
     $('#chat-input')?.focus();
   },
@@ -5093,9 +5273,25 @@ const ACTIONS = {
     toast('Conversation deleted');
     renderChat();
   },
+  ...CHAT.actions,
+  'ask-again': (el) => sendChat('', { again: el.dataset.engine }),
+  async 'pin-chat'() {
+    const th = S.chat.thread;
+    if (!th) return;
+    const r = await api(`/api/assistant/threads/${th.id}`, { method: 'PATCH', body: { pinned: !th.pinned } });
+    th.pinned = r.pinned;
+    const entry = S.chat.threads.find((x) => x.id === r.id);
+    if (entry) entry.pinned = r.pinned;
+    S.palThreads = null;
+    S.chat.draft = $('#chat-input')?.value ?? S.chat.draft;
+    renderChat();
+    $('[data-action="pin-chat"]')?.focus();
+    toast(r.pinned ? 'Pinned. It’s listed first and never cleaned up.' : 'Unpinned');
+  },
   async 'stop-chat'() {
     if (S.chat.thread) await api(`/api/assistant/threads/${S.chat.thread.id}/stop`, { method: 'POST' });
   },
+  ...months.actions,
   'usage-csv'() {
     // One row per tool per day for the last 30 days. Empty cells mean the tool didn't report that figure.
     const d = S.data;
@@ -5151,7 +5347,7 @@ const ACTIONS = {
     S.pendingRestore = null;
     S.local = null;
     S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
-    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}`);
+    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${standing.restoredNote(r)}`);
     await load({ force: true });
     renderPage();
   },
@@ -5486,11 +5682,11 @@ const ACTIONS = {
     if (a) openAutomation(a);
   },
   async 'run-automation'(el) {
+    // A prompt with blanks asks for them first.
+    const a = S.data.automations?.find((x) => x.id === Number(el.dataset.id));
+    if (a?.blanks?.length) return openPanel(`Run ${a.name}`, runBlanksForm(a, { esc, ICON }), { center: true });
     el.disabled = true;
-    const r = await api(`/api/automations/${el.dataset.id}/run`, { method: 'POST' });
-    toast(r.status === 'queued' ? 'Queued. It starts when a running task finishes.' : 'Started. Follow it in Tasks.');
-    await load({ force: true });
-    if (r.task_id) openTask(r.task_id);
+    await runAutomationNow(el.dataset.id);
   },
   'delete-automation'(el) {
     S.confirmAuto = Number(el.dataset.id);
@@ -6059,6 +6255,11 @@ const ACTIONS = {
   },
 };
 
+// Standing instructions and "New task here" (features/instructions.js).
+const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
+Object.assign(ACTIONS, standing.actions);
+Object.assign(FORMS, standing.forms);
+
 async function onClick(e) {
   const pal = e.target.closest('[data-pal]');
   if (pal) {
@@ -6114,6 +6315,11 @@ async function onChange(e) {
     $(`[data-action-change="${act}"]`)?.focus();
     return;
   }
+  if (act === 'chat-files') {
+    const picked = [...el.files];
+    el.value = '';
+    return CHAT.add(picked);
+  }
   if (act === 'pick-thread') {
     if (el.value) openThread(el.value).catch((err) => toast(err.message, true));
     return;
@@ -6140,6 +6346,7 @@ async function onChange(e) {
         <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
         It has ${plural(b.integrations?.length ?? 0, 'tool')}, ${plural(b.tasks?.length ?? 0, 'task')} and ${plural(b.assistant_threads?.length ?? 0, 'conversation')}.
         They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
+        ${standing.restoreNote(b.standing)}
         <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
         <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
     } catch (err) {
@@ -6179,10 +6386,8 @@ async function onChange(e) {
     return;
   }
   if ('autoEvery' in el.dataset) {
-    $('#au-day-field').hidden = el.value !== 'week';
-    $('#au-date-field').hidden = el.value !== 'once';
-    $('#au-at-field').hidden = el.value === 'manual';
-    $('#au-at-label').textContent = el.value === 'hour' ? 'Minutes past the hour' : 'At';
+    syncScheduleFields(el.form);
+    $('#au-found').innerHTML = blanksNote($('#au-prompt').value, el.value, { esc });
     return;
   }
   if ('desktopQuiet' in el.dataset) {
@@ -6303,6 +6508,7 @@ async function boot() {
       $('#content')?.scrollTo(0, 0);
     });
     document.addEventListener('click', onClick);
+    window.addEventListener('resize', fitTabs);
     // The tab strip has no scrollbar; the mouse wheel scrolls it sideways, like an editor's tabs.
     document.addEventListener('wheel', (e) => {
       const tabs = e.target.closest?.('.wb-tabs');
@@ -6317,6 +6523,7 @@ async function boot() {
       closeTab(tab.querySelector('[data-action="close-tab"]').dataset.key);
     });
     document.addEventListener('submit', onSubmit);
+    CHAT.listen();
     document.addEventListener('change', onChange);
     // An open Snooze menu closes when you click elsewhere or press Escape.
     const closeSnooze = (keep) => document.querySelectorAll('details.snooze[open]').forEach((x) => x !== keep && x.removeAttribute('open'));
@@ -6352,6 +6559,7 @@ async function boot() {
         return searchInside();
       }
       if (e.target.id === 'chat-input') autosize(e.target);
+      else if (e.target.id === 'au-prompt') $('#au-found').innerHTML = blanksNote(e.target.value, $('#au-every').value, { esc });
       else if (e.target.id === 'tt-folder') refreshLineup();
       else if (e.target.id === 'tt-check') e.target.dataset.typed = '1';
       else if (e.target.dataset?.route) previewRoute(e.target);

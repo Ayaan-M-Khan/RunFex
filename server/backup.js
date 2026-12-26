@@ -2,20 +2,26 @@
  * Backups of your data as one JSON file, and restoring from one.
  *
  * Included: settings, your tools (names, budgets, on/off), usage you logged or your scripts reported, tasks and their
- * results (with the files they changed in their folders), assistant conversations, alerts and automations. Left out on purpose: your password, API keys and ingest tokens (so a
+ * results (with the files they changed in their folders), assistant conversations, alerts, automations and standing
+ * instructions. Left out on purpose: your password, API keys and ingest tokens (so a
  * backup file is safe to keep anywhere), and anything the app reads again on its own (synced API usage, usage and
  * sessions from AI apps on this computer).
  */
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
-import { HttpError, NOTE_MAX, nowIso, storedTags } from './util.js';
+import { COUNT_MAX, HttpError, NOTE_MAX, cleanCount, isNetworkPath, nowIso, storedTags } from './util.js';
 import { cleanSchedule, setChain } from './automations.js';
+import { savedValues } from './blanks.js';
 import { cleanFolder } from './team.js';
+import { TASK_STATUSES } from './ingest.js';
+import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
+import { restoredThread } from './attachments.js';
 import { restoredSettings } from './settings-rules.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
 export const BACKUP_FORMAT = 'ai-command-center-backup';
+const COUNTS = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens', 'requests'];
 const KEPT_USAGE_SOURCES = ['manual', 'webhook', 'app'];
 
 export function makeBackup(appVersion = null) {
@@ -35,7 +41,8 @@ export function makeBackup(appVersion = null) {
     ratings: db.prepare('SELECT * FROM ratings ORDER BY at').all(),
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
-    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, created_at FROM automations ORDER BY id').all(),
+    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, created_at FROM automations ORDER BY id').all(),
+    standing: backupStanding(),
   };
 }
 
@@ -44,7 +51,58 @@ const arr = (v, name) => {
   if (!Array.isArray(v)) throw new HttpError(400, `This backup’s ${name} isn’t a list.`);
   return v;
 };
-const cols = (table) => new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+const cols = (table) => new Map(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => [c.name, c.type]));
+
+/** A value as its column holds it: SQLite would keep text in a number column, and the app shows numbers as they are. */
+function fits(type, v) {
+  if (v === undefined || v === null) return null;
+  if (type === 'INTEGER' || type === 'REAL') {
+    const n = typeof v === 'boolean' ? Number(v) : v;
+    // Past this SQLite's numbers can't be read back exactly, and reading them fails.
+    return typeof n === 'number' && Math.abs(n) <= 1e15 ? n : null;
+  }
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
+}
+
+const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
+
+const STAGE_STATUSES = ['pending', 'running', 'waiting', 'done', 'failed', 'skipped'];
+
+/** A restored task's detail, with steps the app can show, and without a folder on a network server the backup names. */
+function restoredDetail(v, shown, kind) {
+  let d;
+  try {
+    d = typeof v === 'string' ? JSON.parse(v) : v;
+  } catch {
+    return null;
+  }
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  const out = { ...d };
+  // Run again, a restored task does what its description shows you, not something else the file holds.
+  if (out.goal !== undefined) out.goal = shown.replace(/\n\nFolder: [^\n]*$/, '');
+  if (out.previous) out.previous = { task_id: Number.isSafeInteger(out.previous.task_id) ? out.previous.task_id : null, name: String(out.previous.name ?? '').slice(0, 80) };
+  for (const k of ['mode', 'folder', 'access', 'why', 'handoff']) if (out[k] != null && typeof out[k] !== 'string') out[k] = null;
+  if (isNetworkPath(out.folder)) out.folder = null;
+  if (out.stages !== undefined || kind === 'team') {
+    out.stages = (Array.isArray(out.stages) ? out.stages : []).filter((x) => x && typeof x === 'object' && typeof x.key === 'string')
+      .map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([, y]) => typeof y === 'string' || typeof y === 'boolean')), status: STAGE_STATUSES.includes(x.status) ? x.status : 'skipped' }));
+  }
+  return JSON.stringify(out);
+}
+
+/** A restored conversation's messages, marked as coming from a file so they never count as words you typed here. */
+function restoredMessages(v) {
+  let list;
+  try {
+    list = typeof v === 'string' ? JSON.parse(v) : v;
+  } catch {
+    list = null;
+  }
+  const block = (x) => x && typeof x === 'object' && typeof x.type === 'string' && (x.type !== 'text' || typeof x.text === 'string');
+  return JSON.stringify((Array.isArray(list) ? list : [])
+    .filter((m) => m && ['user', 'assistant'].includes(m.role) && ((m.role === 'user' && typeof m.content === 'string') || (Array.isArray(m.content) && m.content.every(block))))
+    .map((m) => ({ ...m, imported: true })));
+}
 
 /** Copies only the columns this version of the app has, so a backup from an older or newer version still loads. */
 function insertRows(table, rows, skip = []) {
@@ -55,7 +113,7 @@ function insertRows(table, rows, skip = []) {
     const keys = Object.keys(r).filter((k) => have.has(k) && !skip.includes(k));
     if (!keys.length) continue;
     db.prepare(`INSERT OR IGNORE INTO ${table}(${keys.join(', ')}) VALUES(${keys.map(() => '?').join(', ')})`).run(
-      ...keys.map((k) => (r[k] !== null && typeof r[k] === 'object' ? JSON.stringify(r[k]) : r[k])),
+      ...keys.map((k) => fits(have.get(k), r[k])),
     );
   }
 }
@@ -109,7 +167,7 @@ function restoreRatings(rows, now) {
 export function restoreBackup(b, { keep = [] } = {}) {
   if (!b || typeof b !== 'object' || b.format !== BACKUP_FORMAT) throw new HttpError(400, 'That file isn’t a RunFex backup.');
   if (b.version !== 1) throw new HttpError(400, 'This backup was made by a newer version of RunFex. Update the app first.');
-  const integrations = arr(b.integrations, 'tools').filter((i) => i && Number.isInteger(i.id) && adapters[i.adapter]);
+  const integrations = arr(b.integrations, 'tools').filter((i) => i && Number.isInteger(i.id) && i.id > 0 && i.id <= COUNT_MAX && Object.hasOwn(adapters, i.adapter));
   const counts = { tools: integrations.length, tasks: arr(b.tasks, 'tasks').length, conversations: arr(b.assistant_threads, 'conversations').length };
 
   tx(() => {
@@ -138,7 +196,8 @@ export function restoreBackup(b, { keep = [] } = {}) {
       db.prepare("UPDATE integrations SET secret_enc = ?, secret_hint = ?, status = 'pending', last_error = NULL WHERE id = ?").run(encrypt(k.secret, id), k.secret_hint ?? null, id);
     }
     const ids = new Set(integrations.map((i) => i.id));
-    insertRows('usage_daily', arr(b.usage_daily, 'usage').filter((u) => ids.has(u.integration_id) && KEPT_USAGE_SOURCES.includes(u.source)));
+    insertRows('usage_daily', arr(b.usage_daily, 'usage').filter((u) => ids.has(u.integration_id) && KEPT_USAGE_SOURCES.includes(u.source) && /^\d{4}-\d\d-\d\d$/.test(u.day))
+      .map((u) => ({ ...u, ...Object.fromEntries(COUNTS.filter((k) => k in u).map((k) => [k, cleanCount(u[k])])) })));
     const tasks = arr(b.tasks, 'tasks').filter((t) => ids.has(t.integration_id) && t.kind !== 'session');
     // A task that was running when the backup was made isn't running now.
     // A pin is 1 or nothing, and a note is text of at most NOTE_MAX characters, whatever the file says.
@@ -150,10 +209,14 @@ export function restoreBackup(b, { keep = [] } = {}) {
       try {
         const summary = typeof t.changes === 'string' ? JSON.parse(t.changes) : t.changes;
         if (summary && typeof summary === 'object' && !Array.isArray(summary)) {
-          changes = JSON.stringify({ ...summary, imported: true, new_dirs: [] });
+          changes = JSON.stringify({
+            ...summary, files: count(summary.files), added: count(summary.added), removed: count(summary.removed), more: count(summary.more),
+            put_back: summary.put_back ? { at: String(summary.put_back.at ?? ''), files: count(summary.put_back.files) } : undefined,
+            imported: true, new_dirs: [],
+          });
         }
       } catch { /* malformed history has no filesystem authority */ }
-      return { ...t, changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null };
+      return { ...t, status: TASK_STATUSES.includes(t.status) ? t.status : 'failed', detail: restoredDetail(t.detail, typeof t.description === 'string' ? t.description : '', t.kind), changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null, standing: packStanding(taskStanding(t.standing)) };
     };
     insertRows('tasks', tasks.map((t) => clean(t.status === 'running' || t.status === 'queued'
       ? { ...t, status: 'failed', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
@@ -162,7 +225,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
     insertRows('task_progress', arr(b.task_progress, 'progress').filter((p) => taskIds.has(p.task_id)));
     // Never what Put back writes: a restored task's changes can be read, not put back.
     insertRows('task_changes', arr(b.task_changes, 'changes').filter((c) => c && taskIds.has(c.task_id)), ['after_hash', 'before_text']);
-    insertRows('assistant_threads', arr(b.assistant_threads, 'conversations'));
+    insertRows('assistant_threads', arr(b.assistant_threads, 'conversations').filter((t) => t && typeof t === 'object').map((t) => restoredThread({ ...t, messages: restoredMessages(t.messages) })));
     restoreRatings(arr(b.ratings, 'ratings'), now);
     insertRows('notifications', arr(b.notifications, 'alerts'));
     db.prepare('DELETE FROM automations').run();
@@ -179,13 +242,13 @@ export function restoreBackup(b, { keep = [] } = {}) {
         let folder = null;
         if (a.mode !== 'compare' && typeof a.folder === 'string' && a.folder.trim()) {
           try {
-            folder = cleanFolder(a.folder) ? a.folder : null;
+            folder = !isNetworkPath(a.folder) && cleanFolder(a.folder) ? a.folder : null;
           } catch {
             folder = null;
           }
         }
-        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 0, NULL, ?)')
-          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, JSON.stringify(schedule), a.created_at ?? now);
+        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, blank_values, created_at) VALUES(?, ?, ?, ?, ?, 0, NULL, ?, ?)')
+          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, JSON.stringify(schedule), JSON.stringify(savedValues(a.blank_values, String(a.prompt).slice(0, 4000))), a.created_at ?? now);
         if (Number.isInteger(a.id)) newId.set(a.id, Number(lastInsertRowid));
         if (Number.isInteger(a.then_id)) chains.push([Number(lastInsertRowid), a.then_id]);
       } catch {
@@ -205,10 +268,11 @@ export function restoreBackup(b, { keep = [] } = {}) {
       const s = restoredSettings(getSettings(), b.settings);
       setRaw('settings', s);
     }
+    counts.instructions = restoreStanding(b.standing);
     setRaw('summary_cache', undefined);
     setRaw('summary_ai_attempt', undefined);
   });
   forgetRatings(); // routing uses the restored ratings (and settings) from now on
-  addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations`);
+  addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations${counts.instructions ? ', with standing instructions' : ''}`);
   return counts;
 }

@@ -44,12 +44,13 @@ export function createApp({ loopbackOnly = true } = {}) {
     if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );
     next();
   });
 
-  app.use('/api/restore', express.json({ limit: '64mb' })); // backups can be large; everything else stays small
+  // Backups can be large, so only someone signed in may send one; everything else stays small.
+  app.use('/api/restore', requireAuth, express.json({ limit: '64mb' }));
   app.use('/api', express.json({ limit: '256kb' }));
 
   // Browsers can't send a custom header cross-site without CORS preflight, which this server never grants.

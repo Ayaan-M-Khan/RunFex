@@ -54,6 +54,8 @@ function explain(err) {
   return err;
 }
 
+const MAX_ROWS = 200_000; // 200 pages of 1,000
+const SYNC_LIMIT_MS = 5 * 60_000;
 // Usage reports answer quickly; a stuck request gives up after a minute instead of the SDK's 10.
 const client = (apiKey) => new Anthropic({ apiKey, maxRetries: 2, timeout: 60_000 });
 
@@ -98,14 +100,26 @@ export default {
       rows.set(k, cur);
     };
     let dataRefreshedAt = null;
+    // A real report is a few pages; one that never ends must not hold up every other sync.
+    let left = MAX_ROWS;
+    const deadline = Date.now() + SYNC_LIMIT_MS;
+    const eachRow = async (page, take) => {
+      for (let p = page; ;) {
+        for (const row of p.getPaginatedItems()) take(row);
+        left -= Math.max(1000, p.getPaginatedItems().length);
+        if (!p.hasNextPage()) return;
+        if (left <= 0 || Date.now() > deadline) throw new AdapterError('Anthropic’s usage report didn’t end. It will retry on the next sync.');
+        p = await p.getNextPage();
+      }
+    };
     try {
       for (const w of queryWindows(since)) {
         const params = { ...w, group_by: ['model'], limit: 1000 };
         const usage = await c.beta.organization.analytics.usage.list(params);
         dataRefreshedAt = usage.data_refreshed_at ?? dataRefreshedAt;
-        for await (const row of usage) add(mapUsageRow(row));
+        await eachRow(usage, (row) => add(mapUsageRow(row)));
         const cost = await c.beta.organization.analytics.cost.list(params);
-        for await (const row of cost) add(mapCostRow(row));
+        await eachRow(cost, (row) => add(mapCostRow(row)));
       }
     } catch (err) {
       throw explain(err);

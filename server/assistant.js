@@ -12,8 +12,11 @@ import { claudeClient, claudeErrorMessage, isAbort, recordUsage, MODEL } from '.
 import { chooseEngine, listEngines } from './engine-list.js';
 import { classify, logRoute, routeTask } from './router.js';
 import { engineHasTools, runCliEngine } from './engines.js';
-import { FAKE_CALLS } from './adapters/local.js';
+import { standingFor, withStanding } from './standing.js';
 import { replyRatings, saveReplyRating } from './ratings.js';
+import { adapters } from './adapters/index.js';
+import { ARG_LIMIT, FAKE_CALLS, argLength } from './adapters/local.js';
+import { FILES_NOTE, blockSize, earlierFiles, filesOf, leftOutNote, pickEarlier, withFiles } from './attachments.js';
 
 /** For engines that can't call the app's functions: what they'd otherwise look up, as read-only text. */
 export const NO_TOOLS_NOTE = `In this conversation you can't call the app's functions. A snapshot of the dashboard comes with the message: answer from it. You can't change budgets, sync tools or start tasks; if asked, say so and suggest doing it in the app or switching the assistant (Settings → Assistant) to an AI that can. Don't run commands or touch files.`;
@@ -31,7 +34,7 @@ export function dashboardSnapshot() {
 import { HttpError, nowIso } from './util.js';
 
 const MAX_TURNS = 16;
-const MAX_THREADS = 50;
+const MAX_THREADS = 50; // besides the ones you pinned
 const running = new Map(); // thread id -> AbortController
 
 /** Added for CLI engines, which otherwise know they are a coding agent on someone's computer. */
@@ -58,14 +61,16 @@ function threadRow(id) {
 }
 
 export function listThreads() {
-  return db.prepare('SELECT id, title, updated_at FROM assistant_threads ORDER BY updated_at DESC LIMIT ?').all(MAX_THREADS);
+  return db.prepare(`SELECT id, title, updated_at, pinned FROM assistant_threads
+    WHERE pinned = 1 OR id IN (SELECT id FROM assistant_threads WHERE pinned IS NULL ORDER BY updated_at DESC LIMIT ?)
+    ORDER BY pinned IS NULL, updated_at DESC`).all(MAX_THREADS).map((t) => ({ ...t, pinned: t.pinned === 1 }));
 }
 
 export function createThread() {
   const now = nowIso();
   const { lastInsertRowid } = db.prepare("INSERT INTO assistant_threads(title, messages, created_at, updated_at) VALUES('New conversation', '[]', ?, ?)").run(now, now);
-  db.prepare('DELETE FROM assistant_threads WHERE id NOT IN (SELECT id FROM assistant_threads ORDER BY updated_at DESC LIMIT ?)').run(MAX_THREADS);
-  return { id: Number(lastInsertRowid), title: 'New conversation', updated_at: now, items: [], busy: false };
+  db.prepare('DELETE FROM assistant_threads WHERE pinned IS NULL AND id NOT IN (SELECT id FROM assistant_threads WHERE pinned IS NULL ORDER BY updated_at DESC LIMIT ?)').run(MAX_THREADS);
+  return { id: Number(lastInsertRowid), title: 'New conversation', updated_at: now, pinned: false, items: [], busy: false };
 }
 
 export function deleteThread(id) {
@@ -80,6 +85,14 @@ export function renameThread(id, title) {
   const r = db.prepare('UPDATE assistant_threads SET title = ? WHERE id = ?').run(name, Number(id));
   if (!r.changes) throw new HttpError(404, 'That conversation no longer exists.');
   return { ok: true, id: Number(id), title: name };
+}
+
+/** Pins a conversation (listed first, never cleaned up) or unpins it. */
+export function pinThread(id, pinned) {
+  if (typeof pinned !== 'boolean') throw new HttpError(400, 'Say whether to pin the conversation.');
+  const r = db.prepare('UPDATE assistant_threads SET pinned = ? WHERE id = ?').run(pinned ? 1 : null, Number(id));
+  if (!r.changes) throw new HttpError(404, 'That conversation no longer exists.');
+  return { ok: true, id: Number(id), pinned };
 }
 
 // Placeholders the app writes when a reply stops early: not something an AI wrote, so not something to rate.
@@ -101,6 +114,33 @@ function turnsOf(messages, fallbackEngine) {
     }
   }
   return out;
+}
+
+/**
+ * "Ask another AI": the message being asked again, and who has answered it so far. Asking again is stored as a turn of
+ * its own, the same text marked `again` (the AI asked), so roles still alternate, turns still count from 0 and every
+ * rating stays with its reply. Throws when there's nothing to ask again, or that AI has already answered.
+ */
+function askedAgain(row, messages, engineId) {
+  let at = messages.length - 1;
+  while (at >= 0 && (!isPerson(messages[at]) || messages[at].again)) at -= 1;
+  const first = messages.slice(0, Math.max(at, 0)).filter(isPerson).length;
+  const turns = turnsOf(messages, row.engine).slice(first);
+  if (at < 0 || !turns.at(-1)?.said) throw new HttpError(400, 'There’s no reply yet to ask another AI about.');
+  if (turns.some((t) => t.said && t.engine === engineId)) throw new HttpError(400, 'That AI has already answered this message.');
+  // Whether an answer already changed something (a budget set, a task started), so asking again doesn't do it twice.
+  const after = messages.slice(at + 1);
+  const failed = new Set(after.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_result' && b.is_error).map((b) => b.tool_use_id));
+  const acted = after.some((m) => m.role === 'assistant' && m.content.some((b) => b.type === 'tool_use' && !failed.has(b.id) && ACTION_TOOLS.some((t) => t.name === b.name)));
+  return { at, text: messages[at].content, files: filesOf(messages[at]), acted, imported: messages[at].imported === true };
+}
+
+/** The same checks before streaming starts, for a readable error. */
+export function checkAgain(id, engineId) {
+  if (!engineId || engineId === 'auto') throw new HttpError(400, 'Choose which AI to ask.');
+  const row = threadRow(id);
+  if (running.has(row.id)) throw new HttpError(409, 'The assistant is still answering in this conversation.');
+  askedAgain(row, JSON.parse(row.messages), engineId);
 }
 
 /** Turns the stored API transcript into what the chat shows: user text, Claude's text and the actions it took. */
@@ -126,7 +166,8 @@ export function threadView(id) {
         turn += 1;
       }
       const textBlocks = typeof m.content === 'string' ? [m.content] : m.content.filter((b) => b.type === 'text').map((b) => b.text);
-      if (textBlocks.length) items.push({ role: 'user', text: textBlocks.join('\n'), ...(m.route ? { route: m.route } : {}) });
+      if (textBlocks.length) items.push({ role: 'user', text: textBlocks.join('\n'), ...(m.route ? { route: m.route } : {}),
+        ...(m.again ? { again: m.again } : {}), ...(filesOf(m).length ? { files: filesOf(m).map((f) => ({ name: f.name, size: f.size })) } : {}) });
       continue;
     }
     const by = m.engine ?? row.engine ?? null;
@@ -149,7 +190,7 @@ export function threadView(id) {
   } catch {
     route = null;
   }
-  return { id: row.id, title: row.title, updated_at: row.updated_at, engine: row.engine ?? null, route, items, ratings: replyRatings(row.id), busy: running.has(row.id) };
+  return { id: row.id, title: row.title, updated_at: row.updated_at, pinned: row.pinned === 1, engine: row.engine ?? null, route, items, ratings: replyRatings(row.id), busy: running.has(row.id) };
 }
 
 /**
@@ -167,6 +208,62 @@ export function rateReply(id, { turn, value, reason = null }) {
   return { ok: true, ratings: saveReplyRating(row.id, turn, { engine: t.engine, category, value, reason }) };
 }
 
+const againLine = (m) => `(I had another AI, ${listEngines().find((e) => e.id === m.again)?.label ?? m.again}, answer the same message too.)`;
+
+/** The conversation so far as the Claude API takes it: only role and content, with the files that still fit. */
+function apiMessages(messages) {
+  const kept = pickEarlier(messages);
+  return messages.map((m) => {
+    if (!isPerson(m)) return { role: m.role, content: m.content };
+    if (m.again) return { role: 'user', content: againLine(m) };
+    const files = filesOf(m);
+    return { role: 'user', content: withFiles(m.content, files.filter((f) => kept.has(f)), { left: files.filter((f) => !kept.has(f)) }) };
+  });
+}
+
+// AI apps that take their prompt on the command line hold far less than the others (adapters/local.js).
+const takesArgument = (engineId) => Boolean(adapters[engineId]?.engine?.argPrompt);
+/** The room such an app has for a prompt after its instructions, with some to spare for what its adapter adds. */
+const argRoom = (system) => ARG_LIMIT - argLength(system) - 400;
+
+/** Cuts text to fit `room`, keeping its start (a snapshot) or its end (a conversation), and says so. */
+function fitted(text, room, keepEnd = false) {
+  if (argLength(text) <= room) return text;
+  for (let n = Math.min(text.length, Math.max(0, room)); n > 200; n = Math.floor(n * 0.85)) {
+    const out = keepEnd ? `[earlier messages left out]\n…${text.slice(-n)}` : `${text.slice(0, n)}…\n[the rest is left out for length]`;
+    if (argLength(out) <= room) return out;
+  }
+  return '[left out for length]';
+}
+
+/** One prompt for a CLI engine: the dashboard (when it can't call functions), the conversation, its files, the message. */
+function cliPrompt({ engine, system, history, text, files, snapshot }) {
+  const ask = withFiles(text, files, { heading: 'The person’s new message:' });
+  let earlier = history.length ? transcriptText(history) : '';
+  let shot = snapshot;
+  const build = (attached) => {
+    let out = earlier ? `Earlier in this conversation:\n\n${earlier}${attached ? `\n\n${attached}` : ''}\n\n---\n\n${files.length ? ask : `The person’s new message:\n${text}`}` : ask;
+    if (shot) out = `Dashboard snapshot (read-only, taken just now):\n${shot}\n\n---\n\n${out}`;
+    return out;
+  };
+  if (!takesArgument(engine.id)) return build(earlierFiles(history));
+  const room = argRoom(system);
+  // Earlier files go only where there's room to spare, after the note that names the ones left out.
+  const old = history.flatMap(filesOf);
+  const names = old.length ? argLength(leftOutNote(old)) + 100 : 0;
+  if (files.length) {
+    // The files on this message go whole or not at all; the conversation and the snapshot make way for them.
+    const rest = room - argLength(ask) - names - 400;
+    if (rest < 0) {
+      const others = listEngines().some((e) => e.ready && !takesArgument(e.id));
+      throw new HttpError(400, `${engine.label} can only take about ${Math.floor(room / 1000)},000 characters in one message, which these files are over. ${others ? 'Pick another AI, or attach' : 'Attach'} less.`);
+    }
+    if (earlier) earlier = fitted(earlier, shot ? Math.floor(rest * 0.5) : rest, true);
+    if (shot) shot = fitted(shot, rest - (earlier ? argLength(earlier) : 0));
+  }
+  return build(earlierFiles(history, room - argLength(build('')) - names, blockSize(argLength)));
+}
+
 /** The conversation so far as plain text, for engines that take one prompt per reply. */
 function transcriptText(messages, limit = 12_000) {
   const lines = [];
@@ -174,7 +271,8 @@ function transcriptText(messages, limit = 12_000) {
     const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
     const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
     if (m.role === 'user') {
-      if (text) lines.push(`Person: ${text}`);
+      if (m.again) lines.push(`Person: ${againLine(m)}`);
+      else if (text) lines.push(`Person: ${text}${filesOf(m).length ? `\n[attached: ${filesOf(m).map((f) => f.name).join(', ')}]` : ''}`);
       continue;
     }
     const acts = blocks.filter((b) => b.type === 'tool_use' || b.type === 'server_tool_use').map((b) => labelFor(b.name, b.input));
@@ -249,42 +347,56 @@ export function stopThread(id) {
 }
 
 /** Sends one message and streams the reply. Keeps going after the browser disconnects, so the reply is saved either way. */
-export async function sendMessage(id, text, emit, { engine: engineId, tried = [], handoff = null } = {}) {
+export async function sendMessage(id, text, emit, { engine: engineId, tried = [], handoff = null, files = [], again = false } = {}) {
   const row = threadRow(id);
   if (running.has(row.id)) throw new HttpError(409, 'The assistant is still answering in this conversation.');
   const messages = JSON.parse(row.messages);
+  // Asking another AI the last message again: the same text and files, answered as if for the first time.
+  const repeat = again ? askedAgain(row, messages, engineId) : null;
+  if (repeat) ({ text, files } = repeat);
+  // Your standing instructions come with it: the general ones, since a conversation has no folder.
+  const system = `${withStanding(SYSTEM, standingFor())}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.${files.length || messages.some((m) => filesOf(m).length) ? `\n\n${FILES_NOTE}` : ''}${!repeat ? ''
+    : `\n\nAnother AI has already answered the person’s message, and they want your own answer as well. Answer it afresh, without guessing at what the other one said.${repeat.acted ? ' What it asked to change has already been done, so in this answer look things up but change nothing.' : ''}`}`;
+  // On Automatic, files too long for an AI app's command line go to one that can take them, when there is one.
+  const cramped = !files.length ? [] : listEngines().filter((e) => e.ready && takesArgument(e.id) && argLength(withFiles(text, files)) > argRoom(`${system}\n\n${NO_TOOLS_NOTE}`) - 800).map((e) => e.id);
+  const skip = listEngines().some((e) => e.ready && !cramped.includes(e.id) && !tried.includes(e.id)) ? [...tried, ...cramped] : tried;
   // On Automatic, each new piece of work goes to the AI best suited to it: building to Claude Code, debugging to Codex
   // or Gemini, git to GitHub Copilot. A conversation stays with the AI already answering when that AI is about as good
   // for the new message, or the message is a quick follow-up, so it doesn't hop between AIs for "thanks".
   const auto = (engineId ?? getSettings().assistant_engine ?? 'auto') === 'auto';
-  const current = auto && messages.length && row.engine ? listEngines().find((e) => e.id === row.engine && e.ready) ?? null : null;
+  const current = auto && messages.length && row.engine ? listEngines().find((e) => e.id === row.engine && e.ready && !skip.includes(e.id)) ?? null : null;
   let engine = null;
   let route = null;
   if (current && !tried.length) {
     const kind = classify(text).category;
-    const r = kind === 'quick' || kind === 'general' ? null : routeTask(text, { needsTools: true });
+    const r = kind === 'quick' || kind === 'general' ? null : routeTask(text, { needsTools: true, exclude: skip });
     const mine = r?.ranking.find((x) => x.id === current.id);
     if (!r || (mine && mine.score >= r.ranking[0].score * 0.9)) engine = current;
     else engine = { ...r.engine, route: { category: r.category, label: r.label, why: r.why } };
   } else {
     // `tried`: AIs this message already went to that couldn't take it (see the hand-over below).
-    engine = chooseEngine(engineId, { text, needsTools: true, exclude: tried });
+    engine = chooseEngine(engineId, { text, needsTools: true, exclude: skip });
   }
+  const before = messages.length;
+  const history = messages.slice(0, repeat ? repeat.at : before);
+  // Built first: files this AI can't take are refused before anything is logged or saved.
+  const hasTools = engine.kind !== 'cli' || engineHasTools(engine.id);
+  const cliSystem = `${system}\n\n${hasTools ? CLI_NOTE : NO_TOOLS_NOTE}`;
+  const prompt = engine.kind !== 'cli' ? null
+    : cliPrompt({ engine, system: cliSystem, history, text, files, snapshot: hasTools ? '' : dashboardSnapshot() });
   if (engine.route) {
     logRoute('chat', { engine, category: engine.route.category, why: engine.route.why }, text);
     route = { engine: engine.id, engine_label: engine.label, category: engine.route.category, category_label: engine.route.label, why: engine.route.why,
       from: current && current.id !== engine.id ? current.label : null, ...(handoff ? { handoff } : {}) };
     emit({ type: 'route', ...route });
   }
-  const before = messages.length;
-  const history = messages.slice();
-  messages.push({ role: 'user', content: text, ...(route ? { route } : {}) });
+  messages.push({ role: 'user', content: text, ...(route ? { route } : {}), ...(repeat ? { again: engine.id, ...(repeat.imported ? { imported: true } : {}) } : files.length ? { files } : {}) });
   const title = row.title === 'New conversation' ? text.replace(/\s+/g, ' ').trim().slice(0, 70) : row.title;
 
   // Only what the person typed counts as their words (tool results come back as user turns too, as arrays).
-  const personTexts = messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content);
-  const tools = toolsForConversation([...READ_TOOLS, ...ACTION_TOOLS], personTexts);
-  const system = `${SYSTEM}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`;
+  // Nor do messages that came from a backup file, which anyone could have written.
+  const personTexts = messages.filter((m) => m.role === 'user' && !m.imported && typeof m.content === 'string').map((m) => m.content);
+  const tools = toolsForConversation([...READ_TOOLS, ...(repeat?.acted ? [] : ACTION_TOOLS)], personTexts);
 
   const ctrl = new AbortController();
   running.set(row.id, ctrl);
@@ -301,10 +413,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
     let handOver = false;
     let failure = null;
     try {
-      const hasTools = engineHasTools(engine.id);
-      let prompt = history.length ? `Earlier in this conversation:\n\n${transcriptText(history)}\n\n---\n\nThe person’s new message:\n${text}` : text;
-      if (!hasTools) prompt = `Dashboard snapshot (read-only, taken just now):\n${dashboardSnapshot()}\n\n---\n\n${prompt}`;
-      const out = await runCliEngine(engine.id, { system: `${system}\n\n${hasTools ? CLI_NOTE : NO_TOOLS_NOTE}`, prompt, tools, emit: rec.emit, signal: ctrl.signal });
+      const out = await runCliEngine(engine.id, { system: cliSystem, prompt, tools, emit: rec.emit, signal: ctrl.signal });
       rec.finish(out.text);
       for (const m of messages.slice(before)) if (m.role === 'assistant') m.engine = engine.id;
       save();
@@ -320,7 +429,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
       const gotReply = messages.length > before + 1;
       if (!gotReply) messages.pop();
       save();
-      const unsent = gotReply ? undefined : text;
+      const unsent = gotReply || repeat ? undefined : text;
       // On Automatic, an AI that couldn't take the message at all (not installed, or its account can't use it)
       // hands it to the next best one, at most twice.
       handOver = auto && !gotReply && !isAbort(err) && err.unusable && tried.length < 2;
@@ -337,7 +446,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
     if (handOver) {
       try {
         const note = `${handoff ? `${handoff} ` : ''}${engine.label} couldn’t answer: ${String(failure?.message ?? '').slice(0, 160)}`;
-        return await sendMessage(id, text, emit, { engine: engineId, tried: [...tried, engine.id], handoff: note });
+        return await sendMessage(id, text, emit, { engine: engineId, tried: [...tried, engine.id], handoff: note, files });
       } catch (err) {
         emit({ type: 'error', message: err.message, unsent: text });
       }
@@ -347,14 +456,16 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
   }
 
   const client = claudeClient();
+  // What Claude is sent: the conversation up to this message (once, so its files don't change between steps), then
+  // this message's own steps as they come. The app's notes on each message (which AI, why, its files) stay here.
+  const head = [...apiMessages(history), { role: 'user', content: withFiles(text, files) }];
   const defs = tools.map(definition);
   if (getSettings().assistant_web_search) defs.push({ type: 'web_search_20260209', name: 'web_search', max_uses: 5 });
 
   try {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const stream = client.messages.stream(
-        // Only role and content go to the API; the app's own notes on each message (which AI, why) stay here.
-        { model: MODEL, max_tokens: 16000, system, tools: defs, messages: messages.map(({ role, content }) => ({ role, content })), cache_control: { type: 'ephemeral' } },
+        { model: MODEL, max_tokens: 16000, system, tools: defs, messages: [...head, ...messages.slice(before + 1).map(({ role, content }) => ({ role, content }))], cache_control: { type: 'ephemeral' } },
         { signal: ctrl.signal },
       );
       stream.on('text', (delta) => emit({ type: 'text', delta }));
@@ -406,7 +517,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
       }
     }
     save();
-    const unsent = messages.length === before ? text : undefined;
+    const unsent = messages.length === before && !repeat ? text : undefined;
     if (isAbort(err)) emit({ type: 'notice', text: 'Stopped.', unsent });
     else {
       console.error('[acc] assistant:', err.message);

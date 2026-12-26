@@ -2,6 +2,7 @@ import { adapters } from './adapters/index.js';
 import { DEFAULT_SETTINGS } from './db.js';
 import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
 import { nextRun } from './automations.js';
+import { comingUp } from './coming-up.js';
 import { updateView } from './updates.js';
 import { projectRatings } from './projects.js';
 
@@ -101,6 +102,9 @@ export function demoStats(now = new Date()) {
  * Sample projects for the demo, in the shape listProjects() returns (server/projects.js): the demo's sessions and its
  * AI team task, grouped by the folder they worked in. Resume commands are examples; the demo can't resume anything.
  */
+// Sample standing instructions, shown in Settings, on the website project and on the task that ran there.
+const DEMO_STANDING = { general: 'Answer in British English. Keep explanations short.', project: 'Plain JavaScript, no frameworks. Never edit files in dist/.' };
+
 export function demoProjects(now = new Date()) {
   const ago = (min) => new Date(now.getTime() - min * 60_000).toISOString();
   const APP = {
@@ -129,7 +133,8 @@ export function demoProjects(now = new Date()) {
       tokens: tokens.length ? tokens.reduce((x, y) => x + y, 0) : null, running: items.some((i) => i.status === 'running'), ratings: projectRatings(items),
       last_at: items[0].last_at, first_at: items.map((i) => i.started_at).sort()[0],
       apps: [...apps.values()].sort((x, y) => y.sessions - x.sessions || y.last_at.localeCompare(x.last_at)),
-      items, more: 0, open_task_id: items[0].task_id,
+      items, more: 0, open_task_id: items[0].task_id, can_work: false,
+      standing: name === 'website' ? { folder, text: DEMO_STANDING.project, own: true } : null,
     };
   };
   return {
@@ -247,7 +252,7 @@ export function demoState(now = new Date()) {
     description: null, progress: null, step: null, started_at: null, eta: null,
     eta_at: null, eta_source: null, stalled: false, overdue: false, longer_than_usual: false, typical_ms: null,
     scheduled_for: null, finished_at: null, error: null, has_result: false, pinned: false, note: null, tags: [], remind_at: null,
-    updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, controls: [],
+    updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, standing: null, controls: [],
     resume: null, resume_why: null, resume_from: null, ...extra,
   });
   const stage = (key, label, role, engine, engine_label, status, extra = {}) => ({ key, label, role, engine, engine_label, status, started_at: null, finished_at: null, verdict: undefined, note: undefined, error: undefined, ...extra });
@@ -269,6 +274,7 @@ export function demoState(now = new Date()) {
       kind: 'team', runner: 'team', runner_label: 'AI team', controls: ['retry', 'follow_up', 'delete'], progress: 100, started_at: ago(96), finished_at: ago(81), updated_at: ago(81), has_result: true, rated: { up: 2, down: 0 }, to_rate: false,
       description: 'Add a dark mode toggle to the header that remembers the choice and follows the system setting by default.',
       folder: 'C:\\Users\\alex\\projects\\website', changes: { files: 3, added: 30, removed: 1 },
+      standing: 'both', demo_standing: { general: DEMO_STANDING.general, project: { folder: 'C:\\Users\\alex\\projects\\website', text: DEMO_STANDING.project } },
       // The demo can't read a folder, so the task panel shows these instead of loading the task's changes.
       demo_changes: {
         folder: 'C:\\Users\\alex\\projects\\website', files: 3, added: 30, removed: 1, more: 0, partial: false, from: ago(96), to: ago(81),
@@ -375,6 +381,7 @@ export function demoState(now = new Date()) {
       text: 'Three tasks are running: the competitor digest is about two-thirds done and should finish in under ten minutes. Two tasks finished today and the partner directory scrape failed after the site rate-limited it. The OpenAI API is at 82% of its monthly budget, and the side-project Claude key was rejected, so that account is not syncing. Today’s Claude spending is not reported yet, which is normal for a few hours.',
     },
     settings: { ...DEFAULT_SETTINGS, monthly_ceiling_usd: 300, summary_key_set: false, summary_key_hint: null },
+    standing: { general: DEMO_STANDING.general, projects: [{ folder: 'C:\\Users\\alex\\projects\\website', text: DEMO_STANDING.project }], max: 2000 },
     desktop_app: Boolean(globalThis.accDesktop),
     shortcut: null,
     automations_paused: false,
@@ -384,9 +391,13 @@ export function demoState(now = new Date()) {
     automations: [
       { id: 1, name: 'Weekly AI usage report', prompt: 'Summarize last week’s AI usage by tool, flag anything near a limit, and suggest where to cut back.', mode: 'task', mode_label: 'Assistant task', schedule: { every: 'week', at: '09:00', day: 1 }, schedule_text: 'Every Monday at 09:00', enabled: true, next_run_at: nextRun({ every: 'week', at: '09:00', day: 1 }, now).toISOString(), last_run_at: ago(60 * 24 * 6.9), last_error: null, last_task: { id: 7, status: 'completed', finished_at: ago(60 * 24 * 6.9) }, created_at: ago(60 * 24 * 30), run_ratings: { good: 3, poor: 1, to_rate: 0 } },
       { id: 2, name: 'Morning AI news', prompt: 'What changed in AI tools and models in the last day that matters for a developer? Keep it to five bullets.', mode: 'compare', mode_label: 'Ask all', schedule: { every: 'weekday', at: '08:30' }, schedule_text: 'Every weekday at 08:30', enabled: true, next_run_at: nextRun({ every: 'weekday', at: '08:30' }, now).toISOString(), last_run_at: ago(60 * 10), last_error: null, last_task: null, created_at: ago(60 * 24 * 12) },
-      { id: 4, name: 'Release checklist', prompt: 'Go through the release checklist for the website: changelog, version number, broken links and the build. List anything that isn’t ready.', mode: 'task', mode_label: 'Assistant task', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'manual' }, schedule_text: 'When you run it', manual: true, done: false, enabled: true, next_run_at: null, last_run_at: ago(60 * 24 * 2), last_error: null, last_task: null, created_at: ago(60 * 24 * 20) },
+      { id: 4, name: 'Release checklist', prompt: 'Go through the release checklist for version {{version}} of the website: changelog, version number, broken links and the build. List anything that isn’t ready.', mode: 'task', mode_label: 'Assistant task', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'manual' }, schedule_text: 'When you run it', manual: true, blanks: [{ name: 'version', last: '2.4.0' }], done: false, enabled: true, next_run_at: null, last_run_at: ago(60 * 24 * 2), last_error: null, last_task: null, created_at: ago(60 * 24 * 20) },
       { id: 3, name: 'Tidy the project README', prompt: 'Review the README for accuracy and fix anything out of date.', mode: 'team', mode_label: 'AI team', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'week', at: '17:00', day: 5 }, schedule_text: 'Every Friday at 17:00', enabled: false, next_run_at: null, last_run_at: null, last_error: null, last_task: null, created_at: ago(60 * 24 * 3) },
     ].map((a) => ({ run_ratings: { good: 0, poor: 0, to_rate: 0 }, run_record: a.last_task ? { completed: 9, of: 10, typical_ms: 6 * 60_000 } : null, run_ids: a.last_task ? [a.last_task.id] : [], skipped: false, then: a.id === 4 ? { id: 3, name: 'Tidy the project README' } : null, ...a })),
+    coming_up: comingUp([
+      { id: 1, name: 'Weekly AI usage report', mode: 'task', schedule: { every: 'week', at: '09:00', day: 1 } },
+      { id: 2, name: 'Morning AI news', mode: 'compare', schedule: { every: 'weekday', at: '08:30' } },
+    ].map((a) => ({ ...a, enabled: true, next_run_at: nextRun(a.schedule, now).toISOString() })), { now }),
     engines: [
       { id: 'claude-code', label: 'Claude Code', via: 'your Claude account', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
       { id: 'claude-api', label: 'Claude API', via: 'your Claude API key', vendor: 'Anthropic', kind: 'api', integration_id: null, ready: false, reason: 'Add a Claude API key in Settings.' },

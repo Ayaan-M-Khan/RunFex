@@ -68,6 +68,11 @@ export function failureLimiter({ max = 20, windowMs = 15 * 60_000 } = {}) {
   };
 }
 
+/** The most tokens or requests one row may report. Far above real use, and low enough that totals always stay exact. */
+export const COUNT_MAX = 1e12;
+/** A reported count, or null when it isn't one the app can keep. */
+export const cleanCount = (v) => (typeof v === 'number' && v >= 0 && v <= COUNT_MAX ? v : null);
+
 export class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -100,3 +105,6 @@ export const TOKEN_FIELDS = ['input_tokens', 'output_tokens', 'cache_read_tokens
 export function rowTokens(r) {
   return sumNullable(TOKEN_FIELDS.map((f) => r[f]));
 }
+
+/** A network path (\\server\share): merely looking at one contacts that server, and Windows signs in to it. */
+export const isNetworkPath = (p) => typeof p === 'string' && /^\s*"?[\\/]{2}/.test(p);

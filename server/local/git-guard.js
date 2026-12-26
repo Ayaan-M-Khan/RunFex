@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { findAllOnPath } from './cli.js';
 
 const HOOKS = [
   'applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-msg',
@@ -53,11 +54,14 @@ exit 0
 /** The hooks the repository at `folder` has (in its core.hooksPath, or .git/hooks), by name. */
 export function repositoryHooks(folder) {
   if (!folder) return [];
+  // By its full path: by name alone, Windows would run a git.exe lying in the repository itself.
+  const program = findAllOnPath('git').find((p) => !/\.(cmd|bat)$/i.test(p));
+  if (!program) return [];
   // GIT_CONFIG_COUNT=0: the repository's own settings, not a check already in this environment.
   // RunFex's own settings (ACC_*: its encryption key, data folder) never reach git or anything a repository's config
   // makes it run, as with every other program the app starts (childEnv in cli.js).
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ACC_/i.test(k)));
-  const git = (args) => spawnSync('git', args, { cwd: folder, encoding: 'utf8', windowsHide: true, timeout: 10_000, env: { ...env, GIT_CONFIG_COUNT: '0' } });
+  const git = (args) => spawnSync(program, args, { cwd: folder, encoding: 'utf8', windowsHide: true, timeout: 10_000, env: { ...env, GIT_CONFIG_COUNT: '0' } });
   try {
     let dir = git(['config', '--get', 'core.hooksPath']).stdout?.trim();
     if (dir) dir = path.resolve(git(['rev-parse', '--show-toplevel']).stdout?.trim() || folder, dir.replace(/^~(?=[\\/])/, os.homedir()));

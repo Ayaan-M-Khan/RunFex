@@ -16,11 +16,13 @@
   :root:not([data-theme="dark"]) .map { --map-sea: var(--surface-2); --map-coast: color-mix(in srgb, var(--text-3) 22%, var(--map-land)); }
 }
 .page-map .map { border: 0; border-radius: var(--r-panel); background: var(--map-sea); }
-.map .map-sea, .map .map-aura { display: none; }
+/* The map's own edge, over whatever land or road reaches it. */
+.page-map .map::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
+.page-map .map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Distance rings: hairlines with a plain label. */
-.map .map-rings circle { stroke: color-mix(in srgb, var(--text-3) 14%, transparent); stroke-width: 1; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
-.map .map-rings text { fill: var(--text-3); font-family: var(--font); font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; opacity: 1; paint-order: stroke; stroke: var(--map-sea); stroke-width: 3px; stroke-linejoin: round; }
+.map .map-rings ellipse { fill: none; stroke: color-mix(in srgb, var(--text-3) 14%, transparent); stroke-width: 1; stroke-dasharray: none; vector-effect: non-scaling-stroke; }
+.map .map-ring-label { fill: var(--text-3); font-family: var(--font); font-size: 11.5px; font-weight: 500; paint-order: stroke; stroke: var(--map-sea); stroke-width: 3px; stroke-linejoin: round; }
 
 /* Land: a faint company tint on the land tone, with a soft coastline one step darker. */
 .map .map-land-edge circle { fill: color-mix(in srgb, var(--h) 10%, var(--map-coast)); }
@@ -41,6 +43,9 @@
 .map .map-traffic { stroke: var(--ok); stroke-width: 2; stroke-dasharray: 2 6; opacity: 0.9; animation: none; }
 
 /* ── Places ── */
+.map .map-node .map-name text { pointer-events: all; }
+.map :is(.map-region-label, .map-ring-label) { pointer-events: none; }
+.map.far .map-ring-label { display: none; }
 .map .map-node-body {
   fill: var(--raised); stroke: color-mix(in srgb, var(--h, var(--map-mute)) 50%, transparent); stroke-width: 1.25;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.18)); transition: stroke-width var(--dur) var(--ease), stroke var(--dur) var(--ease);
@@ -52,9 +57,8 @@
   fill: var(--text); font-family: var(--font); font-size: 12.5px; font-weight: 600; letter-spacing: -0.005em;
   stroke: color-mix(in srgb, var(--map-land) 88%, transparent); stroke-width: 3.5px;
 }
-.map .map-node-sub { fill: var(--text-2); font-family: var(--font); font-size: 11px; font-weight: 400; stroke: color-mix(in srgb, var(--map-land) 88%, transparent); stroke-width: 3px; }
+.map .map-node-sub { fill: var(--text-2); font-family: var(--font); font-size: 11.5px; font-weight: 400; stroke: color-mix(in srgb, var(--map-land) 88%, transparent); stroke-width: 3px; }
 .map .map-live { fill: var(--ok); font-weight: 500; }
-.map .map-node-pulse { display: none; }
 
 /* Selection and focus: the one apricot mark on the map. */
 .map .map-node-halo { stroke: var(--accent); stroke-width: 2; transition: opacity var(--dur) var(--ease); }
@@ -71,57 +75,65 @@
 /* The command center wears the app's own mark, monochrome like the app icon. */
 .map .map-hub-body { fill: var(--brand-tile); stroke: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.25)); }
 .map .map-hub-ring { stroke: var(--border-strong); stroke-width: 1; }
-.map .map-hub-wave { display: none; }
 .map .map-hub-icon svg { color: var(--brand-mark); }
 .map .map-hub .map-node-name { font-size: 13px; stroke: color-mix(in srgb, var(--map-sea) 88%, transparent); }
 .map .map-hub .map-node-sub { stroke: color-mix(in srgb, var(--map-sea) 88%, transparent); }
 .map .map-hub:hover .map-node-body { stroke: none; }
 
-/* ── Floating panels: one raised material, no borders ── */
-.map :is(.map-search, .map-layers, .map-controls, .map-mini, .map-legend, .map-card, .map-results) {
-  background: var(--raised); border: 0; border-radius: var(--r-panel); box-shadow: var(--shadow-pop);
+/* ── Floating controls: one material, one 36px size, one radius, on one 14px inset ── */
+.map :is(.map-search, .map-layers, .map-layer-btn, .map-controls, .map-mini, .map-legend, .map-card, .map-results) {
+  background: var(--raised); border: 0; border-radius: var(--r-sm); box-shadow: var(--shadow-float);
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-/* Small controls get the tight shadow; the larger card, legend and results keep the dialog one. */
-.map :is(.map-search, .map-layers, .map-controls, .map-mini) { box-shadow: var(--shadow-float); }
-.map .map-search:focus-within { box-shadow: 0 0 0 2px var(--accent), var(--shadow-float); }
-.map .map-top { top: 14px; left: 14px; right: 14px; gap: 12px; }
-.map .map-search { height: 36px; padding: 0 12px; gap: 8px; border-radius: var(--r); transition: box-shadow var(--dur) var(--ease); }
-.map .map-search:focus-within { border: 0; box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop); }
+.map :is(.map-card, .map-results) { box-shadow: var(--shadow-pop); }
+.map .map-top { top: 14px; left: 14px; right: 14px; gap: 8px; flex-wrap: nowrap; z-index: 3; }
+.map .map-search { width: 240px; height: 36px; padding: 0 12px; gap: 8px; transition: box-shadow var(--dur) var(--ease); }
+.map .map-search:focus-within { border: 0; box-shadow: 0 0 0 2px var(--accent), var(--shadow-float); }
 .map .map-search input { font-size: 13px; }
-.map .map-search input::placeholder { color: var(--text-3); }
+.map .map-search input::placeholder { color: var(--text-2); }
 .map .map-search input::-webkit-search-cancel-button { opacity: 0.6; }
-.map .map-results { top: calc(100% + 8px); padding: 4px; border-radius: var(--r); }
-.map .map-results button { border-radius: var(--r-sm); padding: 7px 10px; transition: background var(--dur) var(--ease); }
+.map .map-results { top: calc(100% + 6px); padding: 4px; }
+.map .map-results button { border-radius: var(--r-xs); padding: 7px 8px; transition: background var(--dur) var(--ease); }
 .map .map-results button b { font-weight: 500; }
 .map .map-results button:hover, .map .map-results button:focus-visible { background: var(--select); }
 
-.map .map-layers { gap: 2px; padding: 3px; border-radius: var(--r); }
-.map .map-chip { padding: 5px 10px; border-radius: var(--r-sm); font-size: 12.5px; font-weight: 500; color: var(--text-3); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+/* Layers: plain words with their mark. Off is dimmed, struck through and loses its mark. */
+.map .map-layer-box { position: relative; min-width: 0; }
+.map .map-layer-btn { display: none; align-items: center; gap: 7px; height: 36px; padding: 0 12px; color: var(--text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.map .map-layer-btn svg { width: 15px; height: 15px; color: var(--text-3); }
+.map .map-layers { gap: 0; height: 36px; padding: 4px; flex-wrap: nowrap; }
+.map .map-chip { gap: 6px; padding: 0 8px; border-radius: var(--r-xs); font-size: 12.5px; font-weight: 500; white-space: nowrap; color: var(--text-2); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
 .map .map-chip:hover { color: var(--text); background: var(--select); }
-.map .map-chip[aria-pressed="true"] { background: var(--select); color: var(--text); }
-.map .map-chip[aria-pressed="false"] .lk { opacity: 0.4; filter: grayscale(1); }
+.map .map-chip[aria-pressed="true"] { background: none; color: var(--text); }
+.map .map-chip[aria-pressed="true"]:hover { background: var(--select); }
+.map .map-chip[aria-pressed="false"] .map-chip-name { text-decoration: line-through; text-decoration-thickness: 1px; }
+.map .map-chip[aria-pressed="false"] .lk { width: 10px; height: 10px; margin: 0 2px; border-radius: 50%; background: none; border: 1px solid var(--text-3); opacity: 0.7; filter: none; }
+.map :is(.map-chip, .map-ctl, .map-layer-btn, .map-legend summary):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-xs); }
 .map .lk-routes { background: linear-gradient(90deg, color-mix(in srgb, var(--hue-clay) 58%, var(--text-3)), color-mix(in srgb, var(--hue-mint) 58%, var(--text-3))) center / 100% 2px no-repeat; }
 .map .lk-live { background: repeating-linear-gradient(90deg, var(--ok) 0 2px, transparent 2px 5px) center / 100% 2px no-repeat; }
 .map .lk-team { background: repeating-linear-gradient(90deg, var(--text-2) 0 3px, transparent 3px 6px) center / 100% 1.5px no-repeat; }
 .map .lk-limits { border-width: 2px; }
-.map .lk-regions { background: color-mix(in srgb, var(--hue-clay) 10%, var(--surface-2)); border: 1px solid var(--map-coast); }
+.map .lk-regions { background: color-mix(in srgb, var(--hue-clay) 22%, var(--surface-2)); border: 1px solid color-mix(in srgb, var(--hue-clay) 40%, var(--text-3)); }
 
-.map .map-controls { right: 14px; bottom: 126px; border-radius: var(--r); overflow: hidden; }
-.map .map-ctl { width: 34px; height: 32px; color: var(--text-2); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
+.map.narrow .map-search { flex: 1; width: auto; min-width: 0; }
+.map.narrow .map-layer-btn { display: inline-flex; }
+.map.narrow .map-layers { display: none; position: absolute; top: calc(100% + 6px); right: 0; width: 190px; height: auto; flex-direction: column; box-shadow: var(--shadow-pop); }
+.map.narrow.layers-open .map-layers { display: flex; }
+.map.narrow .map-chip { height: 34px; gap: 9px; font-size: 13px; }
+.map.narrow .map-chip-name { flex: 1; text-align: left; text-decoration: none !important; }
+.map.narrow .map-chip[aria-pressed="true"]::after { content: ''; width: 5px; height: 9px; margin-right: 4px; border: solid var(--text); border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); }
+
+.map .map-controls { right: 14px; bottom: 14px; width: 36px; overflow: hidden; }
+.map .map-ctl { width: 36px; height: 34px; color: var(--text-2); transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
 .map .map-ctl:hover { background: var(--select); color: var(--text); }
-.map .map-zoom-level { font-size: 11px; color: var(--text-3); padding: 0 0 2px; }
-.map .map-compass { height: 36px; border-top: 1px solid var(--border-sub); }
-.map .cmp-ring { stroke: var(--border-strong); }
-.map .cmp-s { fill: var(--text-3); }
-.map .cmp-n { fill: var(--text); }
-.map .cmp-t { fill: var(--text-2); font-family: var(--font); font-weight: 600; }
+.map .map-zoom-level { font-size: 11px; color: var(--text-2); padding: 0; }
 
-.map .map-mini { right: 14px; bottom: 14px; width: 150px; height: 98px; border-radius: var(--r); background: var(--map-sea); }
+.map .map-mini { right: 58px; bottom: 14px; width: 150px; height: 98px; }
+.map.has-card .map-mini { display: none; }
 .map .mm-region { opacity: 1; }
-.map .mm-region circle { fill: color-mix(in srgb, var(--h) 8%, var(--map-land)); }
-.map .mm-region line { stroke: color-mix(in srgb, var(--h) 8%, var(--map-land)); }
-.map .mm-road { stroke: color-mix(in srgb, var(--h, var(--map-mute)) 50%, var(--map-mute)); stroke-width: 6; opacity: 0.7; }
+.map .mm-region circle { fill: color-mix(in srgb, var(--h) 12%, var(--surface-2)); }
+.map .mm-region line { stroke: color-mix(in srgb, var(--h) 12%, var(--surface-2)); }
+.map .mm-road { stroke: color-mix(in srgb, var(--h, var(--map-mute)) 50%, var(--map-mute)); stroke-width: 5; opacity: 0.6; }
 .map .mm-hub { fill: var(--brand-tile); }
 .map .mm-node { fill: color-mix(in srgb, var(--text-3) 80%, transparent); }
 .map .mm-node.st-ok { fill: color-mix(in srgb, var(--text-2) 85%, transparent); }
@@ -129,32 +141,51 @@
 .map .mm-node.st-err { fill: var(--err); }
 .map .mm-view { fill: color-mix(in srgb, var(--text) 5%, transparent); stroke: var(--text-2); stroke-width: 1.25; }
 
-.map .map-legend { left: 14px; bottom: 14px; padding: 8px 12px; border-radius: var(--r); font-size: 12px; color: var(--text-2); }
-.map .map-legend summary { font-size: 12.5px; font-weight: 500; color: var(--text); }
-.map .map-legend ul { gap: 6px; margin-top: 10px; }
+.map .map-legend { left: 14px; bottom: 14px; padding: 0 12px; font-size: 12.5px; color: var(--text-2); z-index: 1; }
+.map .map-legend:not([open]) { padding: 0 12px; }
+.map .map-legend summary { display: flex; align-items: center; gap: 8px; height: 36px; list-style: none; font-size: 13px; font-weight: 500; color: var(--text); }
+.map .map-legend summary::-webkit-details-marker { display: none; }
+.map .map-legend summary::before { content: ''; width: 6px; height: 6px; margin: 3px 2px 0; border: solid var(--text-3); border-width: 1.5px 0 0 1.5px; transform: rotate(45deg); }
+.map .map-legend[open] summary::before { margin: -3px 2px 0; transform: rotate(225deg); }
+.map .map-legend ul { gap: 7px; margin: 2px 0 12px; }
 .map .lg-road { background: linear-gradient(90deg, color-mix(in srgb, var(--hue-clay) 58%, var(--text-3)), color-mix(in srgb, var(--hue-mint) 58%, var(--text-3))) center / 100% 3px no-repeat; }
 .map .lg-traffic { background: repeating-linear-gradient(90deg, var(--ok) 0 2px, transparent 2px 6px) center / 100% 2px no-repeat; }
 .map .lg-handoff { background: repeating-linear-gradient(90deg, var(--text-2) 0 3px, transparent 3px 7px) center / 100% 1.5px no-repeat; }
 .map .lg-limit { border-width: 2px; }
 .map .lg-near { border: 1px solid var(--border-strong); background: radial-gradient(circle, var(--text-2) 0 34%, transparent 36%); }
-.map .map-legend .lg-hint { color: var(--text-3); border-top-color: var(--border-sub); }
+.map .map-legend .lg-hint { color: var(--text-2); border-top-color: var(--border-sub); }
 
-/* The place card: the same material, a little more room. */
-.map .map-card { top: 64px; right: 14px; padding: 16px; gap: 12px; border-radius: var(--r-panel); }
+/* The place card: the same material, a little more room, beside the zoom buttons rather than over them. */
+.map .map-card { top: 58px; right: 58px; max-height: calc(100% - 72px); padding: 16px; gap: 12px; border-radius: var(--r); }
 .map .map-card-head b { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
-.map .map-stats { gap: 6px; }
-.map .map-stat { padding: 9px 11px; border-radius: var(--r-sm); background: var(--select); }
-.map .map-stat span { font-size: 11.5px; color: var(--text-3); }
-.map .map-stat b { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
-.map .map-stat small { font-size: 11px; }
+.map .map-stats { gap: 12px 16px; }
+.map .map-stat { padding: 0; border-radius: 0; background: none; }
+.map .map-stat :is(span, small), .map .map-card .faint, .map .map-card .fine { color: var(--text-2); }
+.map .map-stat span { font-size: 11.5px; }
+.map .map-results button span { color: var(--text-2); }
+.map .map-stat b { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.map .map-stat small { font-size: 11.5px; }
+.map.narrow .map-card { top: auto; bottom: 14px; left: 14px; right: 14px; width: auto; max-height: calc(100% - 72px); z-index: 2; }
 
-.map .map-empty b { font-family: var(--display); font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+/* Nothing connected yet: just the message, with no map furniture around it. */
+.map .map-empty { display: none; gap: 0; }
+.map.empty { cursor: default; }
+.map.empty > :not(.map-empty) { display: none; }
+.map.empty .map-empty { display: flex; padding: 24px; }
+.map .map-empty-mark { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 0 16px; border-radius: 12px; background: var(--brand-tile); color: var(--brand-mark); }
+.map .map-empty-mark svg { width: 24px; height: 24px; }
+.map .map-empty b { color: var(--text); font-size: 14px; font-weight: 600; }
+.map .map-empty p { margin: 4px 0 16px; font-size: 13px; color: var(--text-2); }
 
 /* The list below the map. */
-.page-map .map-list summary { font-size: 13px; font-weight: 600; }
+.page-map .map-list { padding: 0; }
+.page-map .map-list summary { min-height: 44px; margin: 0; padding: 0 16px; font-size: 13px; font-weight: 500; color: var(--text-2); border-radius: inherit; }
+.page-map .map-list summary:hover { color: var(--text); }
+.page-map .map-list summary::-webkit-details-marker { display: none; }
+.page-map .map-list summary::after { content: ''; width: 6px; height: 6px; margin: 0 4px 0 auto; border: solid var(--text-3); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.page-map .map-list[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.page-map .map-list #map-list { padding: 0 16px 8px; }
 .page-map .map-table th { font-weight: 500; font-size: 12px; color: var(--text-3); }
-
-@media (max-width: 760px) {
-  .map .map-controls { bottom: 14px; }
-  .map .map-card { top: auto; bottom: 14px; left: 14px; right: 14px; width: auto; }
-}
+.page-map .map-table :is(th, td):first-child { padding-left: 0; }
+.page-map .map-table :is(th, td):last-child { padding-right: 0; }
+.page-map .map-table tbody tr:last-child td { border-bottom: 0; }

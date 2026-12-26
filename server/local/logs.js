@@ -21,7 +21,12 @@ function parseFile(file, parser) {
   } catch {
     return null;
   }
-  const parsed = parser(text, file);
+  let parsed = null;
+  try {
+    parsed = parser(text, file);
+  } catch (err) {
+    console.error('[acc] a session log could not be read:', err.message); // the other logs still are
+  }
   cache.set(file.path, { mtimeMs: file.mtimeMs, size: file.size, parser, parsed });
   return parsed;
 }
@@ -43,16 +48,16 @@ function* jsonLines(text) {
 }
 
 const n = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
-const dayOf = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? new Date(iso).toISOString().slice(0, 10) : null);
 const isoOf = (v) => {
-  const t = typeof v === 'number' ? v : Date.parse(v);
-  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+  const t = new Date(typeof v === 'number' ? v : Date.parse(v));
+  return Number.isNaN(t.getTime()) ? null : t.toISOString(); // also a number too large to be a date
 };
+const dayOf = (iso) => (typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? isoOf(iso)?.slice(0, 10) ?? null : null);
 
 /** A readable session name from a first prompt: one line, no markup the CLIs add around commands. */
 function titleFrom(text) {
   if (typeof text !== 'string') return null;
-  const t = text.replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = text.slice(0, 4000).replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || t.startsWith('<') || t.startsWith('Caveat:')) return null;
   return t.length > 90 ? `${t.slice(0, 87)}…` : t;
 }
@@ -67,6 +72,7 @@ const textOfContent = (c) => {
 };
 
 function addRow(rows, day, model, u) {
+  if (typeof model !== 'string') return;
   const key = `${day}|${model}`;
   const r = rows.get(key) ?? { day, model, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, requests: 0 };
   r.input_tokens += n(u.input);
@@ -132,8 +138,8 @@ function parseClaude(text, file) {
   const usage = [];
   const s = { id: null, cwd: null, cwds: [], first: null, last: null, title: null, prompt: null, model: null, tokens: 0, entrypoint: null };
   for (const o of jsonLines(text)) {
-    s.id ??= o.sessionId ?? null;
-    if (o.cwd) {
+    if (typeof o.sessionId === 'string') s.id ??= o.sessionId;
+    if (typeof o.cwd === 'string' && o.cwd) {
       s.cwd ??= o.cwd;
       if (s.cwds.length < 25 && !s.cwds.includes(o.cwd)) s.cwds.push(o.cwd);
     }
@@ -243,7 +249,7 @@ function parseCodex(text) {
     const type = o.type;
     if (type === 'session_meta') {
       s.id ??= p.id ?? p.meta?.id ?? null;
-      s.cwd ??= p.cwd ?? p.meta?.cwd ?? null;
+      s.cwd ??= [p.cwd, p.meta?.cwd].find((c) => typeof c === 'string') ?? null;
     } else if (type === 'turn_context' && p.model) {
       s.model = p.model;
     } else if ((type === 'event_msg' && p.type === 'user_message') || type === 'user_message') {

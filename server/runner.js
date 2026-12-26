@@ -16,9 +16,10 @@ import { classify, logRoute, routeTask } from './router.js';
 import { engineHasTools, runCliEngine } from './engines.js';
 import { dashboardSnapshot } from './assistant.js';
 import { randomToken } from './crypto.js';
-import { cancelTeamTask, cleanFolder, previousContext, retryTeamTask, startTeamTask } from './team.js';
+import { cancelTeamTask, cleanFolder, previousAgain, previousContext, retryTeamTask, startTeamTask } from './team.js';
 import { forgetChanges, recordChanges, trackChanges } from './changes.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
+import { packStanding, standingFor, withStanding } from './standing.js';
 import { HttpError, nowIso } from './util.js';
 
 const MAX_PARALLEL = 2;
@@ -31,7 +32,7 @@ const CLI_NOTE = 'The only tools you have are this app’s functions (from the "
 
 /** What a task in a folder may do there: change files, or run git and nothing else. */
 const FOLDER_NOTE = (access, folder) => (access === 'git'
-  ? `You’re working in the git repository at ${folder}. You may read its files and run git commands there (status, diff, log, add, commit, pull, push, fetch, branch, switch, merge, stash, tag), and use this app’s functions. Don’t change files yourself and don’t run any other commands. Never force-push, skip hooks (--no-verify), delete remote branches, discard changes or rewrite history: git reset, git clean and force-pushes are blocked (unstage with git restore --staged). If a push is refused, stop and explain why instead of forcing it. Before committing, look at git status and git diff, and write a clear, specific commit message. If a pull, merge or push needs credentials, hits a conflict or fails, stop and explain what happened instead of working around it. End with what you ran and what changed.`
+  ? `You’re working in the git repository at ${folder}. You may read its files and run git commands there (status, diff, log, add, commit, pull, push, fetch, branch, switch, merge, stash, tag), and use this app’s functions. You’re already in the repository, so write plain “git status”, not “git -C folder status” or other options before the command: those are blocked. Don’t change files yourself and don’t run any other commands. Never force-push, skip hooks (--no-verify), delete remote branches, discard changes or rewrite history: git reset, git clean and force-pushes are blocked (unstage with git restore --staged). If a push is refused, stop and explain why instead of forcing it. Before committing, look at git status and git diff, and write a clear, specific commit message. If a pull, merge or push needs credentials, hits a conflict or fails, stop and explain what happened instead of working around it. End with what you ran and what changed.`
   : `You’re working in the folder ${folder}. You may read, create and change files in it, and use this app’s functions. Don’t run commands that change, install, build or delete anything; if you read files through the shell, commands that only list or print files are fine. End with a short summary of what you changed, file by file.`);
 
 const SYSTEM = `You are carrying out a background task for the person who uses RunFex, a dashboard that tracks their AI tools, spending and tasks. Nobody is watching live, so work through the task to the end without asking questions; if something is ambiguous, make a sensible choice and say what you assumed.
@@ -160,6 +161,10 @@ async function execute(id) {
   const tools = [...READ_TOOLS, progressTool(id)];
   const previous = readPrevious(task);
   const work = readWork(task);
+  // Your standing instructions as they are now, with a copy kept on the task (standing.js).
+  const standing = standingFor(work.folder);
+  save(id, { standing: packStanding(standing) });
+  const system = withStanding(SYSTEM, standing);
   const brief = `Task: ${task.name}\n\nInstructions:\n${task.description}${previous ? `\n\n---\n\n${previousContext(previous)}` : ''}`;
 
   if (task.runner && task.runner !== 'claude-api') {
@@ -169,7 +174,7 @@ async function execute(id) {
       // An engine without the app's functions gets a snapshot of the dashboard and can't report progress itself.
       const hasTools = engineHasTools(task.runner);
       const out = await runCliEngine(task.runner, {
-        system: `${SYSTEM}\n\n${work.folder ? FOLDER_NOTE(work.access, work.folder) : hasTools ? CLI_NOTE : 'You can’t call this app’s functions here; a snapshot of the dashboard comes with the task. Don’t run commands or touch files.'}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`,
+        system: `${system}\n\n${work.folder ? FOLDER_NOTE(work.access, work.folder) : hasTools ? CLI_NOTE : 'You can’t call this app’s functions here; a snapshot of the dashboard comes with the task. Don’t run commands or touch files.'}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`,
         prompt: hasTools ? brief : `Dashboard snapshot (read-only):\n${dashboardSnapshot()}\n\n---\n\n${brief}`,
         tools,
         signal: ctrl.signal,
@@ -211,7 +216,7 @@ async function execute(id) {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (!taskRow(id)) return; // removed while running
       const msg = await client.messages
-        .stream({ model: MODEL, max_tokens: 32000, system: SYSTEM, tools: defs, messages, cache_control: { type: 'ephemeral' } }, { signal: ctrl.signal })
+        .stream({ model: MODEL, max_tokens: 32000, system, tools: defs, messages, cache_control: { type: 'ephemeral' } }, { signal: ctrl.signal })
         .finalMessage();
       recordUsage(msg.usage, msg.model);
       messages.push({ role: 'assistant', content: msg.content });
@@ -280,7 +285,7 @@ export function retryClaudeTask(id, { engine, resume = false } = {}) {
   if (t.status === 'running' || t.status === 'queued') throw new ToolInputError(`“${t.name}” is still ${t.status}.`);
   let next;
   try {
-    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: readPrevious(t), folder: readWork(t).folder, engine: engine ?? undefined });
+    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined });
   } catch (err) {
     throw new ToolInputError(err.message);
   }

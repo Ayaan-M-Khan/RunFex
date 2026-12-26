@@ -49,8 +49,9 @@ export const isSecretFile = (rel) => {
   const name = rel.split('/').pop().toLowerCase();
   return /^\.env(\.|$)/.test(name) || ['.npmrc', '.pypirc', '.netrc', '.git-credentials', '.htpasswd'].includes(name)
     || /^id_(rsa|dsa|ecdsa|ed25519)/.test(name) || /\.(pem|key|p12|pfx|jks|keystore|kdbx|gpg|asc|ppk)$/.test(name)
-    // A whole word in the name ("client_secret.json", "aws-credentials"), not part of one ("tokenizer.js").
-    || /(^|[._-])(secrets?|credentials?|passwords?|passwd|tokens?)([._-]|$)/.test(name);
+    // A whole word in the name ("client_secret.json", "aws-credentials"), not part of one ("tokenizer.js"),
+    // nor a stylesheet ("tokens.css").
+    || !/\.(css|scss|less)$/.test(name) && /(^|[._-])(secrets?|credentials?|passwords?|passwd|tokens?)([._-]|$)/.test(name);
 };
 
 // The order the folder is read in, as one comparable string: a folder's files before its subfolders, each by name.

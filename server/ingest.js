@@ -2,7 +2,7 @@ import { db, tx, addEvent, notify } from './db.js';
 import { sha256, safeEqual } from './crypto.js';
 import { evaluateAlerts } from './alerts.js';
 import { recordProgress } from './eta.js';
-import { HttpError, failureLimiter, nowIso } from './util.js';
+import { COUNT_MAX, HttpError, failureLimiter, nowIso } from './util.js';
 
 export const ingestFailures = failureLimiter();
 
@@ -52,14 +52,14 @@ export function parseTask(t, i) {
 
 export function parseUsage(u, i) {
   const at = `usage[${i}]`;
-  if (!u || typeof u !== 'object' || !DAY.test(u.day ?? '')) throw new HttpError(400, `${at}.day must be YYYY-MM-DD.`);
+  if (!u || typeof u !== 'object' || typeof u.day !== 'string' || !DAY.test(u.day)) throw new HttpError(400, `${at}.day must be YYYY-MM-DD.`);
   return {
     day: u.day,
     model: str(u.model, 120, `${at}.model`) ?? '',
-    input_tokens: num(u.input_tokens, `${at}.input_tokens`),
-    output_tokens: num(u.output_tokens, `${at}.output_tokens`),
-    requests: num(u.requests, `${at}.requests`),
-    cost_usd: num(u.cost_usd, `${at}.cost_usd`),
+    input_tokens: num(u.input_tokens, `${at}.input_tokens`, { max: COUNT_MAX }),
+    output_tokens: num(u.output_tokens, `${at}.output_tokens`, { max: COUNT_MAX }),
+    requests: num(u.requests, `${at}.requests`, { max: COUNT_MAX }),
+    cost_usd: num(u.cost_usd, `${at}.cost_usd`, { max: 1e9 }),
   };
 }
 
@@ -133,10 +133,11 @@ export function upsertUsage(integrationId, u, source) {
 
 /** POST /api/ingest/:id with `Authorization: Bearer <ingest token>`. Usage rows set that day's totals; they do not add up. */
 export function ingestHandler(req, res) {
-  ingestFailures.check(req.ip);
   const integration = db.prepare('SELECT id, name, ingest_hash, enabled FROM integrations WHERE id = ?').get(Number(req.params.id));
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
   if (!integration?.ingest_hash || !token || !safeEqual(sha256(token), integration.ingest_hash)) {
+    // Only wrong tokens are limited: other callers on this computer can't lock out one with the right token.
+    ingestFailures.check(req.ip);
     ingestFailures.fail(req.ip);
     throw new HttpError(401, 'Ingest token is missing or wrong.');
   }

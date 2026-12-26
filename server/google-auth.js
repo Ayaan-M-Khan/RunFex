@@ -67,6 +67,9 @@ export function redirectUri(req) {
 
 /** Starts sign-in ("login") or linking ("link", while signed in). Returns Google's URL and a flow key the caller keeps. */
 export function startGoogleFlow(req, { purpose, userId = null, remember = false }) {
+  // Without a public address Google returns to the server's own computer, so only someone there may start: a sign-in
+  // started elsewhere would hand that person the session of whoever finishes it here.
+  if (!process.env.ACC_PUBLIC_URL && !/^(::ffff:)?127\.|^::1$/.test(req.socket?.remoteAddress ?? '')) throw new HttpError(400, 'Sign in with Google works on the computer RunFex runs on. To use it from elsewhere, set ACC_PUBLIC_URL to your HTTPS address and register it in Google Cloud.');
   const client = googleClient();
   if (!client) throw new HttpError(400, 'Sign in with Google isn’t set up. Add your Google client ID in Sign-in & security.');
   if (purpose === 'login' && !googleStatus().linked) throw new HttpError(400, 'No Google account is linked yet. Sign in with your password, then link one in Sign-in & security.');
@@ -77,7 +80,10 @@ export function startGoogleFlow(req, { purpose, userId = null, remember = false 
   const nonce = randomToken(24);
   const key = randomToken(32);
   const redirect = redirectUri(req);
-  flows.set(state, { state, verifier, nonce, keyHash: sha256(key), purpose, userId, remember: Boolean(remember), redirect, created: Date.now(), status: 'pending' });
+  // On a public address the sign-in must finish in the browser that started it. (The desktop app starts in its own
+  // window and finishes in your browser, on this computer.)
+  const browser = process.env.ACC_PUBLIC_URL && !globalThis.accDesktop ? randomToken(24) : null;
+  flows.set(state, { state, browserHash: browser && sha256(browser), verifier, nonce, keyHash: sha256(key), purpose, userId, remember: Boolean(remember), redirect, created: Date.now(), status: 'pending' });
   const q = new URLSearchParams({
     client_id: client.id,
     redirect_uri: redirect,
@@ -89,7 +95,7 @@ export function startGoogleFlow(req, { purpose, userId = null, remember = false 
     code_challenge_method: 'S256',
     prompt: 'select_account',
   });
-  return { url: `${AUTH_URL}?${q}`, flow: key };
+  return { url: `${AUTH_URL}?${q}`, flow: key, ...(browser ? { browser } : {}) };
 }
 
 let jwks = null;
@@ -122,9 +128,10 @@ export async function verifyIdToken(idToken, { clientId, nonce, now = Date.now()
 }
 
 /** Google sends the browser here. Completes the flow; the waiting app window picks up the result. */
-export async function finishGoogleFlow({ state, code, error }) {
+export async function finishGoogleFlow({ state, code, error, browser = null }) {
   const f = flows.get(String(state ?? ''));
   if (!f || f.status !== 'pending' || Date.now() - f.created > FLOW_TTL_MS) return { ok: false, message: 'This sign-in link has expired or was already used. Start again from RunFex.' };
+  if (f.browserHash && sha256(String(browser ?? '')) !== f.browserHash) return { ok: false, message: 'This sign-in was started in another browser. Start again from RunFex in this one.' };
   const fail = (message) => {
     Object.assign(f, { status: 'error', error: message });
     return { ok: false, message };
@@ -142,6 +149,8 @@ export async function finishGoogleFlow({ state, code, error }) {
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.id_token) return fail(body.error === 'invalid_client' ? 'Google didn’t accept the client ID and secret. Check them in Sign-in & security.' : 'Google didn’t complete the sign-in. Try again.');
     const who = await verifyIdToken(body.id_token, { clientId: client.id, nonce: f.nonce });
+    // Cancelled, or ended by a change to your sign-in settings, while Google was answering.
+    if (flows.get(f.state) !== f) return { ok: false, message: 'This sign-in was cancelled. Start again from RunFex.' };
     if (f.purpose === 'link') {
       const taken = db.prepare('SELECT id FROM users WHERE google_sub = ? AND id != ?').get(who.sub, f.userId);
       if (taken) return fail('That Google account is already linked to another account here.');
@@ -168,6 +177,9 @@ export function pollGoogleFlow(key) {
   flows.delete(f.state);
   return f.status === 'done' ? { status: 'done', purpose: f.purpose, userId: f.userId, email: f.email, remember: f.remember } : { status: 'error', error: f.error };
 }
+
+/** Ends every sign-in and linking in progress: one started under the old settings can't finish after they change. */
+export const endGoogleFlows = () => flows.clear();
 
 export function cancelGoogleFlow(key) {
   const hash = sha256(String(key ?? ''));

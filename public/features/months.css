@@ -1,0 +1,33 @@
+/* RunFex feature styles: months. Uses the tokens in design/foundation.css; loads after the page files. */
+
+/* Two small charts over the same months, so spend and tokens each keep their own scale. A column is one button. */
+.mo-chart { position: relative; --mo-h: 76px; --mo-cap: 24px; }
+.mo-cols { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.mo-col { display: flex; flex-direction: column; min-width: 0; padding: 0 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); font: inherit; cursor: pointer; transition: background var(--dur) var(--ease); }
+.mo-col:hover { background: var(--select); }
+.mo-col[aria-pressed="true"] { background: var(--select); color: var(--text); }
+.mo-col:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mo-plot { display: flex; align-items: flex-end; justify-content: center; height: var(--mo-h); margin-top: var(--mo-cap); border-bottom: 1px solid var(--border); }
+.mo-plot.gap { border-bottom-color: transparent; }
+.mo-plot i { display: block; width: min(24px, 56%); min-height: 2px; border-radius: 4px 4px 0 0; background: var(--mo-c); }
+.mo-plot i.part { background: repeating-linear-gradient(135deg, var(--mo-c) 0 3px, color-mix(in srgb, var(--mo-c) 45%, var(--surface)) 3px 6px); }
+.mo-spend { --mo-c: var(--c1); }
+.mo-tokens { --mo-c: var(--c2); }
+.mo-name { margin-top: 6px; font-size: 11.5px; text-align: center; white-space: nowrap; }
+.mo-col[aria-pressed="true"] .mo-name { font-weight: 600; }
+.mo-cap { position: absolute; left: 0; top: 2px; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-2); pointer-events: none; }
+.mo-cap.mo-tokens { top: calc(var(--mo-h) + var(--mo-cap) + 3px); }
+.mo-cap > i { width: 8px; height: 8px; border-radius: 2px; background: var(--mo-c); }
+
+.mo-head { display: flex; align-items: center; gap: 4px; margin: 18px 0 6px; padding-top: 14px; border-top: 0.5px solid var(--border-sub); }
+.mo-head h4 { margin: 0; min-width: 8.5em; text-align: center; font-size: 14px; font-weight: 600; }
+.mo-back svg { transform: rotate(180deg); }
+.mo-head .btn[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.mo-csv { margin-left: auto; }
+.mo-note { margin: 0 0 12px; }
+.mo-detail { min-height: 220px; }
+.mo-ceiling { margin-top: 16px; }
+.mo-tables { margin-top: 16px; }
+.page-usage .mo-tables { column-gap: 32px; }
+.mo-tables .table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (forced-colors: active) { .mo-plot i { background: CanvasText; } .mo-col[aria-pressed="true"] { outline: 2px solid Highlight; } }

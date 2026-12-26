@@ -938,7 +938,9 @@ test('routing by kind of work: building to Claude Code, debugging to Codex and G
 
 test('git access: only git commands, and never force-push or hard reset', () => {
   const cp = copilotCli.engine.invocation({ system: 'S', prompt: 'P', access: 'git' }).args.join(' ');
-  assert.match(cp, /--allow-tool shell\(git:\*\)/, 'every git subcommand, not just a bare git');
+  for (const c of ['status', 'add', 'commit', 'push', 'pull']) assert.ok(cp.includes(`--allow-tool shell(git ${c})`), c);
+  assert.doesNotMatch(cp, /shell\(git(:\*)?\)/, 'only the listed git commands, not all of git');
+  assert.doesNotMatch(cp, /--allow-tool shell\(git (config|submodule|bisect|rebase|-c)/);
   assert.match(cp, /--deny-tool shell\(git reset\)/);
   assert.match(cp, /--deny-tool shell\(git clean\)/);
   assert.doesNotMatch(cp, /shell\(git push --force\)/, 'Copilot rules can’t match flags; the push check stops force-pushes');
@@ -946,7 +948,11 @@ test('git access: only git commands, and never force-push or hard reset', () => 
   assert.doesNotMatch(cp, /--deny-tool shell(?!\()/, 'git access doesn’t deny every command, only the dangerous git ones');
   const cc = claudeCode.engine.invocation({ system: 'S', prompt: 'P', access: 'git', mcp: { claudeConfigPath: 'x' } }).args;
   assert.equal(cc[cc.indexOf('--tools') + 1], 'Read,Glob,Grep,Bash');
-  assert.equal(cc[cc.indexOf('--allowedTools') + 1], 'mcp__acc,Bash(git:*)');
+  const allowed = cc[cc.indexOf('--allowedTools') + 1].split(',');
+  assert.equal(allowed[0], 'mcp__acc');
+  for (const c of ['status', 'commit', 'push']) assert.ok(allowed.includes(`Bash(git ${c}:*)`), c);
+  assert.ok(!allowed.some((r) => /^Bash\(git(:| \*|\)| -c| config| submodule| bisect| rebase)/.test(r)), 'only the listed git commands, not all of git');
+  assert.match(cc[cc.indexOf('--disallowedTools') + 1], /Bash\(git \*--no-v\*\)/, 'the push check can’t be skipped');
   assert.match(cc[cc.indexOf('--disallowedTools') + 1], /Bash\(git reset:\*\).*Bash\(git clean:\*\).*Bash\(git push --force:\*\)/);
 });
 
@@ -968,7 +974,7 @@ test('a git task runs in its folder with git access, and its folder shows on the
     assert.equal(done.runner, 'claude-code', 'Copilot isn’t connected here, so Claude Code does git');
     const calls = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.args);
     const call = calls.at(-1);
-    assert.equal(call.args[call.args.indexOf('--allowedTools') + 1], 'mcp__acc,Bash(git:*)');
+    assert.match(call.args[call.args.indexOf('--allowedTools') + 1], /^mcp__acc,Bash\(git status:\*\),/);
     assert.match(call.args[call.args.indexOf('--system-prompt') + 1], /git/i);
     assert.equal(call.gitHooks?.key, 'core.hooksPath', 'pushes go through the push check');
     const view = buildState().tasks.find((x) => x.id === t.id);

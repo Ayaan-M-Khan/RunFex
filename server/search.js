@@ -5,6 +5,7 @@
  */
 import { db } from './db.js';
 import { adapters } from './adapters/index.js';
+import { filesOf } from './attachments.js';
 import { storedTags } from './util.js';
 
 const MAX_Q = 200;
@@ -29,9 +30,11 @@ export function snippet(text, q, width = 140) {
 /** The text of a conversation's messages (what you wrote and what the AI answered), without tool calls. */
 function conversationText(messages) {
   const out = [];
-  for (const m of parse(messages) ?? []) {
+  const list = parse(messages);
+  for (const m of Array.isArray(list) ? list : []) {
+    if (!m) continue;
     if (typeof m.content === 'string') out.push(m.content);
-    else for (const b of m.content ?? []) if (b?.type === 'text' && typeof b.text === 'string') out.push(b.text);
+    else for (const b of Array.isArray(m.content) ? m.content : []) if (b?.type === 'text' && typeof b.text === 'string') out.push(b.text);
   }
   return out.join('\n');
 }
@@ -79,11 +82,15 @@ export function searchEverything(query) {
     results.push({ kind: t.kind === 'session' ? 'session' : 'task', id: t.id, title: t.name, where, snippet: text, at: t.updated_at, sub: who });
   }
 
-  for (const c of db.prepare("SELECT id, title, messages, updated_at FROM assistant_threads WHERE title LIKE ? ESCAPE '\\' OR messages LIKE ? ESCAPE '\\' ORDER BY updated_at DESC LIMIT 15").all(like, like)) {
+  let found = 0;
+  for (const c of db.prepare("SELECT id, title, messages, updated_at FROM assistant_threads WHERE title LIKE ? ESCAPE '\\' OR messages LIKE ? ESCAPE '\\' ORDER BY updated_at DESC").iterate(like, like)) {
+    if (found >= 15) break; // counted here, not in SQL: a match only in an attached file's text isn't a result
     const inTitle = c.title.toLowerCase().includes(q.toLowerCase());
-    const text = inTitle ? null : snippet(conversationText(c.messages), q);
-    if (!inTitle && !text) continue;
-    results.push({ kind: 'conversation', id: c.id, title: c.title, where: inTitle ? 'Name' : 'Conversation', snippet: text, at: c.updated_at });
+    const said = inTitle ? null : snippet(conversationText(c.messages), q);
+    const file = inTitle || said ? null : (parse(c.messages) ?? []).flatMap(filesOf).find((f) => f.name.toLowerCase().includes(q.toLowerCase()));
+    if (!inTitle && !said && !file) continue;
+    found += 1;
+    results.push({ kind: 'conversation', id: c.id, title: c.title, where: inTitle ? 'Name' : said ? 'Conversation' : 'Attached file', snippet: said ?? file?.name ?? null, at: c.updated_at });
   }
 
   for (const f of db.prepare(`SELECT c.task_id, c.path, c.change, t.name, t.updated_at FROM task_changes c JOIN tasks t ON t.id = c.task_id

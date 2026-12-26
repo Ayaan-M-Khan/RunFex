@@ -12,12 +12,14 @@ import { AdapterError, HttpError, NOTE_MAX, cleanTags, nowIso } from './util.js'
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
 import { putBack, taskChanges } from './changes.js';
 import { ToolInputError } from './assistant-tools.js';
+import { cleanFiles } from './attachments.js';
 import { chooseEngine, listEngines } from './engine-list.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { openConsole, forgetResolved } from './local/cli.js';
-import { createThread, deleteThread, listThreads, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
+import { checkAgain, createThread, deleteThread, listThreads, pinThread, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
 import { answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
+import { saveGeneral, saveProject, standingView, taskStanding } from './standing.js';
 import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating, undoRemove } from './ratings.js';
 import { searchEverything } from './search.js';
 import { makeBackup, restoreBackup } from './backup.js';
@@ -26,6 +28,7 @@ import { cancelRunnerLink, pollRunnerLink, startRunnerLink } from './cloud-link.
 import { cloudStatsView, sendStats, setCloudStats } from './cloud-stats.js';
 import { listProjects, resumeSession } from './projects.js';
 import { classify, routeTask } from './router.js';
+import { monthRoutes } from './months.js';
 import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
@@ -103,10 +106,11 @@ function issueIngestToken(id) {
 }
 
 export function apiRoutes(app) {
-  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief() }));
+  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief(), standing: standingView() }));
   app.get('/api/demo', (req, res) => res.json(demoState()));
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
+  monthRoutes(app); // Usage & Costs, month by month
   app.get('/api/demo/projects', (req, res) => res.json(demoProjects()));
   app.get('/api/catalog', (req, res) => res.json(catalog()));
   app.get('/api/engines', (req, res) => res.json(listEngines()));
@@ -151,7 +155,7 @@ export function apiRoutes(app) {
 
   app.post('/api/integrations', async (req, res) => {
     const { adapter: adapterId, name, secret, budget_usd } = req.body ?? {};
-    const adapter = adapters[adapterId];
+    const adapter = typeof adapterId === 'string' && Object.hasOwn(adapters, adapterId) ? adapters[adapterId] : null;
     if (!adapter || adapter.kind === 'builtin') throw new HttpError(400, 'Choose a tool from the list.');
     if (adapter.kind === 'local' && connectedRow(adapter.id)) throw new HttpError(409, `${adapter.name} is already connected. It’s in the sidebar.`);
     const clean = { name: cleanName(name ?? adapter.name), budget: cleanBudget(budget_usd) };
@@ -296,6 +300,10 @@ export function apiRoutes(app) {
     res.json(publicSettings());
   });
 
+  // ── Standing instructions (standing.js): one text for everything, one per project folder. An empty text removes it. ──
+  app.put('/api/standing', (req, res) => res.json(saveGeneral(req.body?.text)));
+  app.put('/api/standing/project', (req, res) => res.json(saveProject(req.body?.folder, req.body?.text)));
+
   app.post('/api/summary/refresh', async (req, res) => res.json(await refreshSummary()));
 
   // ── Automations ──
@@ -306,7 +314,7 @@ export function apiRoutes(app) {
     deleteAutomation(req.params.id);
     res.json({ ok: true });
   });
-  app.post('/api/automations/:id/run', (req, res) => res.json(runAutomation(req.params.id)));
+  app.post('/api/automations/:id/run', (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null })));
   app.post('/api/automations/:id/skip', (req, res) => res.json(skipNextRun(req.params.id, { undo: req.body?.undo === true })));
 
   // ── Your data ──
@@ -373,7 +381,9 @@ export function apiRoutes(app) {
   // The card also shows usage stats on the runner's page (cloud-stats.js), so every answer carries both.
   const syncView = () => ({ ...cloudSyncView(), stats: cloudStatsView() });
   app.get('/api/cloud-sync', (req, res) => res.json(syncView()));
+  // Turning it on sends out a copy of everything, so like downloading a backup it asks for your password again.
   app.post('/api/cloud-sync/enable', async (req, res) => {
+    await checkPassword(req.user.id, req.body?.password);
     await enableCloudSync({ passphrase: req.body?.passphrase, device: req.body?.device, newPassphrase: req.body?.new_passphrase === true });
     res.json(syncView());
   });
@@ -459,7 +469,7 @@ export function apiRoutes(app) {
     res.json({ ok: true, remind_at: iso });
   });
   app.get('/api/tasks/:id', (req, res) => {
-    const t = db.prepare('SELECT id, description, result, detail, runner, status, category FROM tasks WHERE id = ?').get(Number(req.params.id));
+    const t = db.prepare('SELECT id, description, result, detail, runner, status, category, standing FROM tasks WHERE id = ?').get(Number(req.params.id));
     if (!t) throw new HttpError(404, 'That task no longer exists.');
     const progress = db.prepare('SELECT at, progress FROM task_progress WHERE task_id = ? ORDER BY at').all(t.id);
     let detail = null;
@@ -468,7 +478,7 @@ export function apiRoutes(app) {
     } catch {
       detail = null;
     }
-    res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), rateable: rateable(t), ratings: ratingsFor(t.id) });
+    res.json({ id: t.id, description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
   });
   /**
    * Good (1), Not good (-1) or clear (0) for one AI's part of a task: its result, an Ask all answer, or in an AI team
@@ -624,7 +634,10 @@ export function apiRoutes(app) {
   app.get('/api/assistant/threads', (req, res) => res.json(listThreads()));
   app.post('/api/assistant/threads', (req, res) => res.status(201).json(createThread()));
   app.get('/api/assistant/threads/:id', (req, res) => res.json(threadView(req.params.id)));
-  app.patch('/api/assistant/threads/:id', (req, res) => res.json(renameThread(req.params.id, req.body?.title)));
+  app.patch('/api/assistant/threads/:id', (req, res) => {
+    if (req.body?.pinned !== undefined) return res.json(pinThread(req.params.id, req.body.pinned));
+    res.json(renameThread(req.params.id, req.body?.title));
+  });
   app.delete('/api/assistant/threads/:id', (req, res) => {
     deleteThread(req.params.id);
     res.json({ ok: true });
@@ -639,13 +652,17 @@ export function apiRoutes(app) {
     const turn = typeof b.turn === 'number' ? b.turn : typeof b.turn === 'string' && /^\d{1,6}$/.test(b.turn) ? Number(b.turn) : NaN;
     res.json(rateReply(req.params.id, { turn, value: Number(b.value), reason: b.reason ?? null }));
   });
+  /** A message with any text files attached to it, or `again`: your last message once more, to the other AI in `engine`. */
   app.post('/api/assistant/threads/:id/messages', async (req, res) => {
-    const text = req.body?.text;
-    if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'Type a message first.');
+    const again = req.body?.again === true;
+    const text = again ? '' : req.body?.text;
+    if (!again && (typeof text !== 'string' || !text.trim())) throw new HttpError(400, 'Type a message first.');
     if (text.length > 8000) throw new HttpError(400, 'Keep messages under 8,000 characters.');
+    const files = again ? [] : cleanFiles(req.body?.files);
     threadView(req.params.id); // 404 before streaming starts
     const engine = req.body?.engine;
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed assistants.');
+    if (again) checkAgain(req.params.id, engine);
     chooseEngine(engine ?? undefined); // a readable error before streaming starts when nothing is ready
     res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
@@ -653,9 +670,9 @@ export function apiRoutes(app) {
       if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(ev)}\n`);
     };
     try {
-      await sendMessage(req.params.id, text.trim(), emit, { engine: engine ?? undefined });
+      await sendMessage(req.params.id, text.trim(), emit, { engine: engine ?? undefined, files, again });
     } catch (err) {
-      emit({ type: 'error', message: err instanceof HttpError ? err.message : 'Something went wrong on the server.', unsent: text });
+      emit({ type: 'error', message: err instanceof HttpError ? err.message : 'Something went wrong on the server.', unsent: again ? undefined : text });
       if (!(err instanceof HttpError)) console.error('[acc] assistant:', err);
     }
     res.end();

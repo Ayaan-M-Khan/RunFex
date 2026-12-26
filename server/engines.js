@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR, db, getSettings } from './db.js';
 import { adapters } from './adapters/index.js';
 import { FAKE_CALLS, workspaceDir } from './adapters/local.js';
-import { nodeRuntime, runCli } from './local/cli.js';
+import { NO_FOLDER_PROGRAMS, nodeRuntime, runCli } from './local/cli.js';
 import { runTool } from './assistant-tools.js';
 import { HttpError, failureLimiter, nowIso } from './util.js';
 
@@ -45,7 +45,8 @@ const BRIDGE_SRC = fileURLToPath(new URL('./local/mcp-bridge.cjs', import.meta.u
 
 function bridgeScript() {
   const dir = path.join(DATA_DIR, 'bridge');
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); // a run's files hold its token
+  if (process.platform !== 'win32') fs.chmodSync(dir, 0o700);
   const target = path.join(dir, 'mcp-bridge.cjs');
   // Copied out of the app's install folder, where a packaged app's files can't be run by an outside program.
   const src = fs.readFileSync(BRIDGE_SRC, 'utf8');
@@ -100,8 +101,8 @@ export const engineHasTools = (engineId) => engineId === 'claude-api' || adapter
 export async function bridgeHandler(req, res) {
   const run = runs.get(req.params.run);
   const token = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-  bridgeFailures.check(req.ip);
   if (!run || !sameToken(token, run.token)) {
+    bridgeFailures.check(req.ip); // only wrong tokens are limited, never a run in progress
     bridgeFailures.fail(req.ip);
     throw new HttpError(401, 'This run has ended.');
   }
@@ -140,6 +141,8 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
   if (!adapter?.engine) throw new EngineError('That assistant isn’t available.');
   const cli = adapter.resolve();
   if (!cli) throw new EngineError(`${adapter.name} isn’t installed on this computer.`, { unusable: true });
+  const refused = folder ? adapter.engine.refuseFolder?.(folder) : null;
+  if (refused) throw new EngineError(refused, { unusable: true });
   const cwd = folder ?? workspaceDir(DATA_DIR);
   fs.mkdirSync(cwd, { recursive: true });
   // Engines without MCP support (engine.mcp === false) get no functions; callers give them a snapshot instead.
@@ -156,7 +159,7 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
     const runId = folder || path.resolve(runCwd) !== path.resolve(workspaceDir(DATA_DIR)) ? noteAppRun(engineId, runCwd) : null;
     try {
       // With git access, every push in this run goes through the push check (no force-pushes, no remote deletes).
-      const env = folder && access === 'git' ? { ...inv.env, ...gitGuardEnv(DATA_DIR, folder) } : inv.env;
+      const env = { ...inv.env, ...NO_FOLDER_PROGRAMS, ...(folder && access === 'git' ? gitGuardEnv(DATA_DIR, folder) : {}) };
       run = await runCli(cli, inv.args, { input: inv.input, env, cwd: inv.cwd ?? cwd, timeoutMs, signal, onLine: parser.onLine });
     } catch (err) {
       throw new EngineError(`Couldn’t start ${adapter.name}: ${err.message}`);

@@ -4,9 +4,21 @@ import path from 'node:path';
 import { nowIso } from './util.js';
 
 export const DATA_DIR = path.resolve(process.env.ACC_DATA_DIR || 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
+// Only your own account may look inside (Windows keeps app data private to you already).
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 
-export const db = new DatabaseSync(process.env.ACC_DB_PATH || path.join(DATA_DIR, 'acc.db'));
+const DB_FILE = process.env.ACC_DB_PATH || path.join(DATA_DIR, 'acc.db');
+export const db = new DatabaseSync(DB_FILE);
+if (process.platform !== 'win32') {
+  // SQLite gives its -wal and -shm files the database's own permissions; ones left by an earlier run are set too.
+  for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) {
+    try {
+      fs.chmodSync(f, 0o600);
+    } catch {
+      /* not there, or a file system without permissions */
+    }
+  }
+}
 
 db.exec(`
 PRAGMA journal_mode = WAL;
@@ -185,6 +197,8 @@ function addColumns(table, cols) {
 addColumns('tasks', [['step', 'TEXT'], ['result', 'TEXT'], ['kind', 'TEXT'], ['runner', 'TEXT'], ['detail', 'TEXT'], ['category', 'TEXT'], ['changes', 'TEXT']]);
 addColumns('integrations', [['meta', 'TEXT']]);
 addColumns('assistant_threads', [['engine', 'TEXT'], ['route', 'TEXT']]);
+//   assistant_threads.pinned: 1 for a conversation you pinned (listed first, kept by both clean-ups).
+addColumns('assistant_threads', [['pinned', 'INTEGER']]);
 addColumns('automations', [['folder', 'TEXT']]);
 //   notifications.cleared: 1 once you've cleared it from Alerts (kept, hidden, so it isn't raised again).
 addColumns('notifications', [['cleared', 'INTEGER']]);
@@ -197,6 +211,8 @@ addColumns('tasks', [['pinned', 'INTEGER'], ['note', 'TEXT']]);
 addColumns('tasks', [['tags', 'TEXT'], ['remind_at', 'TEXT']]);
 //   automations.then_id: the automation to run when one of this one's runs completes (a chain; no loops).
 addColumns('automations', [['then_id', 'INTEGER']]);
+//   automations.blank_values: what you last filled its prompt's {{blanks}} in with, to offer again ({"topic":"…"}).
+addColumns('automations', [['blank_values', 'TEXT']]);
 //   task_changes: the file's checksum as the task left it, its exact earlier text (so Put back can restore it; dropped
 //   after 30 days or once put back), and when it was put back.
 addColumns('task_changes', [['after_hash', 'TEXT'], ['before_text', 'TEXT'], ['restored_at', 'TEXT']]);
@@ -274,6 +290,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS sync_log (
   ms INTEGER NOT NULL
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_sync_log_tool ON sync_log(integration_id, id)');
+
+//   tasks.standing: a copy of the standing instructions the task ran with (standing.js), for its panel; never sent to an
+//   AI as part of the task.
+addColumns('tasks', [['standing', 'TEXT']]);
 
 export function tx(fn) {
   db.exec('BEGIN');
