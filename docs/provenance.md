@@ -59,7 +59,7 @@ No whole icon had the same paths.
 
 | File | How it is made | First seen | Notes |
 | --- | --- | --- | --- |
-| `assets/icon.svg` | Hand-sized SVG: a rounded square and one 13-corner shape | 17 November 2026 | Three earlier designs: a white star on violet, a globe outline (Meridian), and today's shape in apricot on plum (10 December). Black and white since 14 December. |
+| `assets/icon.svg` | Hand-sized SVG: a rounded square and one 12-corner shape | 17 November 2026 | Three earlier designs: a white star on violet, a globe outline (Meridian), and today's shape in apricot on plum (10 December). Black and white since 14 December. |
 | `build/icon.png`, `public/icon-*.png`, `public/favicon.png`, `public/apple-touch-icon.png` | `npm run icons` draws them from `assets/icon.svg` | 17 November 2026 | No embedded text or tool names in the PNG files |
 
 The commits that added the RunFex shape and its present colours name no AI tool. That does not show how it was drawn. Similarity to known logos is covered in the [trademark review](trademark-review.md).
