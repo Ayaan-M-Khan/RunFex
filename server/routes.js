@@ -30,6 +30,8 @@ import { listProjects, resumeSession } from './projects.js';
 import { classify, routeTask } from './router.js';
 import { monthRoutes } from './months.js';
 import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from './stats.js';
+import { previewAutomation } from './automation-preview.js';
+import { automationTimeline } from './automation-timeline.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
@@ -314,6 +316,10 @@ export function apiRoutes(app) {
     deleteAutomation(req.params.id);
     res.json({ ok: true });
   });
+  /** What an automation would do if you saved it like this: checks and upcoming times. Saves nothing and asks no AI. */
+  app.post('/api/automations/preview', (req, res) => res.json(previewAutomation(req.body ?? {})));
+  /** Its runs, and the times it didn't run with why, newest first; `before` (an entry's `at`) gets older ones. */
+  app.get('/api/automations/:id/timeline', (req, res) => res.json(automationTimeline(req.params.id, { before: req.query.before })));
   app.post('/api/automations/:id/run', (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null })));
   app.post('/api/automations/:id/skip', (req, res) => res.json(skipNextRun(req.params.id, { undo: req.body?.undo === true })));
 

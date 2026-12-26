@@ -281,6 +281,18 @@ db.exec(`CREATE TABLE IF NOT EXISTS automation_runs (
   PRIMARY KEY (automation_id, task_id)
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_automation_runs_task ON automation_runs(task_id)');
+//   automation_runs: when a scheduled run was due, and what started it ('schedule', 'chain' or 'you'; NULL before 1.35).
+addColumns('automation_runs', [['due_at', 'TEXT'], ['started_by', 'TEXT']]);
+// The times an automation didn't run, and why (automations.js logMiss), for its History.
+db.exec(`CREATE TABLE IF NOT EXISTS automation_log (
+  id INTEGER PRIMARY KEY,
+  automation_id INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+  at TEXT NOT NULL,
+  due_at TEXT,
+  kind TEXT NOT NULL,
+  reason TEXT NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_automation_log ON automation_log(automation_id, at)');
 db.exec(`INSERT OR IGNORE INTO automation_runs(automation_id, task_id)
   SELECT a.id, a.last_task_id FROM automations a JOIN tasks t ON t.id = a.last_task_id`);
 // The last 20 syncs of each tool (sync.js): when, whether it worked and how long it took, for its card on AI Tools.
