@@ -44,20 +44,20 @@ async function getPages(path, params, key, fetchImpl = fetch) {
       // A stuck connection gives up after 30 s, and the key is never sent on to another address.
       res = await fetchImpl(`${BASE}${path}?${qs}`, { headers: { Authorization: `Bearer ${key}` }, redirect: 'error', signal: AbortSignal.timeout(30_000) });
     } catch {
-      throw new AdapterError('Could not reach api.openai.com. Check the network connection.');
+      throw new AdapterError('Could not reach api.openai.com. Check the network connection.', 'offline');
     }
     if (res.status === 401 || res.status === 403)
-      throw new AdapterError('OpenAI rejected the key. Usage and costs need an Admin key (sk-admin…) from your organization settings.');
-    if (res.status === 429) throw new AdapterError('OpenAI rate-limited the request. It will retry on the next sync.');
+      throw new AdapterError('OpenAI rejected the key. Usage and costs need an Admin key (sk-admin…) from your organization settings.', 'key');
+    if (res.status === 429) throw new AdapterError('OpenAI rate-limited the request. It will retry on the next sync.', 'limit');
     if (!res.ok) {
       const body = await readLimitedText(res, 64 * 1024).catch(() => '');
-      throw new AdapterError(`OpenAI returned an error (${res.status}): ${body.slice(0, 200)}`);
+      throw new AdapterError(`OpenAI returned an error (${res.status}): ${body.slice(0, 200)}`, 'server');
     }
     let json;
     try {
       json = JSON.parse(await readLimitedText(res, 16 * 1024 * 1024));
     } catch {
-      throw new AdapterError('OpenAI sent a reply that couldn’t be read. It will retry on the next sync.');
+      throw new AdapterError('OpenAI sent a reply that couldn’t be read. It will retry on the next sync.', 'reply');
     }
     out.push(...(json.data ?? []));
     if (!json.has_more || !json.next_page) break;

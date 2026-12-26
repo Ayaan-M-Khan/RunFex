@@ -11,7 +11,7 @@ import { isUpdateInstalling, assertTaskStartAllowed } from './update-state.js';
  * notifies you when it finishes.
  */
 import { checkBlanks, fillBlanks, fillBuiltIns, findBlanks, savedValues } from './blanks.js';
-import { db, getSettings, notify, tx } from './db.js';
+import { db, getRaw, getSettings, notify, setRaw, tx } from './db.js';
 import { startClaudeTask } from './runner.js';
 import { finishedHooks } from './ingest.js';
 import { cleanFolder, startTeamTask } from './team.js';
@@ -67,9 +67,10 @@ export function nextRun(schedule, after = new Date()) {
   }
   const [h, m] = schedule.at.split(':').map(Number);
   if (schedule.every === 'hour') {
+    // Counted in real minutes, so the hour that repeats when clocks go back gets its run too.
     const d = new Date(after);
-    d.setMinutes(m, 0, 0);
-    if (d <= after) d.setHours(d.getHours() + 1);
+    const wait = (m - d.getMinutes() + 60) % 60 || 60;
+    d.setTime(Math.floor(d.getTime() / 60_000) * 60_000 + wait * 60_000);
     return d;
   }
   if (schedule.every === 'month') {
@@ -118,7 +119,7 @@ export function describeSchedule(s) {
   return `Every ${DAYS[s.day]} at ${s.at}`;
 }
 
-function clean({ name, prompt, mode, schedule, folder }) {
+export function clean({ name, prompt, mode, schedule, folder }) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give it a name of 1–80 characters.');
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) throw new HttpError(400, 'Write what it should do, up to 4,000 characters.');
   if (typeof mode !== 'string' || !Object.hasOwn(MODES, mode)) throw new HttpError(400, 'Choose how it runs.');
@@ -127,7 +128,7 @@ function clean({ name, prompt, mode, schedule, folder }) {
 }
 
 /** A run that starts by itself can't ask you anything, so a prompt with blanks of its own only runs when you run it. */
-function checkCanAsk(prompt, schedule, id = null) {
+export function checkCanAsk(prompt, schedule, id = null) {
   const blanks = checkBlanks(prompt);
   if (!blanks.length) return;
   const named = blanks.map((b) => `{{${b}}}`).join(', ');
@@ -196,9 +197,13 @@ function runRecord(automationId) {
   return { completed: completed.length, of: runs.length, typical_ms: median(completed.map(runMs)) };
 }
 
+const repeats = (schedule) => schedule.every !== 'once' && schedule.every !== 'manual';
+/** You skipped its next run: the one it would have had from now is earlier than the one it has. */
+const isSkipped = (r, schedule, now = new Date()) => Boolean(r.enabled && r.next_run_at && repeats(schedule) && (nextRun(schedule, now)?.toISOString() ?? '') < r.next_run_at);
+
 const view = (r, ratings = runRatings(r.id)) => {
   const schedule = JSON.parse(r.schedule);
-  const last = r.last_task_id ? db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
+  const last = r.last_task_id ? db.prepare('SELECT id, status, outcome, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
   // Its last run, once finished: the part to rate on the card, who did it, and your rating of it so far.
   const rate = last ? finishedRate(last) : null;
   return {
@@ -209,9 +214,8 @@ const view = (r, ratings = runRatings(r.id)) => {
     // A one-time automation that has had its run: kept, with its result, until you delete it or give it a new time.
     done: schedule.every === 'once' && !r.enabled && Boolean(r.last_run_at) && !(localTime(schedule.date, schedule.at) > new Date()),
     enabled: Boolean(r.enabled), next_run_at: r.enabled ? r.next_run_at : null, last_run_at: r.last_run_at, last_error: r.last_error,
-    last_task: last ? { id: last.id, status: last.status, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
-    // You skipped its next run: the one it would have had from now is earlier than the one it has.
-    skipped: Boolean(r.enabled && r.next_run_at && schedule.every !== 'once' && schedule.every !== 'manual' && (nextRun(schedule)?.toISOString() ?? '') < r.next_run_at),
+    last_task: last ? { id: last.id, status: last.status, outcome: last.outcome ?? null, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
+    skipped: isSkipped(r, schedule),
     run_ratings: ratings.get(r.id) ?? { good: 0, poor: 0, to_rate: 0 },
     run_record: runRecord(r.id),
     // Chained: the automation that runs when one of this one's runs completes.
@@ -228,7 +232,19 @@ export function listAutomations() {
   ORDER BY CASE WHEN json_extract(schedule, '$.every') = 'manual' THEN 0 WHEN enabled = 1 THEN 1 ELSE 2 END, next_run_at, id`).all().map((r) => view(r, ratings));
 }
 
-const PASSED = 'Choose a time that hasn’t passed yet.';
+export const MISSES = ['missed', 'skipped', 'paused', 'chain', 'failed'];
+const LOG_KEPT = 100; // entries per automation
+/**
+ * Notes a time an automation didn't run, and why, for its History (automation-timeline.js): 'missed' (RunFex wasn't
+ * running), 'skipped' (you skipped it), 'paused' (it came due while they were all paused), 'chain' (the one before it
+ * completed, but it couldn't follow) or 'failed' (it couldn't start). Runs themselves are in automation_runs.
+ */
+function logMiss(id, kind, reason, { due = null, now = new Date() } = {}) {
+  db.prepare('INSERT INTO automation_log(automation_id, at, due_at, kind, reason) VALUES(?, ?, ?, ?, ?)').run(id, now.toISOString(), due, kind, String(reason).slice(0, 300));
+  db.prepare('DELETE FROM automation_log WHERE automation_id = ? AND id NOT IN (SELECT id FROM automation_log WHERE automation_id = ? ORDER BY id DESC LIMIT ?)').run(id, id, LOG_KEPT);
+}
+
+export const PASSED = 'Choose a time that hasn’t passed yet.';
 
 export function createAutomation(input) {
   const a = clean(input);
@@ -253,10 +269,13 @@ const CHAIN_MAX = 5; // automations one finished run can set off in a row
  * it would come back round to this one (a loop), the chain would be longer than CHAIN_MAX, or the next one has blanks.
  */
 export function setChain(id, thenId) {
-  if (thenId == null) {
-    db.prepare('UPDATE automations SET then_id = NULL WHERE id = ?').run(Number(id));
-    return;
-  }
+  checkChain(id, thenId);
+  db.prepare('UPDATE automations SET then_id = ? WHERE id = ?').run(thenId ?? null, Number(id));
+}
+
+/** Whether `thenId` may run after this automation. id null: one that isn't saved yet. */
+export function checkChain(id, thenId) {
+  if (thenId == null) return;
   if (!Number.isInteger(thenId) || thenId <= 0) throw new HttpError(400, 'Choose one of your automations to run next.');
   if (thenId === Number(id)) throw new HttpError(400, 'An automation can’t run itself next.');
   const target = row(thenId); // it exists
@@ -275,7 +294,6 @@ export function setChain(id, thenId) {
     at = db.prepare('SELECT then_id FROM automations WHERE id = ?').get(at)?.then_id ?? null;
   }
   if (before(Number(id)) + 1 + after > CHAIN_MAX) throw new HttpError(400, `A chain can be up to ${CHAIN_MAX} automations long.`);
-  db.prepare('UPDATE automations SET then_id = ? WHERE id = ?').run(thenId, Number(id));
 }
 
 // How far along a chain each run started by one is, so a chain can never run on without end.
@@ -287,9 +305,11 @@ function runChained(taskId, t) {
   chainDepth.delete(Number(taskId));
   if (t.status !== 'completed') return;
   const a = db.prepare('SELECT a.id, a.name, a.then_id FROM automation_runs ar JOIN automations a ON a.id = ar.automation_id WHERE ar.task_id = ?').get(Number(taskId));
-  if (!a?.then_id || depth + 1 >= CHAIN_MAX || getSettings().automations_paused) return;
+  if (!a?.then_id || depth + 1 >= CHAIN_MAX) return;
   const next = db.prepare('SELECT id, enabled FROM automations WHERE id = ?').get(a.then_id);
-  if (!next?.enabled) return; // its switch is off, or it was a one-time run that's done
+  if (!next) return;
+  if (getSettings().automations_paused) return logMiss(next.id, 'chain', `“${a.name}” completed while automations were paused.`);
+  if (!next.enabled) return logMiss(next.id, 'chain', `“${a.name}” completed while this one was off.`); // or a one-time run that's done
   // After the finishing task has settled, not inside it.
   setImmediate(() => {
     try {
@@ -299,6 +319,7 @@ function runChained(taskId, t) {
       if (r.task_id) chainDepth.set(Number(r.task_id), depth + 1);
     } catch (err) {
       console.error('[acc] chain:', err.message); // runAutomation has already alerted and noted it on the card
+      if (isUpdateInstalling()) logMiss(next.id, 'chain', `“${a.name}” completed while RunFex was installing an update.`);
     }
   });
 }
@@ -310,13 +331,13 @@ export const FAIL_LIMIT = 3;
  * it doesn't keep spending on runs that fail. Turning it back on clears the note. Stopped runs don't count.
  */
 function stopAfterFailures(taskId, t) {
-  if (t.status !== 'failed') return;
+  if (t.status !== 'failed' || t.outcome) return;
   const a = db.prepare('SELECT a.* FROM automation_runs ar JOIN automations a ON a.id = ar.automation_id WHERE ar.task_id = ?').get(Number(taskId));
   if (!a?.enabled) return;
   const every = JSON.parse(a.schedule).every;
   if (every === 'manual' || every === 'once') return;
   const before = db.prepare(`SELECT t.status FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id
-    WHERE ar.automation_id = ? AND ar.task_id != ? AND t.status IN ('completed', 'failed') ORDER BY ar.task_id DESC LIMIT ?`).all(a.id, Number(taskId), FAIL_LIMIT - 1);
+    WHERE ar.automation_id = ? AND ar.task_id != ? AND t.status IN ('completed', 'failed') AND ${notCancelledSql('t')} ORDER BY ar.task_id DESC LIMIT ?`).all(a.id, Number(taskId), FAIL_LIMIT - 1);
   if (before.length < FAIL_LIMIT - 1 || before.some((r) => r.status !== 'failed')) return;
   db.prepare('UPDATE automations SET enabled = 0, next_run_at = NULL, last_error = ? WHERE id = ?')
     .run(`Turned off after ${FAIL_LIMIT} failed runs in a row. Look at the last one, then turn it back on.`, a.id);
@@ -335,10 +356,12 @@ export function updateAutomation(id, patch) {
   const changed = 'schedule' in patch && JSON.stringify(a.schedule) !== cur.schedule;
   const rescheduled = changed && a.schedule.every === 'once';
 
-  const enabled = 'enabled' in patch ? (patch.enabled ? 1 : 0) : rescheduled ? 1 : cur.enabled;
-  // Preserve a skipped run and don't silently advance a run that is due this minute.
-  const keepNext = !changed && cur.enabled ? cur.next_run_at : null;
-  const next = enabled ? keepNext ?? nextRun(a.schedule)?.toISOString() ?? null : null;
+  // A saved prompt has no switch: once you've saved it as one, it's on.
+  const enabled = 'enabled' in patch ? (patch.enabled ? 1 : 0) : rescheduled || ('schedule' in patch && a.schedule.every === 'manual') ? 1 : cur.enabled;
+  // Preserve a skipped run and don't silently advance a run that is due this minute. One that's off keeps its next time
+  // too, so a run you skipped stays skipped when you turn it back on before then.
+  const keepNext = !changed && (cur.enabled || !enabled || Date.parse(cur.next_run_at) > Date.now()) ? cur.next_run_at : null;
+  const next = enabled ? keepNext ?? nextRun(a.schedule)?.toISOString() ?? null : keepNext;
   if (enabled && a.schedule.every === 'once' && !next) throw new HttpError(400, PASSED);
   return tx(() => {
     db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
@@ -359,6 +382,7 @@ export function resumeAutomations(now = new Date()) {
     // A future run may already account for Skip next run. Only advance missed times.
     if (Date.parse(r.next_run_at) > now.getTime()) continue;
     const next = nextRun(s, now)?.toISOString() ?? null;
+    logMiss(r.id, 'paused', 'It came due while automations were paused.', { due: r.next_run_at, now });
     if (s.every === 'once' && !next) {
       db.prepare('UPDATE automations SET enabled = 0, next_run_at = NULL, last_error = ? WHERE id = ?').run('Its time passed while automations were paused, so it didn’t run.', r.id);
     } else {
@@ -369,16 +393,18 @@ export function resumeAutomations(now = new Date()) {
 
 /**
  * Skips the next run of a repeating automation: it next runs at the time after. With undo, it puts the next run back to its
- * usual time from now. One-time and run-yourself automations have nothing to skip.
+ * usual time from now. One-time and run-yourself automations have nothing to skip. Asked twice, it skips one run.
  */
 export function skipNextRun(id, { undo = false, now = new Date() } = {}) {
   const r = row(id);
   const schedule = JSON.parse(r.schedule);
-  if (schedule.every === 'once' || schedule.every === 'manual' || !r.enabled || !r.next_run_at)
-    throw new HttpError(400, 'Only a repeating automation that is on has a next run to skip.');
+  if (!repeats(schedule) || !r.enabled || !r.next_run_at) throw new HttpError(400, 'Only a repeating automation that is on has a next run to skip.');
+  if (!undo && isSkipped(r, schedule, now)) return view(r);
   const from = undo ? now : new Date(Math.max(Date.parse(r.next_run_at), now.getTime()) + 60_000);
   const next = nextRun(schedule, from)?.toISOString() ?? null;
   db.prepare('UPDATE automations SET next_run_at = ? WHERE id = ?').run(next, r.id);
+  if (undo) db.prepare("DELETE FROM automation_log WHERE automation_id = ? AND kind = 'skipped' AND due_at > ?").run(r.id, now.toISOString());
+  else logMiss(r.id, 'skipped', 'You skipped this run.', { due: r.next_run_at, now });
   return view(row(r.id));
 }
 
@@ -397,11 +423,13 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
   assertTaskStartAllowed();
   const r = row(id);
   const schedule = JSON.parse(r.schedule);
-  const next = scheduled ? nextRun(schedule, now)?.toISOString() ?? null : r.next_run_at;
+  const next = !scheduled ? r.next_run_at : schedule.every === 'once' ? null : nextRun(schedule, now)?.toISOString() ?? null;
   // A blank you left out is for you to fix in the dialog, not a failed start to note on the card.
   const filled = scheduled || chained ? null : fillBlanks(r.prompt, values, now);
   // A one-time automation is done once its scheduled run starts (Run now beforehand leaves its time as it is).
   const done = scheduled && schedule.every === 'once' ? 1 : 0;
+  // A scheduled run is used up before it starts: if RunFex stops right here, that run is lost rather than done twice.
+  if (scheduled) db.prepare('UPDATE automations SET next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?').run(next, done, r.id);
   try {
     const prompt = filled?.text ?? fillBuiltIns(r.prompt, now);
     const t = r.mode === 'task'
@@ -410,32 +438,80 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
     db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = NULL, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
       .run(now.toISOString(), t.id, next, done, r.id);
     if (filled && Object.keys(filled.used).length) db.prepare('UPDATE automations SET blank_values = ? WHERE id = ?').run(JSON.stringify(filled.used), r.id);
-    db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id) VALUES(?, ?)').run(r.id, t.id);
+    db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id, due_at, started_by) VALUES(?, ?, ?, ?)')
+      .run(r.id, t.id, scheduled ? r.next_run_at : null, scheduled ? 'schedule' : chained ? 'chain' : 'you');
     return { ok: true, task_id: t.id, status: t.status };
   } catch (err) {
     db.prepare('UPDATE automations SET last_run_at = ?, last_error = ?, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
       .run(now.toISOString(), err.message, next, done, r.id);
+    logMiss(r.id, 'failed', err.message, { due: scheduled ? r.next_run_at : null, now });
     notify({ kind: 'my_task_done', severity: 'err', title: `Automation couldn’t start: ${r.name}`, body: err.message, dedupe: `auto:${r.id}:${now.toISOString().slice(0, 16)}` });
     if (!scheduled) throw err;
     return { ok: false, error: err.message };
   }
 }
 
+/** The date and time an instant had on the clock in a time zone, as [year, month - 1, day, hour, minute]. */
+function clockIn(zone, iso) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(iso));
+  const n = (type) => Number(parts.find((p) => p.type === type).value);
+  return [n('year'), n('month') - 1, n('day'), n('hour'), n('minute')];
+}
+
+/**
+ * Keeps the next runs right when the computer's clock moved. In a new time zone each run keeps its time of day (09:00
+ * stays 09:00), and a run you skipped stays skipped. A clock that was set far ahead and then corrected would leave a
+ * repeating automation waiting for a date that's years away, so one further off than a skip explains starts over.
+ */
+function followClock(now) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const was = getRaw('automations_zone');
+  const save = db.prepare('UPDATE automations SET next_run_at = ? WHERE id = ?');
+  const rows = db.prepare('SELECT id, schedule, next_run_at FROM automations WHERE next_run_at > ?').all(now.toISOString());
+  for (const r of rows) {
+    try {
+      const schedule = JSON.parse(r.schedule);
+      let next = new Date(r.next_run_at);
+      if (zone && was && was !== zone) {
+        const moved = new Date(...clockIn(was, r.next_run_at));
+        // Its time today has already gone by here: a repeating one waits for its next, a one-time one keeps its moment.
+        if (moved > now) next = moved;
+        else if (repeats(schedule)) {
+          next = nextRun(schedule, now);
+          logMiss(r.id, 'missed', 'The computer’s time zone changed, and its time had already passed there.', { now });
+        }
+      }
+      if (repeats(schedule) && next > nextRun(schedule, nextRun(schedule, now))) next = nextRun(schedule, now);
+      if (next.toISOString() !== r.next_run_at) save.run(next.toISOString(), r.id);
+    } catch (err) {
+      console.error(`[acc] automation ${r.id}:`, err.message);
+    }
+  }
+  if (zone && was !== zone) setRaw('automations_zone', zone);
+}
+
 /** Runs automations that are due. Called every minute by the scheduler. Nothing runs while they're all paused. */
 export function runDueAutomations(now = new Date()) {
   if (isUpdateInstalling()) return;
+  followClock(now);
   if (getSettings().automations_paused) return;
   const due = db.prepare('SELECT * FROM automations WHERE enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?').all(now.toISOString());
   for (const r of due) {
-    const late = now.getTime() - Date.parse(r.next_run_at);
-    if (late > LATE_LIMIT_MS) {
-      const schedule = JSON.parse(r.schedule);
-      const next = nextRun(schedule, now)?.toISOString() ?? null;
-      const missed = new Date(r.next_run_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-      db.prepare('UPDATE automations SET next_run_at = ?, last_error = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
-        .run(next, `Skipped the run due ${missed} because the app wasn’t running then.`, schedule.every === 'once' ? 1 : 0, r.id);
-      continue;
+    try {
+      const late = now.getTime() - Date.parse(r.next_run_at);
+      if (late > LATE_LIMIT_MS) {
+        const schedule = JSON.parse(r.schedule);
+        const next = nextRun(schedule, now)?.toISOString() ?? null;
+        const missed = new Date(r.next_run_at).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+        db.prepare('UPDATE automations SET next_run_at = ?, last_error = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
+          .run(next, `Skipped the run due ${missed} because the app wasn’t running then, or the computer was asleep.`, schedule.every === 'once' ? 1 : 0, r.id);
+        logMiss(r.id, 'missed', 'RunFex wasn’t running then, or the computer was asleep.', { due: r.next_run_at, now });
+        continue;
+      }
+      runAutomation(r.id, { scheduled: true, now });
+    } catch (err) {
+      // One that can't be read doesn't hold up the others.
+      console.error(`[acc] automation ${r.id}:`, err.message);
     }
-    runAutomation(r.id, { scheduled: true, now });
   }
 }

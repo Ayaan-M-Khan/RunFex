@@ -8,13 +8,13 @@ import { weekReview } from './review.js';
 
 /** Sends every reminder that has come due, then clears it from its task. */
 export function sendDueReminders(now = new Date()) {
-  const due = db.prepare('SELECT id, name, status, remind_at FROM tasks WHERE remind_at IS NOT NULL AND remind_at <= ?').all(now.toISOString());
+  const due = db.prepare('SELECT id, name, status, outcome, remind_at FROM tasks WHERE remind_at IS NOT NULL AND remind_at <= ?').all(now.toISOString());
   for (const t of due) {
     notify({
       kind: 'reminder',
       severity: 'info',
       title: `Reminder: ${t.name}`,
-      body: t.status === 'running' ? 'It’s still running.' : t.status === 'failed' ? 'It failed; the error is on the task.' : 'You asked to be reminded about this task.',
+      body: t.status === 'running' ? 'It’s still running.' : t.outcome === 'cancelled' ? 'You cancelled it.' : t.outcome ? 'It was interrupted when RunFex closed.' : t.status === 'failed' ? 'It failed; the error is on the task.' : 'You asked to be reminded about this task.',
       dedupe: `remind:${t.id}:${t.remind_at}`,
     });
     db.prepare('UPDATE tasks SET remind_at = NULL WHERE id = ? AND remind_at = ?').run(t.id, t.remind_at);

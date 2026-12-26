@@ -44,14 +44,14 @@ export function queryWindows(since, now = new Date()) {
 
 function explain(err) {
   if (err instanceof Anthropic.AuthenticationError)
-    return new AdapterError('Anthropic rejected the key. Use an Admin API key (sk-ant-admin…); regular API keys cannot read usage.');
+    return new AdapterError('Anthropic rejected the key. Use an Admin API key (sk-ant-admin…); regular API keys cannot read usage.', 'key');
   if (err instanceof Anthropic.PermissionDeniedError)
-    return new AdapterError('This key is not allowed to read usage and cost. Use an Admin API key from an organization admin.');
+    return new AdapterError('This key is not allowed to read usage and cost. Use an Admin API key from an organization admin.', 'key');
   if (err instanceof Anthropic.NotFoundError)
     return new AdapterError('The Usage and Cost Analytics API is not available to this organization.');
-  if (err instanceof Anthropic.RateLimitError) return new AdapterError('Anthropic rate-limited the request. It will retry on the next sync.');
-  if (err instanceof Anthropic.APIConnectionError) return new AdapterError('Could not reach api.anthropic.com. Check the network connection.');
-  if (err instanceof Anthropic.APIError) return new AdapterError(`Anthropic returned an error (${err.status}): ${err.message}`);
+  if (err instanceof Anthropic.RateLimitError) return new AdapterError('Anthropic rate-limited the request. It will retry on the next sync.', 'limit');
+  if (err instanceof Anthropic.APIConnectionError) return new AdapterError('Could not reach api.anthropic.com. Check the network connection.', 'offline');
+  if (err instanceof Anthropic.APIError) return new AdapterError(`Anthropic returned an error (${err.status}): ${err.message}`, 'server');
   return err;
 }
 

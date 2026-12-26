@@ -2,12 +2,15 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nowIso } from './util.js';
+import { goBackIfAsked, makePoint } from './recovery.js';
 
 export const DATA_DIR = path.resolve(process.env.ACC_DATA_DIR || 'data');
 // Only your own account may look inside (Windows keeps app data private to you already).
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 
 const DB_FILE = process.env.ACC_DB_PATH || path.join(DATA_DIR, 'acc.db');
+// You asked to go back to an earlier copy of the database (Settings → Backup): it's put in place before anything opens it.
+if (DB_FILE !== ':memory:') goBackIfAsked(DATA_DIR, DB_FILE);
 // A database that can't be opened or updated stops the start with an error (start-error.js says what to do). It is never
 // reset, renamed or replaced here.
 export const db = new DatabaseSync(DB_FILE);
@@ -20,6 +23,20 @@ if (process.platform !== 'win32') {
     } catch {
       /* not there, or a file system without permissions */
     }
+  }
+}
+
+// How the data is stored. Raise it with any change below that rewrites, moves or drops existing data, or adds tables or
+// columns: the first start of that version then keeps an exact copy of the database first (recovery.js). Older versions
+// of the app ignore this number.
+export const SCHEMA_VERSION = 1;
+const storedVersion = db.prepare('PRAGMA user_version').get().user_version;
+if (storedVersion < SCHEMA_VERSION && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tasks'").get()) {
+  try {
+    makePoint(db, DATA_DIR, { reason: 'before-update' });
+  } catch (err) {
+    // Every change so far only adds, so a full disk doesn't keep you out of the app.
+    console.error('[acc] Couldn’t keep a copy of the database before updating it:', err.message);
   }
 }
 
@@ -219,6 +236,8 @@ addColumns('automations', [['blank_values', 'TEXT']]);
 //   task_changes: the file's checksum as the task left it, its exact earlier text (so Put back can restore it; dropped
 //   after 30 days or once put back), and when it was put back.
 addColumns('task_changes', [['after_hash', 'TEXT'], ['before_text', 'TEXT'], ['restored_at', 'TEXT']]);
+//   before_hash: the file's checksum before the task, so Put back can tell a moved file from one the task made.
+addColumns('task_changes', [['before_hash', 'TEXT']]);
 //   users: a linked Google account (its stable ID and email), two-step verification (encrypted secret, the last code
 //   step used so a code works once, hashes of unused recovery codes), and when the password last changed.
 //   sessions: when it started and was last used, the browser it's in, how you signed in, and "keep me signed in".
@@ -282,6 +301,18 @@ db.exec(`CREATE TABLE IF NOT EXISTS automation_runs (
   PRIMARY KEY (automation_id, task_id)
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_automation_runs_task ON automation_runs(task_id)');
+//   automation_runs: when a scheduled run was due, and what started it ('schedule', 'chain' or 'you'; NULL before 1.35).
+addColumns('automation_runs', [['due_at', 'TEXT'], ['started_by', 'TEXT']]);
+// The times an automation didn't run, and why (automations.js logMiss), for its History.
+db.exec(`CREATE TABLE IF NOT EXISTS automation_log (
+  id INTEGER PRIMARY KEY,
+  automation_id INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+  at TEXT NOT NULL,
+  due_at TEXT,
+  kind TEXT NOT NULL,
+  reason TEXT NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_automation_log ON automation_log(automation_id, at)');
 db.exec(`INSERT OR IGNORE INTO automation_runs(automation_id, task_id)
   SELECT a.id, a.last_task_id FROM automations a JOIN tasks t ON t.id = a.last_task_id`);
 // The last 20 syncs of each tool (sync.js): when, whether it worked and how long it took, for its card on AI Tools.
@@ -298,16 +329,30 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_sync_log_tool ON sync_log(integration_id
 //   AI as part of the task.
 addColumns('tasks', [['standing', 'TEXT']]);
 
+
+//   tasks.outcome  why a 'failed' task isn't a failure of the AI: 'cancelled' (you stopped it) or 'interrupted' (RunFex
+//   closed while it ran, or before it started). The status stays 'failed', so older versions still read it.
+//   tasks.cancel_requested_at  when you pressed Cancel; it's only cancelled once the AI has stopped.
+if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'outcome')) {
+  addColumns('tasks', [['outcome', 'TEXT'], ['cancel_requested_at', 'TEXT']]);
+  // Earlier versions only said so in the error.
+  db.exec(`UPDATE tasks SET outcome = CASE WHEN error LIKE 'Cancelled from %' THEN 'cancelled' ELSE 'interrupted' END
+    WHERE status = 'failed' AND runner IS NOT NULL AND (error LIKE 'Cancelled from %' OR error LIKE 'Stopped because % was closed while it ran.')`);
+}
+
 // For the dashboard and Statistics, which count over every task (measured with 100,000: docs/performance.md).
 // SQLite uses idx_tasks_live only for a query that repeats its condition word for word (LIVE in state.js). A full index
 // on status would be chosen for finished work too, where reading by date is much faster. idx_tasks_finished also holds
 // what Statistics counts by, because those columns come after a task's result, which is slow to read past.
 db.exec(`
 CREATE INDEX IF NOT EXISTS idx_tasks_live ON tasks(status, updated_at) WHERE status IN ('running', 'queued', 'scheduled');
-CREATE INDEX IF NOT EXISTS idx_tasks_finished ON tasks(finished_at, status, runner, kind, started_at, error);
+CREATE INDEX IF NOT EXISTS idx_tasks_finished ON tasks(finished_at, status, runner, kind, started_at, outcome);
 CREATE INDEX IF NOT EXISTS idx_tasks_tool ON tasks(integration_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_pinned ON tasks(updated_at) WHERE pinned = 1;
 `);
+
+// Last, so a start that failed partway keeps a copy again next time.
+if (storedVersion < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 
 export function tx(fn) {
   db.exec('BEGIN');

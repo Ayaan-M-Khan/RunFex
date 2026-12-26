@@ -13,36 +13,38 @@ const held = new Map(); // hold -> { folder (resolved), taskId }
 const wakers = new Set();
 let next = 0;
 
-// Resolve existing ancestors too: a queued descendant may not exist yet.
-function canonical(folder) {
+// Resolve existing ancestors too: a queued descendant may not exist yet. A folder that can't be looked at (an unplugged
+// drive, no access) is taken by its name, so one such task can't stop a queue; `strict` throws instead, for Put back.
+function canonical(folder, strict = false) {
   let current = path.resolve(folder);
   const tail = [];
   for (;;) {
     try { return path.join(fs.realpathSync.native(current), ...tail); }
     catch (err) {
-      if (!['ENOENT', 'ENOTDIR'].includes(err.code)) throw err;
+      if (strict && !['ENOENT', 'ENOTDIR'].includes(err.code)) throw err;
       const parent = path.dirname(current);
-      if (parent === current) throw err;
+      if (parent === current) {
+        if (strict) throw err;
+        return path.resolve(folder);
+      }
       tail.unshift(path.basename(current));
       current = parent;
     }
   }
 }
 
-const overlaps = (a, b) => {
-  const rel = path.relative(a, b);
-  const back = path.relative(b, a);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)) || (!back.startsWith('..') && !path.isAbsolute(back));
-};
+// A name can start with two dots ("..notes"), so only a whole ".." part leads out.
+const within = (rel) => rel === '' || !(rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel));
+const overlaps = (a, b) => within(path.relative(a, b)) || within(path.relative(b, a));
 
 /** The task working in this folder (or one inside it, or around it), or null. */
-export function folderHolder(folder) {
+export function folderHolder(folder, { strict = false } = {}) {
   if (!folder) return null;
-  const f = canonical(folder);
+  const f = canonical(folder, strict);
   for (const h of held.values()) if (overlaps(h.folder, f)) return h.taskId;
   return null;
 }
-export const folderBusy = (folder) => folderHolder(folder) != null;
+export const folderBusy = (folder, opts) => folderHolder(folder, opts) != null;
 
 /** Holds a folder for one run of a task. Returns the hold to release, or null without a folder. */
 export function claimFolder(folder, taskId) {

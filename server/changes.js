@@ -9,7 +9,7 @@
  * task ran are included; the task panel says so.
  *
  * Put back undoes a task's changes: each changed file gets its exact earlier contents (kept when the task ended), each
- * file it added is deleted, and each file it deleted comes back. A file is touched only if it's still exactly as the
+ * file it added is deleted, each file it deleted comes back, and a file it moved goes back where it was. A file is touched only if it's still exactly as the
  * task left it (by checksum), so anything you changed since is left alone. It writes only inside the task's folder,
  * never through a link, and never into .git or the other folders that aren't read.
  */
@@ -69,6 +69,8 @@ export async function snapshot(root, limits = LIMITS) {
   const files = new Map();
   const folders = new Set();
   const unreadable = new Set(); // an unknown path is never evidence that a file was absent
+  const unread = new Set(); // files seen, but whose contents couldn't be read (locked): compared by size and time
+  const links = new Set(); // links and junctions: what's behind one isn't looked at, so it isn't known either
   let textLeft = limits.totalText;
   let dirs = 0;
   let stopped = false;
@@ -91,7 +93,10 @@ export async function snapshot(root, limits = LIMITS) {
     const subdirs = [];
     for (const e of entries) {
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.isSymbolicLink()) continue; // never followed: a link (or junction) could lead out of the folder
+      if (e.isSymbolicLink()) {
+        links.add(r); // never followed: a link (or junction) could lead out of the folder
+        continue;
+      }
       if (e.isDirectory()) {
         if (!SKIP_DIRS.has(e.name)) {
           subdirs.push(r);
@@ -125,11 +130,12 @@ export async function snapshot(root, limits = LIMITS) {
           if (!entry.binary && !entry.secret && buf.length <= limits.textBytes && buf.length <= textLeft) {
             entry.text = buf.toString('utf8');
             // Put back writes this text: only when it turns back into exactly these bytes (valid UTF-8).
-            entry.exact = Buffer.from(entry.text, 'utf8').equals(buf);
+            // The database would cut the text short at a NUL.
+            entry.exact = !entry.text.includes('\0') && Buffer.from(entry.text, 'utf8').equals(buf);
             textLeft -= buf.length;
           }
         } catch {
-          /* locked or unreadable right now: compared by size and time */
+          unread.add(r); // locked or unreadable right now: compared by size and time
         }
       }
       files.set(r, entry);
@@ -138,7 +144,7 @@ export async function snapshot(root, limits = LIMITS) {
     // Pushed in reverse so they're read in name order.
     for (let i = subdirs.length - 1; i >= 0; i--) stack.push(subdirs[i]);
   }
-  return { root, files, folders, unreadable, partial: stopped || unreadable.size > 0, stopped, lastKey, at: nowIso() };
+  return { root, files, folders, unreadable, unread, links, partial: stopped || unreadable.size > 0, stopped, lastKey, at: nowIso() };
 }
 
 const splitLines = (s) => {
@@ -288,6 +294,9 @@ export function compare(before, after, limits = LIMITS) {
   const out = [];
   // When a reading stopped early, a path past where it stopped wasn't missing: it just wasn't looked at.
   const seen = (snap, p) => {
+    for (let i = p.length; i > 0 && snap.links.size; i = p.lastIndexOf('/', i - 1)) {
+      if (snap.links.has(p.slice(0, i))) return false; // it was there, as a link or behind one
+    }
     if (!snap.partial) return true;
     if (snap.stopped && (snap.lastKey == null || orderKey(p) > snap.lastKey)) return false;
     // A failed directory read covers its descendants, but not similarly named siblings.
@@ -313,6 +322,13 @@ export function compare(before, after, limits = LIMITS) {
   return out;
 }
 
+/** Whether something in the folder couldn't be compared: a reading that isn't whole, or a link made or replaced. */
+const isPartial = (before, after) => before.partial || after.partial
+  || before.links.size !== after.links.size || [...before.links].some((l) => !after.links.has(l));
+
+const UNREAD_NOTE = 'Its contents couldn’t be read, so it was compared by size and time';
+const UNREAD = /^Its contents couldn’t be read/;
+
 /**
  * The rows kept for a task: each file's change and its diff, within the size limits, with what Put back needs: the
  * file's checksum as the task left it, and (for a changed or deleted text file) its exact earlier contents.
@@ -327,7 +343,7 @@ export function describeChanges(list, limits = LIMITS) {
     const a = c.a;
     const b = c.b;
     const binary = Boolean((a && a.binary) || (b && b.binary));
-    let row = { path: c.path, change: c.change, added: null, removed: null, binary, diff: null, note: null, after_hash: b?.hash ?? null, before_text: null };
+    let row = { path: c.path, change: c.change, added: null, removed: null, binary, diff: null, note: null, before_hash: a?.hash ?? null, after_hash: b?.hash ?? null, before_text: null };
     // The earlier copy: never of a file that may hold secrets, a binary file, or text that wouldn't come back byte for byte.
     const size = a?.text != null ? Buffer.byteLength(a.text) : 0;
     if (c.change !== 'added' && a?.text != null && a.exact && !isSecretFile(c.path) && size <= keep) {
@@ -338,6 +354,7 @@ export function describeChanges(list, limits = LIMITS) {
     const textB = c.change === 'deleted' ? '' : b?.text;
     if (isSecretFile(c.path)) row.note = 'Contents not kept: files like this often hold passwords or keys';
     else if (binary) row.note = 'Binary file';
+    else if ([a, b].some((x) => x && !x.large && x.hash == null)) row.note = UNREAD_NOTE;
     else if (textA == null || textB == null) row.note = 'Too large to compare line by line';
     else {
       const d = diffText(textA, textB, { maxLines: limits.diffLines, maxD: limits.maxEdits });
@@ -383,8 +400,8 @@ export async function recordChanges(taskId) {
     const list = compare(before, after);
     const shown = list.slice(0, LIMITS.listed);
     const { rows, added, removed } = describeChanges(shown);
-    const partial = before.partial || after.partial;
-    // Folders the task created: Put back removes them again once they're empty (only when both readings were whole).
+    const partial = isPartial(before, after);
+    // Folders the task created: Put back removes the ones its files were in, once they're empty (only when both readings were whole).
     const newDirs = partial ? [] : [...after.folders].filter((d) => !before.folders.has(d)).slice(0, LIMITS.newDirs);
     const summary = {
       folder: before.root, files: list.length, added, removed, more: list.length - shown.length,
@@ -393,8 +410,8 @@ export async function recordChanges(taskId) {
     if (!db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(taskId)) return null; // deleted while it ran
     tx(() => {
       db.prepare('DELETE FROM task_changes WHERE task_id = ?').run(taskId);
-      const ins = db.prepare('INSERT INTO task_changes(task_id, path, change, added, removed, binary, diff, note, after_hash, before_text) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-      for (const r of rows) ins.run(taskId, r.path, r.change, r.added, r.removed, r.binary ? 1 : 0, r.diff, r.note, r.after_hash, r.before_text);
+      const ins = db.prepare('INSERT INTO task_changes(task_id, path, change, added, removed, binary, diff, note, before_hash, after_hash, before_text) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const r of rows) ins.run(taskId, r.path, r.change, r.added, r.removed, r.binary ? 1 : 0, r.diff, r.note, r.before_hash, r.after_hash, r.before_text);
       db.prepare('UPDATE tasks SET changes = ? WHERE id = ?').run(JSON.stringify(summary), taskId);
     });
     return summary;
@@ -407,9 +424,12 @@ export async function recordChanges(taskId) {
 /** Include scan coverage so the team can ask before running a check on incomplete information. */
 export async function changedSoFar(taskId) {
   const before = active.get(taskId);
-  if (!before) return { paths: [], partial: true };
+  if (!before) return { paths: [], files: [], partial: true, unread: [] };
   const after = await snapshot(before.root);
-  return { paths: compare(before, after).map((c) => c.path), partial: before.partial || after.partial };
+  const list = compare(before, after);
+  // `files` also says what each file holds now, so two readings tell which files changed in between (team.js).
+  const files = list.map((c) => ({ path: c.path, hash: c.b ? c.b.hash ?? `${c.b.size}:${c.b.mtime}` : 'deleted' }));
+  return { paths: list.map((c) => c.path), files, partial: isPartial(before, after), unread: [...new Set([...before.unread, ...after.unread])] };
 }
 
 /** Drops a reading without keeping anything, for a task that never ran (handed to another AI before it started). */
@@ -431,24 +451,12 @@ function putBackBlocked(t, summary) {
   if (parse(t.detail)?.access === 'git') return 'It ran git, so its work may be committed or pushed. Undo it with git instead.';
   // The queue holds the folder during both scans as well as the run, including nested projects.
   try {
-    if (folderBusy(summary.folder) || [...active.values()].some((s) => samePath(s.root, summary.folder)))
+    if (folderBusy(summary.folder, { strict: true }) || [...active.values()].some((s) => samePath(s.root, summary.folder)))
       return 'Another task is working in this folder. Put back when it finishes.';
   } catch {
     return 'RunFex couldn’t check whether this folder is in use. Try again when it’s accessible.';
   }
   return null;
-}
-
-/** Whether one file's change can still be undone, from what was kept; and if not, why. */
-function fileState(r) {
-  if (r.restored_at) return { can: false, why: null };
-  const copy = r.has_copy ?? r.before_text != null;
-  if (r.change !== 'added' && !copy) {
-    return { can: false, why: isSecretFile(r.path) ? 'files like this often hold passwords or keys, so their contents aren’t kept'
-      : r.binary ? 'binary files aren’t kept' : 'its earlier contents aren’t kept (too large, or more than 30 days ago)' };
-  }
-  if (r.change !== 'deleted' && !r.after_hash) return { can: false, why: 'it’s too large to check it’s unchanged' };
-  return { can: true, why: null };
 }
 
 /** The task's folder, as long as it's still the same real folder; else null. */
@@ -470,29 +478,22 @@ export function taskChanges(taskId) {
   const root = blocked ? null : folderNow(summary);
   if (!blocked && !root) blocked = 'Its folder isn’t there any more, or has moved.';
   // Each file is looked at as it is now, so one you've changed since says so before you choose Put back.
-  let budget = 64 * 1024 * 1024;
-  const files = db.prepare('SELECT path, change, added, removed, binary, diff, note, after_hash, before_text IS NOT NULL AS has_copy, restored_at FROM task_changes WHERE task_id = ? ORDER BY path')
-    .all(Number(taskId)).map((r) => {
-      let s = fileState(r);
-      if (s.can && root && budget > 0) {
-        try {
-          const full = target(root, r.path);
-          budget -= full && fs.existsSync(full) ? fs.lstatSync(full).size : 0;
-          const why = checkNow(root, r);
-          if (why) s = { can: false, why };
-        } catch {
-          /* checked again when putting back */
-        }
-      }
-      return { path: r.path, change: r.change, added: r.added, removed: r.removed, binary: Boolean(r.binary), diff: r.diff, note: r.note, restored_at: r.restored_at, can_put_back: s.can, put_back_note: s.why };
-    });
+  const rows = db.prepare('SELECT * FROM task_changes WHERE task_id = ? ORDER BY path').all(Number(taskId));
+  const steps = new Map(planPutBack(root, summary, rows, { budget: 64 * 1024 * 1024 }).map((s) => [s.path, s]));
+  const files = rows.map((r) => {
+    const s = steps.get(r.path);
+    return {
+      path: r.path, change: r.change, added: r.added, removed: r.removed, binary: Boolean(r.binary), diff: r.diff, note: r.note,
+      restored_at: r.restored_at, can_put_back: Boolean(s && !s.why), put_back_note: s?.why ?? null, edited: Boolean(s?.edited),
+    };
+  });
   return { ...summary, list: files, put_back_ready: !blocked && files.some((f) => f.can_put_back), put_back_blocked: blocked };
 }
 
 const DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i;
 const isInside = (root, p) => {
   const rel = path.relative(root, p);
-  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return Boolean(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 };
 
 /** A changed file's full path inside the folder, or null when its recorded path could lead anywhere else. */
@@ -514,55 +515,224 @@ function target(root, rel) {
   return full;
 }
 
-const checksum = (full, size) => (size > LIMITS.hashBytes ? null : crypto.createHash('sha1').update(fs.readFileSync(full)).digest('hex'));
+const sha1 = (data) => crypto.createHash('sha1').update(data).digest('hex');
+const checksum = (full, size) => (size > LIMITS.hashBytes ? null : sha1(fs.readFileSync(full)));
+const EDITED = 'it has changed since the task ended';
+const missing = (err) => err.code === 'ENOENT' || err.code === 'ENOTDIR';
+
+/** Whether two names that differ only in upper and lower case are one file (as they are on Windows). */
+const sameEntry = (a, b) => {
+  if (!a || !b || a.toLowerCase() !== b.toLowerCase()) return false;
+  const [x, y] = [a, b].map((p) => fs.lstatSync(p, { bigint: true }));
+  return x.ino === y.ino && x.dev === y.dev;
+};
+
+/** The earlier copy kept of a file, as long as it's exactly what the file held. */
+const earlier = (r) => {
+  if (r.before_text == null) return null;
+  const buf = Buffer.from(r.before_text, 'utf8');
+  return r.before_hash && sha1(buf) !== r.before_hash ? null : buf;
+};
+const noCopy = (r) => (isSecretFile(r.path) ? 'files like this often hold passwords or keys, so their contents aren’t kept'
+  : r.binary ? 'binary files aren’t kept'
+    : UNREAD.test(r.note ?? '') && !r.before_hash ? 'it couldn’t be read before the task, so its earlier contents aren’t kept'
+    : 'its earlier contents aren’t kept (too large, not plain text, or more than 30 days ago)');
 
 /**
- * Whether one file can be put back now, by looking at it: null when it can (or there's nothing left to do), else why
- * not. It must still be exactly as the task left it.
+ * What Put back would do with each file now, without changing anything: one step per row, in the order to carry them
+ * out. `do` is 'delete' (a file the task added), 'restore' (its earlier contents), 'recreate' (a deleted file), 'move'
+ * (a file the task moved goes back; the file it became, `from`, goes with it), 'moved' (that other file) or 'none'
+ * (already as it was). `why` says why a file is left alone, with `edited` when it isn't as the task left it any more.
+ *
+ * A file the task added can be the only copy of one whose earlier contents weren't kept: a picture it moved or renamed,
+ * say. That one is never deleted: it's moved back with the file it was, or left.
+ *
+ * `want` limits it to those paths. Without `root` only what was kept is looked at. Past `budget` bytes read, files
+ * aren't looked at (they are when putting back).
  */
-function checkNow(root, r) {
-  const full = target(root, r.path);
-  if (!full) return 'its path could lead outside the folder';
-  const state = fileState(r);
-  if (!state.can) return state.why;
-  let st = null;
-  try {
-    st = fs.lstatSync(full);
-  } catch (err) {
-    if (err.code !== 'ENOENT') return 'its current contents couldn’t be checked';
+export function planPutBack(root, summary, all, { want = null, budget = Infinity } = {}) {
+  const open = all.filter((r) => !r.restored_at);
+  const chosen = (r) => !want || want.has(r.path);
+  const copies = new Map(open.filter((r) => r.change !== 'added').map((r) => [r, earlier(r)]));
+  const steps = new Map();
+  const step = (r, act, why = null, extra = {}) => steps.set(r, { path: r.path, do: why ? null : act, why, ...extra });
+  let left = budget;
+
+  /** The file as it is now: { st } (null when it isn't there), its checksum when needed, or { why }. */
+  const look = (r) => {
+    if (!root) return { skip: true };
+    const full = target(root, r.path);
+    if (!full) return { why: 'its path could lead outside the folder' };
+    try {
+      let st = null;
+      try {
+        st = fs.lstatSync(full);
+      } catch (err) {
+        if (!missing(err)) throw err;
+      }
+      if (!st) return { full, st: null };
+      if (!st.isFile()) return { full, st, why: 'it isn’t a plain file now', edited: true };
+      if (left <= 0) return { full, st, skip: true };
+      left -= st.size;
+      return { full, st, hash: checksum(full, st.size) };
+    } catch {
+      return { full, why: 'its current contents couldn’t be checked' };
+    }
+  };
+
+  // Files the task added, first on their own.
+  const added = new Map();
+  for (const r of open.filter((x) => x.change === 'added')) {
+    const now = look(r);
+    const why = now.why ?? (!r.after_hash ? (UNREAD.test(r.note ?? '') ? 'its contents couldn’t be read when the task ended' : 'it’s too large to check it’s unchanged')
+      : !now.skip && now.st && now.hash !== r.after_hash ? EDITED : null);
+    added.set(r, { ...now, why, edited: now.edited || why === EDITED });
   }
-  if (st && !st.isFile()) return 'it isn’t a plain file now';
-  if (st && st.nlink > 1 && r.change !== 'added') return 'it has hard links, so writing it could change another file';
-  if (r.change === 'added') return !st || checksum(full, st.size) === r.after_hash ? null : 'it has changed since the task ended';
-  if (r.change === 'changed') return !st ? 'it was deleted after the task ended' : checksum(full, st.size) === r.after_hash ? null : 'it has changed since the task ended';
-  return st ? 'a file with this name is there again' : null;
+  const goes = (p) => {
+    // Whether what's at this path now goes when the added files do: the task put a file there, or a folder of its own.
+    const under = [...added].filter(([r]) => r.path === p || r.path.startsWith(`${p}/`));
+    return under.length > 0 && under.every(([r, now]) => chosen(r) && !now.why);
+  };
+
+  // Changed and deleted files, and which of the added files hold what they were.
+  const used = new Set();
+  const holds = new Map(); // added row -> the row it's the only copy of
+  for (const r of open.filter((x) => x.change !== 'added')) {
+    const copy = copies.get(r);
+    let now = look(r);
+    if (r.change === 'deleted' && root && !now.hash && now.why) {
+      // In the way is only what the task put there itself (a folder where the file was, or a file where its folder was).
+      const parts = r.path.split('/');
+      const inWay = parts.map((_, i) => parts.slice(0, i + 1).join('/')).find((p) => goes(p));
+      if (inWay && !/[\\\0:]/.test(r.path)) now = { st: null };
+    }
+    // On Windows, after a change of only upper and lower case the old name leads to the file under its new name.
+    const renamed = r.change === 'deleted' && now.st ? [...added.keys()].find((a) => sameEntry(now.full, added.get(a).full)) : null;
+    if (renamed && r.before_hash && !added.get(renamed).why && renamed.after_hash === r.before_hash) {
+      used.add(renamed);
+      holds.set(renamed, r);
+      step(r, 'move', null, { from: renamed.path });
+      continue;
+    }
+    if (!renamed && now.st && r.before_hash && now.hash === r.before_hash) {
+      step(r, 'none');
+      continue;
+    }
+    if (!copy) {
+      const twins = [...added.keys()].filter((a) => (r.before_hash ? a.after_hash === r.before_hash
+        // Recorded before checksums of earlier contents were: anything of the same kind could be it.
+        : r.before_text == null && path.posix.extname(a.path).toLowerCase() === path.posix.extname(r.path).toLowerCase()));
+      for (const a of twins) if (!holds.has(a)) holds.set(a, r);
+      const from = r.change === 'deleted' && r.before_hash ? twins.find((a) => !used.has(a) && !added.get(a).why && (added.get(a).st || !root)) : null;
+      const why = !from ? noCopy(r) : now.why ?? (now.st ? 'a file with this name is there again' : null);
+      if (from && !why) used.add(from);
+      step(r, 'move', why, why ? { edited: Boolean(from) } : { from: from.path });
+      continue;
+    }
+    if (r.change === 'deleted') {
+      const taken = now.st && !goes(r.path) && !(renamed && goes(renamed.path));
+      const why = now.why ?? (taken ? 'a file with this name is there again' : null);
+      step(r, 'recreate', why, { edited: Boolean(taken) });
+      continue;
+    }
+    const why = now.why ?? (!r.after_hash ? 'it’s too large, or couldn’t be read, so RunFex can’t check it’s unchanged'
+      : now.skip ? null : !now.st ? 'it was deleted after the task ended'
+        : now.st.nlink > 1 ? 'it has hard links, so writing it could change another file' : now.hash !== r.after_hash ? EDITED : null);
+    step(r, 'restore', why, { edited: why === EDITED || (Boolean(why) && !now.why && !now.st) });
+  }
+
+  for (const [r, now] of added) {
+    const of = holds.get(r);
+    const with_ = of && steps.get(of);
+    if (now.why) step(r, null, now.why, { edited: now.edited });
+    else if (root && !now.skip && !now.st) step(r, 'none');
+    else if (with_?.do === 'move' && with_.from === r.path) {
+      if (chosen(of) || (want && !want.has(r.path))) step(r, 'moved');
+      else step(r, null, `it’s the only copy of ${of.path}, which the task moved here. Put back ${of.path} instead`);
+    } else if (of && with_?.do !== 'none' && !(with_?.do === 'move' && chosen(of))) {
+      step(r, null, of.before_hash ? `it’s the only copy of ${of.path} as it was before the task` : `it may be the only copy of ${of.path}, which the task ${of.change}`);
+    } else step(r, 'delete');
+  }
+  const order = { move: 0, moved: 1, delete: 2, restore: 3, recreate: 4, none: 5 };
+  return [...steps].filter(([r]) => chosen(r)).map(([, s]) => s).sort((a, b) => (order[a.do] ?? 9) - (order[b.do] ?? 9) || (a.path < b.path ? -1 : 1));
 }
 
-/** Undoes one file's change. Returns null when done (or already undone), else why it was left alone. */
-function putBackFile(root, r) {
-  const why = checkNow(root, r);
-  if (why) return why;
-  const full = target(root, r.path);
-  if (r.change === 'added') {
+/** Folders the task made that held these files, deepest first: Put back removes them once they're empty. */
+function madeFolders(summary, paths) {
+  const mine = [...(summary.new_dirs ?? [])].filter((d) => paths.some((p) => p.startsWith(`${d}/`)));
+  return mine.sort((a, b) => b.split('/').length - a.split('/').length);
+}
+
+const PROBLEMS = {
+  EEXIST: 'a file with this name is there again', EBUSY: 'it’s open in another program, or read-only', EPERM: 'it’s open in another program, or read-only',
+  EACCES: 'RunFex isn’t allowed to change it', EROFS: 'its disk is read-only', ENOSPC: 'the disk is full',
+};
+
+/** Writes a file's earlier contents over what the task left. If that fails partway, what was there is written again. */
+function overwrite(full, buf, expected) {
+  const was = fs.readFileSync(full);
+  if (sha1(was) !== expected) return EDITED;
+  try {
+    fs.writeFileSync(full, buf);
+  } catch (err) {
     try {
-      fs.unlinkSync(full);
-    } catch (err) {
-      if (err.code !== 'ENOENT') throw err; // gone already: nothing to do
+      if (!fs.readFileSync(full).equals(was)) fs.writeFileSync(full, was);
+    } catch {
+      /* the earlier copy is still kept, so it can be put back once the disk works again */
     }
-    return null;
+    throw err;
   }
-  fs.mkdirSync(path.dirname(full), { recursive: true });
-  // Never replace a file recreated between the check and the write.
-  fs.writeFileSync(full, Buffer.from(r.before_text, 'utf8'), { flag: r.change === 'deleted' ? 'wx' : 'w' });
   return null;
 }
 
-/**
- * Puts back what a task changed in its folder: all of it, or the files in `paths`. Changed files get their earlier
- * contents, added files are deleted (and folders the task created, once empty), deleted files come back. A file you
- * changed since is left alone. Returns what was put back and what was left alone, with why.
- */
-export function putBack(taskId, { paths = null } = {}) {
+/** Moves a file back without ever replacing one that's there. */
+function moveBack(from, to) {
+  if (fs.existsSync(to)) {
+    if (!sameEntry(from, to)) return PROBLEMS.EEXIST;
+    fs.renameSync(from, to); // only its upper and lower case differ: the same file
+    return null;
+  }
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
+  if (!fs.readFileSync(from).equals(fs.readFileSync(to))) {
+    fs.unlinkSync(to);
+    return 'it couldn’t be copied back in full';
+  }
+  fs.unlinkSync(from);
+  return null;
+}
+
+/** Carries out one step, looking at the file again just before. Returns null when done, else why it was left alone. */
+function carryOut(root, s, r, source) {
+  if (s.do === 'none' || s.do === 'moved') return null;
+  const full = target(root, r.path);
+  if (!full) return 'its path could lead outside the folder';
+  if (s.do === 'move') {
+    const from = target(root, source.path);
+    if (!from || checksum(from, fs.lstatSync(from).size) !== r.before_hash) return EDITED;
+    return moveBack(from, full);
+  }
+  if (s.do === 'delete') {
+    if (checksum(full, fs.lstatSync(full).size) !== r.after_hash) return EDITED;
+    fs.unlinkSync(full);
+    return null;
+  }
+  const buf = earlier(r);
+  if (s.do === 'restore') return overwrite(full, buf, r.after_hash);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  try {
+    // Never replace a file recreated between the check and the write.
+    fs.writeFileSync(full, buf, { flag: 'wx' });
+  } catch (err) {
+    // Made here but not finished (the disk filled up): not left half written.
+    if (err.code !== 'EEXIST' && fs.existsSync(full) && fs.statSync(full).size < buf.length) fs.rmSync(full, { force: true });
+    throw err;
+  }
+  return null;
+}
+
+/** What Put back works with: the task, its folder as it is now and its files that weren't put back yet. Throws when it can't run. */
+function openPutBack(taskId, paths) {
   const t = db.prepare('SELECT id, name, integration_id, changes, detail, status FROM tasks WHERE id = ?').get(Number(taskId));
   if (!t) throw new HttpError(404, 'That task no longer exists.');
   const summary = parse(t.changes);
@@ -580,23 +750,48 @@ export function putBack(taskId, { paths = null } = {}) {
   if (!samePath(root, summary.folder)) throw new HttpError(400, 'Its folder has moved or is now a link, so nothing was changed.');
   if (paths != null && (!Array.isArray(paths) || paths.length > LIMITS.listed || paths.some((p) => typeof p !== 'string'))) throw new HttpError(400, 'Choose files from this task’s changes.');
   const want = paths ? new Set(paths) : null;
-  const rows = db.prepare('SELECT * FROM task_changes WHERE task_id = ? AND restored_at IS NULL ORDER BY path').all(t.id).filter((r) => !want || want.has(r.path));
-  if (want && !rows.length) throw new HttpError(404, 'That file isn’t in this task’s changes, or it was put back already.');
+  const rows = db.prepare('SELECT * FROM task_changes WHERE task_id = ? AND restored_at IS NULL ORDER BY path').all(t.id);
+  if (want && !rows.some((r) => want.has(r.path))) throw new HttpError(404, 'That file isn’t in this task’s changes, or it was put back already.');
+  return { t, summary, root, want, rows };
+}
+
+/**
+ * What Put back would do right now, file by file, without changing anything: shown before you confirm. Every file is
+ * looked at again when putting back, so one that changes in between is still left alone.
+ */
+export function previewPutBack(taskId) {
+  const { summary, root, rows } = openPutBack(taskId, null);
+  const steps = planPutBack(root, summary, rows);
+  const of = (act) => steps.filter((s) => s.do === act).map((s) => s.path);
+  return {
+    folder: summary.folder,
+    restore: of('restore'),
+    remove: of('delete'),
+    recreate: of('recreate'),
+    move: steps.filter((s) => s.do === 'move').map((s) => ({ path: s.path, from: s.from })),
+    same: of('none'),
+    skip: steps.filter((s) => s.why).map((s) => ({ path: s.path, why: s.why })).sort((a, b) => (a.path < b.path ? -1 : 1)),
+    more: summary.more ?? 0, // changed too, but past the number of files kept per task: not touched
+  };
+}
+
+/**
+ * Puts back what a task changed in its folder: all of it, or the files in `paths`. Changed files get their earlier
+ * contents, added files are deleted (and the folders the task made for them, once empty), deleted files come back and
+ * moved ones go back where they were. A file you changed since is left alone. Returns what was put back and what was
+ * left alone, with why.
+ */
+export function putBack(taskId, { paths = null } = {}) {
+  const { t, summary, root, want, rows } = openPutBack(taskId, paths);
+  const byPath = new Map(rows.map((r) => [r.path, r]));
+  // Noted file by file, so stopping partway leaves nothing uncertain. The earlier copy has done its job once it's back.
+  const now = nowIso();
+  const mark = db.prepare('UPDATE task_changes SET restored_at = ?, before_text = NULL WHERE task_id = ? AND path = ?');
   const done = [];
   const skipped = [];
-  for (const r of rows) {
-    let why;
-    try {
-      why = putBackFile(root, r);
-    } catch (err) {
-      why = err.code === 'EEXIST' ? 'a file with this name is there again' : `Couldn’t change it: ${err.code === 'EBUSY' || err.code === 'EPERM' ? 'it’s open in another program, or read-only' : err.message}`;
-    }
-    if (why) skipped.push({ path: r.path, why });
-    else done.push(r.path);
-  }
-  // Folders the task created, deepest first, removed once empty. Ones with anything in them stay.
-  if (!want) {
-    for (const d of [...(summary.new_dirs ?? [])].sort((a, b) => b.split('/').length - a.split('/').length)) {
+  const failed = new Set();
+  const tidy = () => {
+    for (const d of madeFolders(summary, done)) {
       const full = target(root, d);
       try {
         if (full && fs.lstatSync(full).isDirectory() && !fs.readdirSync(full).length) fs.rmdirSync(full);
@@ -604,16 +799,44 @@ export function putBack(taskId, { paths = null } = {}) {
         /* gone already, or not empty */
       }
     }
+  };
+  const finish = (p) => {
+    mark.run(now, t.id, p);
+    done.push(p);
+  };
+  let tidied = false;
+  for (const s of planPutBack(root, summary, rows, { want })) {
+    // Folders the task made are out of the way before files that were in their place come back.
+    if (!tidied && (s.do === 'recreate' || s.do === 'none' || !s.do)) {
+      tidy();
+      tidied = true;
+    }
+    let { why } = s;
+    if (!why && s.do === 'moved' && failed.has(s.path)) why = 'the file it was moved from couldn’t be put back';
+    if (!why) {
+      try {
+        why = carryOut(root, s, byPath.get(s.path), byPath.get(s.from));
+      } catch (err) {
+        why = PROBLEMS[err.code] ? (err.code === 'EEXIST' ? PROBLEMS.EEXIST : `Couldn’t change it: ${PROBLEMS[err.code]}`) : missing(err) ? EDITED : `Couldn’t change it: ${err.message}`;
+      }
+    }
+    if (why) {
+      skipped.push({ path: s.path, why });
+      if (s.from) failed.add(s.from);
+    } else {
+      finish(s.path);
+      if (s.from && want && !want.has(s.from)) finish(s.from); // it went with the file it was
+    }
   }
-  const now = nowIso();
-  tx(() => {
-    // The earlier copy has done its job once the file is back.
-    const mark = db.prepare('UPDATE task_changes SET restored_at = ?, before_text = NULL WHERE task_id = ? AND path = ?');
-    for (const p of done) mark.run(now, t.id, p);
-    summary.put_back = { at: now, files: (summary.put_back?.files ?? 0) + done.length };
+  tidy();
+  done.sort();
+  skipped.sort((a, b) => (a.path < b.path ? -1 : 1));
+  const total = db.prepare('SELECT COUNT(*) AS n FROM task_changes WHERE task_id = ? AND restored_at IS NOT NULL').get(t.id).n;
+  if (done.length) {
+    summary.put_back = { at: now, files: total };
     db.prepare('UPDATE tasks SET changes = ? WHERE id = ?').run(JSON.stringify(summary), t.id);
-  });
-  if (done.length) addEvent(t.integration_id, 'task_put_back', `Put back ${done.length} file${done.length === 1 ? '' : 's'} changed by “${t.name}”`);
+    addEvent(t.integration_id, 'task_put_back', `Put back ${done.length} file${done.length === 1 ? '' : 's'} changed by “${t.name}”`);
+  }
   return { ok: true, put_back: done, skipped };
 }
 

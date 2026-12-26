@@ -5,7 +5,7 @@ import { assertTaskStartAllowed } from './update-state.js';
  * the assistant's current engine (a signed-in CLI or the Claude API), recorded in tasks.runner.
  * The AI reports its own progress with the report_progress tool; the ETA watcher works from those reports.
  */
-import { db, getSettings } from './db.js';
+import { db, getSettings, notify } from './db.js';
 import { announce, notifyMine } from './ingest.js';
 import { recordProgress } from './eta.js';
 import { evaluateAlerts } from './alerts.js';
@@ -20,6 +20,7 @@ import { cancelTeamTask, cleanFolder, previousAgain, previousContext, retryTeamT
 import { forgetChanges, recordChanges, trackChanges } from './changes.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
+import { CANCELLED, CLOSED, NOT_STARTED, throwIfStopped } from './outcome.js';
 import { HttpError, nowIso } from './util.js';
 
 const MAX_PARALLEL = 2;
@@ -80,12 +81,10 @@ function setStatus(id, status, fields = {}) {
   if (!t) return null; // the tool was removed while the task ran
   // Tasks you started get their own "finished" or "failed" alert instead of the general task alerts.
   announce({ id: t.integration_id, name: t.tool_name }, id, t, { quiet: true });
-  if (fields.error !== CANCELLED) notifyMine(id, t, 'Task');
+  if (fields.outcome !== 'cancelled') notifyMine(id, t, 'Task');
   evaluateAlerts();
   return t;
 }
-
-const CANCELLED = 'Cancelled from RunFex.';
 
 /** Creates the task and starts it, or queues it when two are already running. */
 export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null }) {
@@ -173,6 +172,7 @@ async function execute(id) {
       if (work.folder) await trackChanges(id, work.folder);
       // An engine without the app's functions gets a snapshot of the dashboard and can't report progress itself.
       const hasTools = engineHasTools(task.runner);
+      throwIfStopped(ctrl.signal); // cancelled while the folder was read
       const out = await runCliEngine(task.runner, {
         system: `${system}\n\n${work.folder ? FOLDER_NOTE(work.access, work.folder) : hasTools ? CLI_NOTE : 'You can’t call this app’s functions here; a snapshot of the dashboard comes with the task. Don’t run commands or touch files.'}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`,
         prompt: hasTools ? brief : `Dashboard snapshot (read-only):\n${dashboardSnapshot()}\n\n---\n\n${brief}`,
@@ -187,7 +187,8 @@ async function execute(id) {
       await recordChanges(id);
       setStatus(id, 'completed', { progress: 100, step: null, result: finalText.slice(0, 100_000), finished_at: nowIso(), error: null });
     } catch (err) {
-      const next = !isAbort(err) && err.unusable ? handOver(task, work, err.message) : null;
+      const stopped = isAbort(err) || ctrl.signal.aborted;
+      const next = !stopped && err.unusable ? handOver(task, work, err.message) : null;
       if (next) {
         // The AI Automatic chose couldn't take the task at all (nothing ran): the next best one gets it.
         forgetChanges(id);
@@ -197,7 +198,7 @@ async function execute(id) {
       } else {
         // A failed or cancelled run can still have changed files: they're listed too.
         await recordChanges(id);
-        setStatus(id, 'failed', { step: null, finished_at: nowIso(), error: isAbort(err) ? CANCELLED : err.message });
+        setStatus(id, 'failed', { step: null, finished_at: nowIso(), error: stopped ? CANCELLED : err.message, outcome: stopped ? 'cancelled' : null });
       }
     } finally {
       active.delete(id);
@@ -215,6 +216,7 @@ async function execute(id) {
     let finalText = '';
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (!taskRow(id)) return; // removed while running
+      throwIfStopped(ctrl.signal);
       const msg = await client.messages
         .stream({ model: MODEL, max_tokens: 32000, system, tools: defs, messages, cache_control: { type: 'ephemeral' } }, { signal: ctrl.signal })
         .finalMessage();
@@ -235,8 +237,8 @@ async function execute(id) {
     if (!finalText) throw new Error('Claude finished without writing a result.');
     setStatus(id, 'completed', { progress: 100, step: null, result: finalText.slice(0, 100_000), finished_at: nowIso(), error: null });
   } catch (err) {
-    const error = isAbort(err) ? CANCELLED : claudeErrorMessage(err);
-    setStatus(id, 'failed', { step: null, finished_at: nowIso(), error });
+    const stopped = isAbort(err) || ctrl.signal.aborted;
+    setStatus(id, 'failed', { step: null, finished_at: nowIso(), error: stopped ? CANCELLED : claudeErrorMessage(err), outcome: stopped ? 'cancelled' : null });
   } finally {
     active.delete(id);
     pump();
@@ -263,13 +265,14 @@ export function cancelClaudeTask(id) {
   const t = ownTask(id);
   if (t.runner === 'team') return viaTeam(cancelTeamTask, id);
   if (active.has(id)) {
+    if (!t.cancel_requested_at) save(id, { cancel_requested_at: nowIso(), step: 'Stopping', updated_at: nowIso() });
     active.get(id).abort();
     return { ok: true, task_id: id, note: 'Stopping.' };
   }
   const q = queue.indexOf(id);
   if (q >= 0) {
     queue.splice(q, 1);
-    setStatus(id, 'failed', { finished_at: nowIso(), error: CANCELLED });
+    setStatus(id, 'failed', { finished_at: nowIso(), step: null, error: CANCELLED, outcome: 'cancelled' });
     return { ok: true, task_id: id };
   }
   throw new ToolInputError(`“${t.name}” is not running.`);
@@ -386,13 +389,16 @@ export function followUpTask(id, text, { engine = null } = {}) {
   return { ok: true, task_id: next.id, status: next.status, kind: team ? 'team' : 'task' };
 }
 
-/** Background tasks stop when the app closes; on the next start, mark any left over as failed. */
+/**
+ * Background tasks stop when the app closes. On the next start any left over are marked as interrupted, and one alert
+ * says so. None is run again on its own: one that was running may already have changed files or sent something.
+ */
 export function recoverRuns() {
   const now = nowIso();
   const left = db
-    .prepare(`SELECT id, detail FROM tasks WHERE status IN ('running', 'queued') AND integration_id IN (SELECT id FROM integrations WHERE adapter = 'claude-assistant')`)
+    .prepare(`SELECT id, name, status, detail FROM tasks WHERE status IN ('running', 'queued') AND integration_id IN (SELECT id FROM integrations WHERE adapter = 'claude-assistant')`)
     .all();
-  const upd = db.prepare(`UPDATE tasks SET status = 'failed', error = 'Stopped because RunFex was closed while it ran.', finished_at = ?, step = NULL, detail = ? WHERE id = ?`);
+  const upd = db.prepare(`UPDATE tasks SET status = 'failed', outcome = 'interrupted', error = ?, finished_at = ?, updated_at = ?, step = NULL, detail = ? WHERE id = ?`);
   for (const t of left) {
     // An AI team task's timeline would otherwise still show a stage as working.
     let detail = t.detail;
@@ -408,8 +414,15 @@ export function recoverRuns() {
     } catch {
       /* leave the detail as it was */
     }
-    upd.run(now, detail, t.id);
+    upd.run(t.status === 'queued' ? NOT_STARTED : CLOSED, now, now, detail, t.id);
   }
+  if (!left.length) return;
+  const one = left.length === 1;
+  notify({
+    kind: 'my_task_done', severity: 'warn', dedupe: one ? `mine:${left[0].id}:${now}` : `interrupted:${now}`,
+    title: one ? `Task interrupted: ${left[0].name}` : `${left.length} tasks were interrupted`,
+    body: `RunFex closed before ${one ? 'it' : 'they'} finished. Open ${one ? 'it' : 'each one'} to see what was done and to run it again.`,
+  });
 }
 
 export const runningCount = () => active.size + queue.length;

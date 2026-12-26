@@ -46,7 +46,7 @@ test('counts the period, the one before it, and each split', () => {
   const a = add('2026-10-20', 10, { detail: site, description: 'SECRET PROMPT', result: 'SECRET RESULT', note: 'SECRET NOTE', name: '=cmd() sk-ant-api03-abcdefghijklmnop', tags: '["alpha"]' });
   const b = add('2026-10-19', 30, { detail: JSON.stringify({ folder: 'c:\\work\\site\\' }) });
   add('2026-10-18', 5, { status: 'failed', error: 'SECRET ERROR' });
-  add('2026-10-18', 1, { status: 'failed', error: 'Cancelled from RunFex.' });
+  add('2026-10-18', 1, { status: 'failed', outcome: 'cancelled', error: 'Cancelled from RunFex.' });
   add('2026-10-10', 60, { runner: 'team', kind: 'team', detail: JSON.stringify({ mode: 'team', folder: '/home/me/api', stages: [
     { key: 'build', label: 'Build', role: 'builder', engine: 'claude-code', status: 'done', started_at: on('2026-10-10'), finished_at: on('2026-10-10', 20) },
     { key: 'review', label: 'Review', role: 'reviewer', engine: 'codex', status: 'done', verdict: 'approve', started_at: on('2026-10-10', 20), finished_at: on('2026-10-10', 30) }] }) });

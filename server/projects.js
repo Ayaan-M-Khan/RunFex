@@ -113,7 +113,7 @@ export function projectRatings(items) {
 /** Every project, newest activity first. Sessions whose folder wasn't recorded are grouped last. */
 export function listProjects() {
   const rows = db.prepare(
-    `SELECT t.id, t.kind, t.name, t.status, t.started_at, t.updated_at, t.created_at, t.detail, t.external_id, t.runner,
+    `SELECT t.id, t.kind, t.name, t.status, t.outcome, t.started_at, t.updated_at, t.created_at, t.detail, t.external_id, t.runner,
             i.adapter, i.name AS tool_name
        FROM tasks t JOIN integrations i ON i.id = t.integration_id
       WHERE t.kind = 'session' OR (t.detail IS NOT NULL AND t.detail LIKE '%"folder"%')`,
@@ -151,6 +151,7 @@ export function listProjects() {
           app,
           name: r.name,
           status: r.status,
+          outcome: r.outcome ?? null,
           started_at: r.started_at ?? r.created_at,
           last_at: r.updated_at,
           tokens: r.kind === 'session' && Number.isFinite(d?.tokens) ? d.tokens : null,

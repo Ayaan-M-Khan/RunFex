@@ -2,7 +2,7 @@
  * Backups of your data as one JSON file, and restoring from one.
  *
  * Included: settings, your tools (names, budgets, on/off), usage you logged or your scripts reported, tasks and their
- * results (with the files they changed in their folders), assistant conversations, alerts, automations and standing
+ * results (with the files they changed in their folders), assistant conversations, alerts, automations (and their runs) and standing
  * instructions. Left out on purpose: your password, API keys and ingest tokens (so a
  * backup file is safe to keep anywhere), and anything the app reads again on its own (synced API usage, usage and
  * sessions from AI apps on this computer).
@@ -11,13 +11,15 @@ import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
 import { COUNT_MAX, HttpError, NOTE_MAX, cleanCount, isNetworkPath, nowIso, storedTags } from './util.js';
-import { cleanSchedule, setChain } from './automations.js';
+import { MISSES, cleanSchedule, setChain } from './automations.js';
 import { savedValues } from './blanks.js';
 import { cleanFolder } from './team.js';
 import { TASK_STATUSES } from './ingest.js';
 import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
 import { restoredThread } from './attachments.js';
+import { restoredOutcome } from './outcome.js';
 import { restoredSettings } from './settings-rules.js';
+import { APP_VERSION } from './version.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
 export const BACKUP_FORMAT = 'ai-command-center-backup';
@@ -41,8 +43,57 @@ export function makeBackup(appVersion = null) {
     ratings: db.prepare('SELECT * FROM ratings ORDER BY at').all(),
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
-    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, created_at FROM automations ORDER BY id').all(),
+    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, last_run_at, last_task_id, last_error, created_at FROM automations ORDER BY id').all(),
+    automation_runs: db.prepare("SELECT ar.automation_id, ar.task_id, ar.due_at, ar.started_by FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE t.kind IS NULL OR t.kind != 'session' ORDER BY ar.automation_id, ar.task_id").all(),
+    automation_log: db.prepare('SELECT automation_id, at, due_at, kind, reason FROM automation_log ORDER BY id').all(),
     standing: backupStanding(),
+  };
+}
+
+/** How much a backup holds, by kind. A list that isn't one counts as none. */
+export function backupCounts(b) {
+  const n = (v) => (Array.isArray(v) ? v.length : 0);
+  return {
+    tools: n(b.integrations), tasks: n(b.tasks), conversations: n(b.assistant_threads), automations: n(b.automations), alerts: n(b.notifications),
+    ratings: n(b.ratings), instructions: (typeof b.standing?.general === 'string' && b.standing.general.trim() ? 1 : 0) + n(b.standing?.projects),
+  };
+}
+
+/** The same counts for what's in the app now, which a restore replaces. */
+export function currentCounts() {
+  const n = (from) => db.prepare(`SELECT COUNT(*) AS n FROM ${from}`).get().n;
+  const st = backupStanding();
+  return {
+    tools: n('integrations'), tasks: n("tasks WHERE kind IS NULL OR kind != 'session'"), conversations: n('assistant_threads'), automations: n('automations'), alerts: n('notifications'),
+    ratings: n('ratings'), instructions: (st?.general ? 1 : 0) + (st?.projects?.length ?? 0),
+  };
+}
+
+const versionParts = (v) => (/^\d+\.\d+\.\d+$/.test(v ?? '') ? v.split('.').map(Number) : null);
+/** Below 0 when a is older than b, above when newer, 0 when the same or unknown. */
+function compareVersions(a, b) {
+  const [x, y] = [versionParts(a), versionParts(b)];
+  if (!x || !y) return 0;
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+}
+
+/** What restoring a backup would bring and replace, and whether this version can read it. Changes nothing. */
+export function previewBackup(b) {
+  const isBackup = Boolean(b) && typeof b === 'object' && b.format === BACKUP_FORMAT;
+  const problem = !isBackup ? 'That file isn’t a RunFex backup.' : b.version !== 1 ? 'This backup was made by a newer version of RunFex. Update the app first.' : null;
+  if (problem) return { compatible: false, problem };
+  const list = Array.isArray(b.integrations) ? b.integrations.filter((i) => i && typeof i === 'object') : [];
+  const known = list.filter((i) => Object.hasOwn(adapters, i.adapter));
+  const newer = compareVersions(b.app_version, APP_VERSION) > 0;
+  const notes = [];
+  if (newer) notes.push(`It was made by RunFex ${b.app_version}, newer than this one (${APP_VERSION}). Anything this version doesn’t know is left out.`);
+  if (known.length < list.length) notes.push(`${list.length - known.length} of its tools ${list.length - known.length === 1 ? 'isn’t' : 'aren’t'} in this version, so ${list.length - known.length === 1 ? 'it and its' : 'they and their'} tasks are left out.`);
+  const keys = known.filter((i) => adapters[i.adapter].credential).length;
+  if (keys) notes.push(`${keys} of its tools ${keys === 1 ? 'needs its key' : 'need their keys'} added again. Backups never hold keys.`);
+  if (Array.isArray(b.automations) && b.automations.length) notes.push('Its automations come back switched off, so nothing runs until you turn them on.');
+  return {
+    compatible: true, problem: null, notes, exported_at: typeof b.exported_at === 'string' && Number.isFinite(Date.parse(b.exported_at)) ? new Date(b.exported_at).toISOString() : null,
+    app_version: versionParts(b.app_version) ? b.app_version : null, counts: backupCounts(b), now: currentCounts(),
   };
 }
 
@@ -159,6 +210,38 @@ function restoreRatings(rows, now) {
 }
 
 /**
+ * Which tasks were an automation's runs, and how its last one went, for its History and its record. Only history: every
+ * restored automation is off with no next run, and no task starts. Runs are linked only between a task and an
+ * automation that both came back, and a task has one automation. `newId`: id in the backup → id it was restored as.
+ * Backups from before 1.34.1 don't have any of this.
+ */
+function restoreRuns(runs, log, automations, newId, now) {
+  const time = (v) => (typeof v === 'string' && Date.parse(v) <= Date.parse(now) ? new Date(v).toISOString() : null);
+  const tasks = new Set(db.prepare('SELECT id FROM tasks').all().map((t) => t.id));
+  const owner = new Map(); // task → the automation it was a run of
+  const link = db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id, due_at, started_by) VALUES(?, ?, ?, ?)');
+  for (const r of runs) {
+    const id = newId.get(r?.automation_id);
+    if (!id || !tasks.has(r.task_id) || owner.has(r.task_id)) continue;
+    owner.set(r.task_id, id);
+    link.run(id, r.task_id, time(r.due_at), ['schedule', 'chain', 'you'].includes(r.started_by) ? r.started_by : null);
+  }
+  const note = db.prepare('INSERT INTO automation_log(automation_id, at, due_at, kind, reason) VALUES(?, ?, ?, ?, ?)');
+  for (const l of log.slice(-5000)) {
+    const id = newId.get(l?.automation_id);
+    if (id && time(l.at) && MISSES.includes(l.kind) && typeof l.reason === 'string') note.run(id, time(l.at), Number.isFinite(Date.parse(l.due_at)) ? new Date(l.due_at).toISOString() : null /* a run you skipped may still be ahead */, l.kind, l.reason.slice(0, 300));
+  }
+  const newest = db.prepare('SELECT MAX(task_id) AS id FROM automation_runs WHERE automation_id = ?');
+  const save = db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = ? WHERE id = ?');
+  for (const a of automations) {
+    const id = newId.get(a?.id);
+    if (!id) continue;
+    save.run(time(a.last_run_at), owner.get(a.last_task_id) === id ? a.last_task_id : newest.get(id).id,
+      typeof a.last_error === 'string' && a.last_error.trim() ? a.last_error.slice(0, 500) : null, id);
+  }
+}
+
+/**
  * Replaces your tools, tasks, conversations, alerts and settings with a backup's. Your account and the Claude API key
  * stay as they are. Tools that need a key come back without one and say so, except the connections in `keep`
  * ({ adapter, name, secret, secret_hint, enabled, budget_usd }: the Cloud Runner connection cloud sync uses), which
@@ -216,10 +299,10 @@ export function restoreBackup(b, { keep = [] } = {}) {
           });
         }
       } catch { /* malformed history has no filesystem authority */ }
-      return { ...t, status: TASK_STATUSES.includes(t.status) ? t.status : 'failed', detail: restoredDetail(t.detail, typeof t.description === 'string' ? t.description : '', t.kind), changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null, standing: packStanding(taskStanding(t.standing)) };
+      return { ...t, status: TASK_STATUSES.includes(t.status) ? t.status : 'failed', outcome: restoredOutcome(t), cancel_requested_at: null, detail: restoredDetail(t.detail, typeof t.description === 'string' ? t.description : '', t.kind), changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null, standing: packStanding(taskStanding(t.standing)) };
     };
     insertRows('tasks', tasks.map((t) => clean(t.status === 'running' || t.status === 'queued'
-      ? { ...t, status: 'failed', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
+      ? { ...t, status: 'failed', outcome: 'interrupted', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
       : t)));
     const taskIds = new Set(tasks.map((t) => t.id));
     insertRows('task_progress', arr(b.task_progress, 'progress').filter((p) => taskIds.has(p.task_id)));
@@ -263,6 +346,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
         /* a link that would loop or run too long is left off */
       }
     }
+    restoreRuns(arr(b.automation_runs, 'automation runs'), arr(b.automation_log, 'automation history'), arr(b.automations, 'automations'), newId, now);
     if (b.settings && typeof b.settings === 'object') {
       // Each value goes through the Settings page's checks; one that breaks them keeps your current value.
       const s = restoredSettings(getSettings(), b.settings);

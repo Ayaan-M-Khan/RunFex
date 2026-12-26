@@ -80,7 +80,13 @@ export class HttpError extends Error {
   }
 }
 
-export class AdapterError extends Error {}
+/** `code`: what kind of failure it was, for a connection's health: key | limit | offline | server | reply. */
+export class AdapterError extends Error {
+  constructor(message, code = null) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** The middle value of a list (the average of the middle two for an even count); null for none. Only real numbers count. */
 export function median(xs) {
@@ -105,12 +111,9 @@ export function runMs({ started_at, finished_at }) {
   return ms > 0 ? ms : null;
 }
 
-/**
- * Work you stopped: neither a success nor a failure in any count. Tools you connect report their own errors, so only
- * runs this app started (with a runner) are looked at. The SQL form is for a tasks table, aliased or not.
- */
-export const wasCancelled = (t) => Boolean(t.runner) && /^Cancelled/.test(t.error ?? '');
-export const notCancelledSql = (t = 'tasks') => `NOT (${t}.runner IS NOT NULL AND ${t}.error IS NOT NULL AND ${t}.error LIKE 'Cancelled%')`;
+/** Work you cancelled, or that stopped because RunFex closed (outcome.js): neither a success nor a failure in any count. */
+export const wasCancelled = (t) => Boolean(t.outcome);
+export const notCancelledSql = (t = 'tasks') => `${t}.outcome IS NULL`;
 
 /** Midnight at the start of this computer's day, for "today" in what your AIs did. Usage stays in UTC days, as providers report it. */
 export const startOfLocalDay = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate());

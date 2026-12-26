@@ -33,7 +33,7 @@ export function cleanPeriod(q = {}) {
 }
 
 // A session's own times are its app's; what matters is when it was last used.
-const COLUMNS = `id, name, status, kind, runner, category, error, started_at, finished_at, updated_at, tags,
+const COLUMNS = `id, name, status, kind, runner, category, outcome, started_at, finished_at, updated_at,
   CASE WHEN json_valid(detail) THEN json_extract(detail, '$.folder') END AS folder,
   CASE WHEN runner = 'team' THEN detail END AS detail, CASE WHEN kind = 'session' AND json_valid(detail) THEN json_extract(detail, '$.tokens') END AS session_tokens`;
 /** Finished work this app ran between two UTC days (the first included, the last not). */
@@ -218,7 +218,7 @@ const SECRETS = /\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AIza[\w-]
  */
 export function historyCsv({ days, project }, now = new Date()) {
   const from = utcDay(addDays(startOfUtcDay(now), 1 - days));
-  const rows = inProject(db.prepare(`SELECT t.id, t.name, t.status, t.runner, t.kind, t.category, t.error, t.started_at, t.finished_at, t.created_at, t.tags, i.name AS tool,
+  const rows = inProject(db.prepare(`SELECT t.id, t.name, t.status, t.runner, t.kind, t.category, t.outcome, t.started_at, t.finished_at, t.created_at, t.tags, i.name AS tool,
       CASE WHEN json_valid(t.detail) THEN json_extract(t.detail, '$.folder') END AS folder, CASE WHEN json_valid(t.detail) THEN json_extract(t.detail, '$.mode') END AS mode,
       CASE WHEN json_valid(t.changes) THEN json_extract(t.changes, '$.files') END AS files,
       (SELECT a.name FROM automation_runs ar JOIN automations a ON a.id = ar.automation_id WHERE ar.task_id = t.id LIMIT 1) AS automation,

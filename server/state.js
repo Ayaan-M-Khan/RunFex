@@ -67,6 +67,8 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     name: t.name,
     description: t.description,
     status: t.status,
+    outcome: t.outcome ?? null, // a 'failed' one you cancelled, or that was interrupted (outcome.js)
+    stopping: Boolean(t.cancel_requested_at) && (t.status === 'running' || t.status === 'queued'),
     progress: t.progress,
     step: t.step ?? null,
     started_at: t.started_at,
@@ -98,7 +100,7 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     changes: changeSummary(t.changes),
     standing: standingUsed(t.standing), // which standing instructions it ran with; the texts load with the task
     controls: !builtin ? (session || t.status === 'running' || t.status === 'queued' ? [] : ['delete'])
-      : t.status === 'running' || t.status === 'queued' ? ['cancel'] : ['retry', 'follow_up', 'delete'],
+      : t.status === 'running' || t.status === 'queued' ? (t.cancel_requested_at ? [] : ['cancel']) : ['retry', 'follow_up', 'delete'],
   };
 }
 

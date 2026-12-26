@@ -2,7 +2,7 @@
  * Finding and running the AI command-line apps installed on this computer (Claude Code, Codex, Gemini CLI).
  * Nothing here goes through a shell, so prompts and paths are passed exactly as they are.
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,28 +127,64 @@ export function childEnv(extra = {}) {
   return { ...env, ...extra };
 }
 
-/** Ends a process and everything it started. On Windows, killing the parent alone can leave its children running. */
-export function killTree(child) {
-  if (!child || child.exitCode != null || child.killed) return;
-  if (IS_WIN && child.pid) {
-    spawn(systemExe('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
-  } else {
-    child.kill('SIGTERM');
+const running = new Set(); // programs started here that haven't ended
+
+/**
+ * Ends a process and everything it started. On Windows, killing the parent alone can leave its children running;
+ * elsewhere each run leads a process group of its own. `force` ends one that ignored being asked.
+ */
+export function killTree(child, { force = false } = {}) {
+  if (!child?.pid) return;
+  if (IS_WIN) {
+    if (child.exitCode != null) return; // its number may belong to another program by now
+    spawn(systemExe('taskkill.exe'), ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      .on('error', () => child.kill())
+      .on('exit', (code) => { if (code && child.exitCode == null) child.kill(); });
+    return;
+  }
+  try {
+    process.kill(-child.pid, force ? 'SIGKILL' : 'SIGTERM');
+  } catch {
+    if (child.exitCode == null && child.signalCode == null) child.kill(force ? 'SIGKILL' : 'SIGTERM');
   }
 }
 
 /**
+ * Ends every program still running, at once, when the app closes: otherwise an AI could go on changing files in a
+ * folder after RunFex, which lists its changes, is gone.
+ */
+export function stopAllRuns() {
+  if (!running.size) return;
+  const children = [...running];
+  running.clear();
+  if (IS_WIN) {
+    const live = children.filter((c) => c.exitCode == null);
+    if (live.length) spawnSync(systemExe('taskkill.exe'), [...live.flatMap((c) => ['/pid', String(c.pid)]), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+  } else for (const c of children) killTree(c, { force: true });
+}
+process.on('exit', stopAllRuns);
+
+const KILL_AGAIN_MS = 4000; // asked to stop and still there: ended by force, again and again until it's gone
+const DRAIN_MS = 2000; // after it ends, how long to wait for output that a program it left behind may hold open
+
+/**
  * Runs a CLI to completion. `input` goes to stdin; `onLine` sees each stdout line as it arrives.
- * Resolves { code, stdout, stderr, timedOut, aborted }; rejects only if the program can't be started.
+ * Resolves { code, stdout, stderr, timedOut, aborted } once it has ended, also when it was stopped, so nothing says it
+ * stopped before it did; rejects only if the program can't be started. Already aborted, it isn't started at all.
  */
 export function runCli(cli, args, { input, timeoutMs = 20_000, cwd, env, signal, onLine } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      resolve({ code: null, stdout: '', stderr: '', timedOut: false, aborted: true });
+      return;
+    }
     let child;
     try {
       child = spawn(cli.command, [...cli.prefix, ...args], {
         cwd: cwd ?? os.homedir(),
         env: childEnv({ ...cli.env, ...env }),
         windowsHide: true,
+        detached: !IS_WIN, // a group of its own, so killTree reaches what it starts
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch (err) {
@@ -160,16 +196,30 @@ export function runCli(cli, args, { input, timeoutMs = 20_000, cwd, env, signal,
     let buf = '';
     let timedOut = false;
     let aborted = false;
+    let again = null;
+    let drain = null;
+    let settled = false;
+    running.add(child);
+    const stop = () => {
+      killTree(child);
+      again ??= setInterval(() => killTree(child, { force: true }), KILL_AGAIN_MS);
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      killTree(child);
+      stop();
     }, timeoutMs);
     const onAbort = () => {
       aborted = true;
-      killTree(child);
+      stop();
     };
     signal?.addEventListener('abort', onAbort, { once: true });
-    if (signal?.aborted) onAbort();
+    const cleanUp = () => {
+      settled = true;
+      running.delete(child);
+      for (const t of [timer, drain]) clearTimeout(t);
+      clearInterval(again);
+      signal?.removeEventListener('abort', onAbort);
+    };
 
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
@@ -195,13 +245,15 @@ export function runCli(cli, args, { input, timeoutMs = 20_000, cwd, env, signal,
       if (stderr.length < 200_000) stderr += d;
     });
     child.on('error', (err) => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
+      if (settled || child.pid) return; // an error after it started (a failed kill, say) isn't the end of it
+      cleanUp();
       reject(err);
     });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
+    const finish = (code) => {
+      if (settled) return;
+      // Stopped: nothing it started may outlive it.
+      if ((aborted || timedOut) && !IS_WIN) killTree(child, { force: true });
+      cleanUp();
       if (onLine && buf.trim()) {
         try {
           onLine(buf.replace(/\r$/, ''));
@@ -210,6 +262,15 @@ export function runCli(cli, args, { input, timeoutMs = 20_000, cwd, env, signal,
         }
       }
       resolve({ code, stdout, stderr, timedOut, aborted });
+    };
+    child.on('close', finish);
+    // 'close' waits for the output to end, which a program it left running can hold open for ever.
+    child.on('exit', (code) => {
+      drain = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish(code);
+      }, DRAIN_MS);
     });
     child.stdin.on('error', () => {}); // the program may exit before reading all of stdin
     if (input != null) child.stdin.end(input);
