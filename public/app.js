@@ -1,6 +1,7 @@
 import { mountMap, buildMapModel, mapListHtml } from './map.js';
 import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
+import { createInstructions } from './features/instructions.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -2026,6 +2027,8 @@ const VIEWS = {
           <label class="switch summary-switch"><span><span class="switch-label">Write the daily summary with AI</span><span class="faint small">One short request to the AI above every ${esc(st.summary_interval_hours)} hours. Off: the summary is built from your data by fixed rules, with no AI use.</span></span><input type="checkbox" data-summary-mode ${st.summary_mode !== 'rules' ? 'checked' : ''} ${dis}></label>
         </section>
 
+        ${standing.settingsCard(d, dis)}
+
         <section class="card span-2" id="set-routing" tabindex="-1"><div class="card-head">${ICON.pulse}<h3>Smart routing</h3></div>
           <p class="muted small">On Automatic, each request goes to the AI best suited to its kind of task, using your plans before any API key and passing over AIs at their limit or failing. Pick an AI here to always use it for that kind of task; Automatic still steps in if it’s at its limit or its last run failed.</p>
           <div class="role-grid">${Object.entries(d.task_kinds ?? {}).map(([kind, label]) => {
@@ -2135,7 +2138,7 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-routing', 'Smart routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop app'], ['set-backup', 'Backup'], ['set-account', 'Account']];
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-standing', 'Instructions'], ['set-routing', 'Smart routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop app'], ['set-backup', 'Backup'], ['set-account', 'Account']];
 
 /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
 async function jumpToSetting(id) {
@@ -2213,9 +2216,10 @@ function projectCard(p, searching) {
       <span class="proj-chev">${ICON.chevron}</span>
     </button>
     ${open ? `<div class="proj-body">
+      ${standing.projectNote(p)}
       <div class="rows">${p.items.map(projectItem).join('')}</div>
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
-      ${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<div class="form-actions"><button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button></div>` : ''}
+      <div class="form-actions">${standing.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
     </div>` : ''}
   </section>`;
 }
@@ -3726,7 +3730,8 @@ async function openTask(id, { refresh = false } = {}) {
   };
   // The demo can't read a folder, so its sample task brings its changes with it.
   if (S.data.demo && t.demo_changes) $('#task-detail')?.insertAdjacentHTML('beforebegin', changesSection(t.demo_changes, t));
-  if (S.data.demo || (!t.has_result && !t.team && !t.changes)) return restore();
+  if (S.data.demo && t.demo_standing) $('#task-detail')?.insertAdjacentHTML('afterend', standing.taskSection(t.standing, t.demo_standing));
+  if (S.data.demo || (!t.has_result && !t.team && !t.changes && !t.standing)) return restore();
   try {
     const detail = await api(`/api/tasks/${t.id}`);
     if (S.openTask?.id !== t.id) return;
@@ -3763,6 +3768,7 @@ async function openTask(id, { refresh = false } = {}) {
         })()}${nextToRateBtn(t.id)}</div>`);
     }
     if (box && detail.changes) box.insertAdjacentHTML('beforebegin', changesSection(detail.changes, t));
+    if (box) box.insertAdjacentHTML('afterend', standing.taskSection(t.standing, detail.standing));
     restore();
   } catch (err) {
     if (!refresh) toast(err.message, true);
@@ -4011,6 +4017,7 @@ function taskReport(t, detail) {
   if (t.note) lines.push('', '## My note', '', t.note);
   const ask = detail?.description ?? t.description;
   if (ask) lines.push('', `## ${t.team ? 'Goal' : 'Instructions'}`, '', ask);
+  lines.push(...standing.reportLines(detail?.standing));
   if (t.team?.stages?.length) {
     lines.push('', '## Steps', '');
     for (const s of t.team.stages) lines.push(`- **${s.label ?? s.role}** (${s.engine_label ?? s.engine}): ${s.status}${s.verdict ? `, ${s.verdict}` : ''}${s.note ? `. ${s.note}` : ''}${s.error ? `. ${s.error}` : ''}`);
@@ -4662,7 +4669,7 @@ const FORMS = {
     S.cloudBackups = null;
     S.local = null;
     S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
-    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}`);
+    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
     await load({ force: true });
     renderPage();
   },
@@ -5178,7 +5185,7 @@ const ACTIONS = {
     S.pendingRestore = null;
     S.local = null;
     S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
-    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}`);
+    toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${standing.restoredNote(r)}`);
     await load({ force: true });
     renderPage();
   },
@@ -6085,6 +6092,11 @@ const ACTIONS = {
     }
   },
 };
+
+// Standing instructions and "New task here" (features/instructions.js).
+const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
+Object.assign(ACTIONS, standing.actions);
+Object.assign(FORMS, standing.forms);
 
 async function onClick(e) {
   const pal = e.target.closest('[data-pal]');

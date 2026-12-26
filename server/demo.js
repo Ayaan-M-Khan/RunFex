@@ -102,6 +102,9 @@ export function demoStats(now = new Date()) {
  * Sample projects for the demo, in the shape listProjects() returns (server/projects.js): the demo's sessions and its
  * AI team task, grouped by the folder they worked in. Resume commands are examples; the demo can't resume anything.
  */
+// Sample standing instructions, shown in Settings, on the website project and on the task that ran there.
+const DEMO_STANDING = { general: 'Answer in British English. Keep explanations short.', project: 'Plain JavaScript, no frameworks. Never edit files in dist/.' };
+
 export function demoProjects(now = new Date()) {
   const ago = (min) => new Date(now.getTime() - min * 60_000).toISOString();
   const APP = {
@@ -130,7 +133,8 @@ export function demoProjects(now = new Date()) {
       tokens: tokens.length ? tokens.reduce((x, y) => x + y, 0) : null, running: items.some((i) => i.status === 'running'), ratings: projectRatings(items),
       last_at: items[0].last_at, first_at: items.map((i) => i.started_at).sort()[0],
       apps: [...apps.values()].sort((x, y) => y.sessions - x.sessions || y.last_at.localeCompare(x.last_at)),
-      items, more: 0, open_task_id: items[0].task_id,
+      items, more: 0, open_task_id: items[0].task_id, can_work: false,
+      standing: name === 'website' ? { folder, text: DEMO_STANDING.project, own: true } : null,
     };
   };
   return {
@@ -248,7 +252,7 @@ export function demoState(now = new Date()) {
     description: null, progress: null, step: null, started_at: null, eta: null,
     eta_at: null, eta_source: null, stalled: false, overdue: false, longer_than_usual: false, typical_ms: null,
     scheduled_for: null, finished_at: null, error: null, has_result: false, pinned: false, note: null, tags: [], remind_at: null,
-    updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, controls: [],
+    updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, standing: null, controls: [],
     resume: null, resume_why: null, resume_from: null, ...extra,
   });
   const stage = (key, label, role, engine, engine_label, status, extra = {}) => ({ key, label, role, engine, engine_label, status, started_at: null, finished_at: null, verdict: undefined, note: undefined, error: undefined, ...extra });
@@ -270,6 +274,7 @@ export function demoState(now = new Date()) {
       kind: 'team', runner: 'team', runner_label: 'AI team', controls: ['retry', 'follow_up', 'delete'], progress: 100, started_at: ago(96), finished_at: ago(81), updated_at: ago(81), has_result: true, rated: { up: 2, down: 0 }, to_rate: false,
       description: 'Add a dark mode toggle to the header that remembers the choice and follows the system setting by default.',
       folder: 'C:\\Users\\alex\\projects\\website', changes: { files: 3, added: 30, removed: 1 },
+      standing: 'both', demo_standing: { general: DEMO_STANDING.general, project: { folder: 'C:\\Users\\alex\\projects\\website', text: DEMO_STANDING.project } },
       // The demo can't read a folder, so the task panel shows these instead of loading the task's changes.
       demo_changes: {
         folder: 'C:\\Users\\alex\\projects\\website', files: 3, added: 30, removed: 1, more: 0, partial: false, from: ago(96), to: ago(81),
@@ -376,6 +381,7 @@ export function demoState(now = new Date()) {
       text: 'Three tasks are running: the competitor digest is about two-thirds done and should finish in under ten minutes. Two tasks finished today and the partner directory scrape failed after the site rate-limited it. The OpenAI API is at 82% of its monthly budget, and the side-project Claude key was rejected, so that account is not syncing. Today’s Claude spending is not reported yet, which is normal for a few hours.',
     },
     settings: { ...DEFAULT_SETTINGS, monthly_ceiling_usd: 300, summary_key_set: false, summary_key_hint: null },
+    standing: { general: DEMO_STANDING.general, projects: [{ folder: 'C:\\Users\\alex\\projects\\website', text: DEMO_STANDING.project }], max: 2000 },
     desktop_app: Boolean(globalThis.accDesktop),
     shortcut: null,
     automations_paused: false,

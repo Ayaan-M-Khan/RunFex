@@ -15,6 +15,7 @@ import { adapters } from './adapters/index.js';
 import { openConsole, IS_WIN } from './local/cli.js';
 import { HttpError } from './util.js';
 import { finishedRate } from './automations.js';
+import { projectStanding } from './standing.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_ITEMS = 40;
@@ -172,6 +173,7 @@ export function listProjects() {
       name: g.folder ? path.basename(path.resolve(g.folder)) || g.folder : 'Folder not recorded',
       folder: g.folder,
       exists,
+      ...projectStanding(g.folder, exists), // whether a task can work there, and the standing instructions that apply
       sessions: items.filter((i) => i.kind === 'session').length,
       tasks: items.filter((i) => i.kind === 'task').length,
       tokens: sumNullable(items.map((i) => i.tokens)),

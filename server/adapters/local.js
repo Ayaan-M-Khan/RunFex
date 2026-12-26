@@ -457,7 +457,7 @@ export const antigravityCli = local({
       // Run headless, Antigravity refuses shell commands it can't ask about, and after a refusal it tends to stop
       // without a reply. Its own file tools still work, so it's told to use those (checked: a reviewer then reads and
       // answers, a builder reads and edits).
-      const args = ['-p', clip(`${system}\n\n${AGY_NO_COMMANDS}\n\n---\n\n${prompt}`), '--output-format', 'json', '--mode', access === 'edit' ? 'accept-edits' : 'plan'];
+      const args = ['-p', fitArg(`${system}\n\n${AGY_NO_COMMANDS}`, prompt), '--output-format', 'json', '--mode', access === 'edit' ? 'accept-edits' : 'plan'];
       return { args, input: null };
     },
     parser: () => ({
@@ -480,10 +480,25 @@ export const antigravityCli = local({
 // ── Shared by the CLIs that take the prompt as an argument (Copilot, Cursor) ─
 // Windows limits a command line to 32,767 characters, so long prompts keep their start and end.
 const ARG_LIMIT = 26_000;
-function clip(text) {
-  if (text.length <= ARG_LIMIT) return text;
-  const keep = ARG_LIMIT / 2 - 40;
+function clip(text, limit) {
+  if (text.length <= limit) return text;
+  const keep = Math.floor(limit / 2) - 40;
   return `${text.slice(0, keep)}\n\n[… ${text.length - 2 * keep} characters left out to fit …]\n\n${text.slice(-keep)}`;
+}
+/**
+ * The system prompt and the prompt as one argument. Only the prompt is shortened: the app's rules, and your standing
+ * instructions among them, are always whole. Windows also escapes quotes and backslashes, which counts toward its limit.
+ */
+function fitArg(system, prompt) {
+  const head = `${system}\n\n---\n\n`;
+  const escaped = (t) => t.length + (t.match(/["\\]/g)?.length ?? 0);
+  let limit = ARG_LIMIT - head.length;
+  let out = head + clip(prompt, limit);
+  while (escaped(out) > 29_000 && limit > 2000) {
+    limit -= 1000;
+    out = head + clip(prompt, limit);
+  }
+  return out;
 }
 const sys = (cmd) => ({ command: cmd, prefix: [], env: {} });
 const plainReply = (name, signInHint) => ({
@@ -589,7 +604,7 @@ export const copilotCli = local({
     modelHint: 'a model your Copilot plan offers',
     gitAccess: true,
     invocation({ system, prompt, mcp, access = 'none' }) {
-      const args = ['-p', clip(`${system}\n\n---\n\n${prompt}`), '-s', '--no-ask-user'];
+      const args = ['-p', fitArg(system, prompt), '-s', '--no-ask-user'];
       if (access === 'git') {
         // Only git, nothing else on the command line; destructive git commands are refused outright.
         // Copilot matches git by its subcommand: "shell(git)" is a bare `git` only, "shell(git:*)" every git command.
@@ -656,7 +671,7 @@ export const cursorCli = local({
       // there without them; other runs use this run's own folder, which has that file.
       const inFolder = access !== 'none' && Boolean(cwd);
       const runIn = inFolder ? cwd : mcp?.runDir ?? cwd;
-      const args = ['-p', clip(`${system}\n\n---\n\n${prompt}`), '--output-format', 'json', '--trust'];
+      const args = ['-p', fitArg(system, prompt), '--output-format', 'json', '--trust'];
       if (runIn) args.push('--workspace', runIn);
       if (mcp && !inFolder) args.push('--approve-mcps');
       else if (access !== 'edit') args.push('--mode', 'ask'); // read-only answers
