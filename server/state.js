@@ -126,9 +126,18 @@ export function buildState(now = new Date()) {
 
   const ints = db.prepare('SELECT * FROM integrations ORDER BY id').all();
   const usage = db.prepare('SELECT * FROM usage_daily WHERE day >= ?').all(from);
-  const tasks = db
-    .prepare(`SELECT t.*, i.name AS tool_name FROM tasks t JOIN integrations i ON i.id = t.integration_id ORDER BY t.updated_at DESC LIMIT 500`)
-    .all();
+  // Keep the recent history, plus older live and pinned tasks. Bound both sets before
+  // loading large result/detail columns, and count across the whole table below.
+  const tasks = db.prepare(`
+    WITH recent AS (SELECT id FROM tasks ORDER BY updated_at DESC, id DESC LIMIT 500),
+      important AS (
+        SELECT id FROM tasks WHERE status IN ('running', 'queued', 'scheduled') OR pinned = 1
+        ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 WHEN 'scheduled' THEN 2 ELSE 3 END,
+          updated_at DESC, id DESC LIMIT 500
+      )
+    SELECT t.*, i.name AS tool_name FROM tasks t JOIN integrations i ON i.id = t.integration_id
+    WHERE t.id IN (SELECT id FROM recent UNION SELECT id FROM important)
+    ORDER BY t.updated_at DESC, t.id DESC`).all();
   const feed = db
     .prepare(`SELECT e.id, e.kind, e.message, e.created_at, i.name AS tool_name FROM events e LEFT JOIN integrations i ON i.id = e.integration_id ORDER BY e.id DESC LIMIT 40`)
     .all();
@@ -203,19 +212,22 @@ export function buildState(now = new Date()) {
   const enabled = tools.filter((t) => t.enabled);
   const enabledIds = new Set(enabled.map((t) => t.id));
   const counted = countedOnce(enabled);
-  const isToday = (iso) => iso?.startsWith(today);
-  const count = (status) => tasks.filter((t) => t.status === status && enabledIds.has(t.integration_id)).length;
+  // A page boundary should never change a dashboard total. Live counts include
+  // enabled tools only. As before, today's history includes tools since disabled.
+  const counts = db.prepare(`
+    SELECT COUNT(*) FILTER (WHERE t.status = 'running' AND i.enabled = 1) AS running,
+      COUNT(*) FILTER (WHERE t.status = 'queued' AND i.enabled = 1) AS queued,
+      COUNT(*) FILTER (WHERE t.status = 'scheduled' AND i.enabled = 1) AS scheduled,
+      COUNT(*) FILTER (WHERE t.status = 'running' AND i.enabled = 1 AND t.kind = 'session') AS sessions_running,
+      COUNT(*) FILTER (WHERE t.status = 'completed' AND t.kind IS NOT 'session' AND t.finished_at LIKE ?) AS completed_today,
+      COUNT(*) FILTER (WHERE t.status = 'failed' AND t.finished_at LIKE ?) AS failed_today
+    FROM tasks t JOIN integrations i ON i.id = t.integration_id`).get(`${today}%`, `${today}%`);
 
   const stats = {
     connected: enabled.length,
     active: enabled.filter((t) => t.active).length,
     needs_attention: enabled.filter((t) => t.status === 'error').length,
-    running: count('running'),
-    queued: count('queued'),
-    scheduled: count('scheduled'),
-    completed_today: tasks.filter((t) => t.status === 'completed' && t.kind !== 'session' && isToday(t.finished_at)).length,
-    failed_today: tasks.filter((t) => t.status === 'failed' && isToday(t.finished_at)).length,
-    sessions_running: tasks.filter((t) => t.kind === 'session' && t.status === 'running' && enabledIds.has(t.integration_id)).length,
+    ...counts,
     cost_today: sumNullable(enabled.map((t) => t.cost_today)),
     cost_mtd: sumNullable(enabled.map((t) => t.cost_mtd)),
     tokens_today: sumNullable(counted.map((t) => t.tokens_today)),
