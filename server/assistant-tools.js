@@ -12,6 +12,7 @@ import { evaluateAlerts } from './alerts.js';
 import { cancelClaudeTask, retryClaudeTask, startClaudeTask } from './runner.js';
 import { startTeamTask } from './team.js';
 import { listEngines } from './engine-list.js';
+import { mayRead, visibleTo } from './disclosure.js';
 
 export class ToolInputError extends Error {}
 
@@ -62,6 +63,8 @@ const findTool = (state, toolId) => {
   return t;
 };
 
+const stateFor = (engine) => visibleTo(engine, buildState());
+
 const TASK_FILTERS = ['running', 'upcoming', 'completed', 'failed', 'all'];
 
 export const READ_TOOLS = [
@@ -70,9 +73,9 @@ export const READ_TOOLS = [
     description: 'Current snapshot of the dashboard: counts, spending, budgets, running and upcoming tasks with expected finish times, problems, and the daily summary. Start here for general questions.',
     input_schema: obj(),
     label: () => 'Looked at the overview',
-    run() {
-      const s = buildState();
-      return { facts: buildFacts(s), stats: s.stats, unread_alerts: s.unread, daily_summary: s.summary?.text ?? null };
+    run(_input, engine) {
+      const s = stateFor(engine);
+      return { facts: buildFacts(s), stats: s.stats, unread_alerts: s.unread, daily_summary: s.hidden.size ? null : s.summary?.text ?? null };
     },
   },
   {
@@ -80,7 +83,7 @@ export const READ_TOOLS = [
     description: 'Every connected AI tool with its id, status, sync problems, spend, tokens, budget and what data it can see. A null figure means the tool does not report it (not zero).',
     input_schema: obj(),
     label: () => 'Looked at your tools',
-    run: () => ({ tools: buildState().tools.map(toolBrief) }),
+    run: (_input, engine) => ({ tools: stateFor(engine).tools.map(toolBrief) }),
   },
   {
     name: 'list_tasks',
@@ -90,12 +93,12 @@ export const READ_TOOLS = [
       limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Default 30.' },
     }),
     label: (i) => `Checked ${i.status && i.status !== 'all' ? `${i.status} ` : ''}tasks`,
-    run(input) {
+    run(input, engine) {
       const status = input.status ?? 'all';
       if (!TASK_FILTERS.includes(status)) throw new ToolInputError(`status must be one of ${TASK_FILTERS.join(', ')}.`);
       const limit = Math.min(100, Math.max(1, Number(input.limit) || 30));
       const match = { all: () => true, upcoming: (t) => t.status === 'queued' || t.status === 'scheduled' }[status] ?? ((t) => t.status === status);
-      const tasks = buildState().tasks.filter(match);
+      const tasks = stateFor(engine).tasks.filter(match);
       return { total: tasks.length, tasks: tasks.slice(0, limit).map(taskBrief) };
     },
   },
@@ -104,9 +107,9 @@ export const READ_TOOLS = [
     description: 'Full detail of one task: description or instructions, error, progress history, finish estimate and, for tasks Claude ran, the result text.',
     input_schema: obj({ task_id: { type: 'integer' } }, ['task_id']),
     label: (i) => `Opened task #${i.task_id}`,
-    run(input) {
+    run(input, engine) {
       const taskId = id(input.task_id, 'task_id');
-      const t = buildState().tasks.find((x) => x.id === taskId);
+      const t = stateFor(engine).tasks.find((x) => x.id === taskId);
       if (!t) throw new ToolInputError(`There is no task with id ${taskId}.`);
       const row = db.prepare('SELECT description, result FROM tasks WHERE id = ?').get(taskId);
       const history = db.prepare('SELECT at, progress FROM task_progress WHERE task_id = ? ORDER BY at DESC LIMIT 20').all(taskId).reverse();
@@ -146,11 +149,12 @@ export const READ_TOOLS = [
     description: 'Alerts raised by the app: failed tasks, stalled or overdue tasks, budget warnings, connection failures, spending spikes.',
     input_schema: obj({ unread_only: { type: 'boolean' } }),
     label: () => 'Checked alerts',
-    run(input) {
+    run(input, engine) {
       const rows = db
-        .prepare(`SELECT id, kind, severity, title, body, read, created_at FROM notifications WHERE cleared IS NULL${input.unread_only ? ' AND read = 0' : ''} ORDER BY id DESC LIMIT 40`)
-        .all();
-      return { alerts: rows.map((r) => ({ ...r, read: Boolean(r.read) })) };
+        .prepare(`SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications WHERE cleared IS NULL${input.unread_only ? ' AND read = 0' : ''} ORDER BY id DESC LIMIT 40`)
+        .all()
+        .filter((r) => mayRead(engine, r.dedupe_key));
+      return { alerts: rows.map(({ dedupe_key: _key, ...r }) => ({ ...r, read: Boolean(r.read) })) };
     },
   },
 ];
@@ -268,14 +272,15 @@ export const ACTION_TOOLS = [
 export const definition = ({ name, description, input_schema }) => ({ name, description, input_schema });
 
 /** Runs one tool call and returns a tool_result block plus what the UI shows. */
-export async function runTool(tools, block) {
+/** `engine`: the AI that asked, which isn't shown the work of projects that don't allow it (disclosure.js). */
+export async function runTool(tools, block, { engine = null } = {}) {
   const tool = tools.find((t) => t.name === block.name);
   const input = block.input && typeof block.input === 'object' ? block.input : {};
   let label = block.name;
   try {
     if (!tool) throw new ToolInputError(`Unknown tool ${block.name}.`);
     label = tool.label(input);
-    const out = await tool.run(input);
+    const out = await tool.run(input, engine);
     return { result: { type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) }, label, ok: true };
   } catch (err) {
     const message = err instanceof ToolInputError ? err.message : `The app could not do this: ${err.message}`;

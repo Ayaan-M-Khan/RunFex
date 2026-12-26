@@ -32,6 +32,7 @@ import { changedSoFar, forgetChanges, recordChanges, trackChanges } from './chan
 import { checkFor, definesCheck, parseCommand, runCheck, saveCheck } from './checks.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
+import { STAYED, checkSend, mayMove, movedNote, whyNone, DisclosureError } from './sending.js';
 import { HttpError, nowIso } from './util.js';
 
 export const ROLES = {
@@ -46,14 +47,19 @@ const MAX_HANDOFFS = 2;
  * Throws when a stage's AI is no longer ready (signed out, or marked unusable by an earlier stage), so it's handed over
  * without starting it.
  */
-function stillReady(s) {
-  const e = listEngines().find((x) => x.id === s.engine);
+function stillReady(s, folder = null) {
+  const e = listEngines({ folder }).find((x) => x.id === s.engine);
   if (!e?.ready) throw new Error(e?.reason ?? `${s.engine_label} isn’t available.`);
 }
 
-/** The next AI for a role after some have failed at it, or null. */
-function fallbackFor(role, tried, folder) {
-  const ready = listEngines().filter((e) => e.ready && (!folder || e.kind === 'cli') && !tried.includes(e.id));
+/**
+ * The next AI for a role after some have failed at it, or null. With "Stay with the same company" on, only one from the
+ * company of the AI that failed; when that leaves nobody, `err` says that's why (disclosure.js).
+ */
+function fallbackFor(role, tried, folder, err = null) {
+  const free = listEngines({ folder }).filter((e) => e.ready && (!folder || e.kind === 'cli') && !tried.includes(e.id));
+  const ready = free.filter((e) => mayMove(tried.at(-1), e.id));
+  if (free.length && !ready.length && err) err.message += STAYED;
   return [...ROLES[role].prefer.map((id) => ready.find((e) => e.id === id)).filter(Boolean), ...ready][0] ?? null;
 }
 
@@ -163,8 +169,8 @@ const RATE_BLEND = {
   reviewer: (cat) => [['review', 0.7], [cat, 0.3]],
 };
 
-export function teamLineup({ folder = false, settings = getSettings(), text = null } = {}) {
-  const ready = listEngines().filter((e) => e.ready);
+export function teamLineup({ folder = false, dir = null, settings = getSettings(), text = null } = {}) {
+  const ready = listEngines({ folder: dir }).filter((e) => e.ready);
   const pool = folder ? ready.filter((e) => e.kind === 'cli') : ready;
   if (!pool.length) return null;
   const cat = text ? classify(text).category : null;
@@ -178,7 +184,7 @@ export function teamLineup({ folder = false, settings = getSettings(), text = nu
     // weighed for plan headroom and recent failures like any routed request.
     if (cat) {
       const kind = cat === 'quick' ? 'general' : cat;
-      const ranked = rankEngines(text, { needsFiles: folder, blend: ROLE_BLEND[role](kind), rateBlend: RATE_BLEND[role]?.(kind) }).ranking.map((x) => x.engine);
+      const ranked = rankEngines(text, { needsFiles: folder, folder: dir, blend: ROLE_BLEND[role](kind), rateBlend: RATE_BLEND[role]?.(kind) }).ranking.map((x) => x.engine);
       const best = ranked.find((e) => !avoid.includes(e.id)) ?? ranked[0];
       if (best) return { ...best, chosen: false };
     }
@@ -277,7 +283,7 @@ function setStatus(id, status, fields = {}) {
   const t = taskRow(id);
   if (!t) return null;
   announce({ id: t.integration_id, name: t.tool_name }, id, t, { quiet: true });
-  if (fields.error !== CANCELLED) notifyMine(id, t, 'AI team');
+  if (fields.error !== CANCELLED && !/Cancelled because local-only mode/.test(fields.error ?? '')) notifyMine(id, t, 'AI team');
   evaluateAlerts();
   return t;
 }
@@ -307,9 +313,11 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
   const command = mode === 'team' && dir ? (check !== undefined ? check : checkFor(dir)) : null;
   const checkArgs = command != null ? parseCommand(command) : null;
   if (mode === 'team' && dir && check !== undefined) saveCheck(dir, checkArgs ? String(check).trim() : null);
-  const lineup = teamLineup({ folder: Boolean(dir), text: goal });
+  const lineup = teamLineup({ folder: Boolean(dir), dir, text: goal });
   const kind = classify(goal);
   if (!lineup) {
+    const held = whyNone(listEngines({ folder: dir }).filter((e) => (e.ready || e.held) && (!dir || e.kind === 'cli')).map((e) => e.id), dir);
+    if (held) throw new DisclosureError(held);
     throw new HttpError(400, dir
       ? 'Working in a folder needs an AI app on this computer: connect and sign in to Claude Code, Codex, Gemini, GitHub Copilot or Cursor.'
       : 'Connect at least one AI first: an app signed in with your account, or a Claude API key.');
@@ -444,6 +452,7 @@ export function verdictOf(text) {
 }
 
 async function runStage(engineId, { system, prompt, access, folder, signal }) {
+  checkSend(engineId, folder); // runCliEngine and claudeClient check it too: this also covers a stage run by a test
   if (hooks.runStage) return hooks.runStage(engineId, { system, prompt, access, folder, signal });
   if (engineId !== 'claude-api') {
     const out = await runCliEngine(engineId, { system, prompt, access, folder, signal, timeoutMs: STAGE_TIMEOUT_MS });
@@ -495,21 +504,21 @@ async function execute(id) {
     const tried = [];
     for (;;) {
       try {
-        stillReady(s);
+        stillReady(s, d.folder);
         const output = await runStage(s.engine, { system, prompt, access, folder: d.folder, signal: ctrl.signal });
         if (!output) throw new Error(`${s.engine_label} returned nothing.`);
         Object.assign(s, { status: 'done', finished_at: nowIso(), output: output.slice(0, OUTPUT_LIMIT) });
         break;
       } catch (err) {
-        const message = isAbort(err) ? 'Cancelled.' : claudeErrorMessage(err);
         tried.push(s.engine);
         // If an AI can't do its part (signed out, blocked, timed out), the next one suited to the role takes over.
-        const next = isAbort(err) || tried.length > MAX_HANDOFFS ? null : fallbackFor(def.role, tried, d.folder);
+        const next = isAbort(err) || tried.length > MAX_HANDOFFS ? null : fallbackFor(def.role, tried, d.folder, err);
+        const message = isAbort(err) ? 'Cancelled.' : claudeErrorMessage(err);
         if (!next) {
           Object.assign(s, { status: 'failed', finished_at: nowIso(), error: message });
           throw err;
         }
-        s.note = `${s.note ? `${s.note} ` : ''}${s.engine_label} couldn’t do it (${message.slice(0, 160)}), so ${next.label} took over.`;
+        s.note = `${s.note ? `${s.note} ` : ''}${s.engine_label} couldn’t do it (${message.slice(0, 160)}), so ${next.label} took over.${movedNote(s.engine, next.id)}`;
         Object.assign(s, { engine: next.id, engine_label: next.label });
         // The builder also does the fixes, and the reviewer the final check.
         const twin = { build: 'fix', review: 'check' }[key];
@@ -701,16 +710,16 @@ async function executeCompare(id, d, ctrl, standing) {
           break;
         } catch (err) {
           if (isAbort(err)) throw err;
-          const message = claudeErrorMessage(err);
           tried.push(merge.engine);
           // Like a team stage, the next AI suited to it combines the answers.
-          const next = tried.length > MAX_HANDOFFS ? null : fallbackFor('builder', tried, null);
+          const next = tried.length > MAX_HANDOFFS ? null : fallbackFor('builder', tried, null, err);
+          const message = claudeErrorMessage(err);
           if (!next) {
             // The separate answers are still worth having.
             Object.assign(merge, { status: 'failed', finished_at: nowIso(), error: message });
             break;
           }
-          merge.note = `${merge.note ? `${merge.note} ` : ''}${merge.engine_label} couldn’t do it (${message.slice(0, 160)}), so ${next.label} took over.`;
+          merge.note = `${merge.note ? `${merge.note} ` : ''}${merge.engine_label} couldn’t do it (${message.slice(0, 160)}), so ${next.label} took over.${movedNote(merge.engine, next.id)}`;
           Object.assign(merge, { engine: next.id, engine_label: next.label });
           save(id, { step: `Combining · ${next.label}`, detail: d });
         }

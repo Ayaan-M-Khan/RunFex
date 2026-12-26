@@ -13,6 +13,7 @@ import { chooseEngine, listEngines } from './engine-list.js';
 import { classify, logRoute, routeTask } from './router.js';
 import { engineHasTools, runCliEngine } from './engines.js';
 import { standingFor, withStanding } from './standing.js';
+import { DisclosureError, STAYED, companyOf, mayMove, movedNote, sameCompanyOnly } from './sending.js';
 import { replyRatings, saveReplyRating } from './ratings.js';
 import { adapters } from './adapters/index.js';
 import { ARG_LIMIT, FAKE_CALLS, argLength } from './adapters/local.js';
@@ -21,10 +22,11 @@ import { FILES_NOTE, blockSize, earlierFiles, filesOf, leftOutNote, pickEarlier,
 /** For engines that can't call the app's functions: what they'd otherwise look up, as read-only text. */
 export const NO_TOOLS_NOTE = `In this conversation you can't call the app's functions. A snapshot of the dashboard comes with the message: answer from it. You can't change budgets, sync tools or start tasks; if asked, say so and suggest doing it in the app or switching the assistant (Settings → Assistant) to an AI that can. Don't run commands or touch files.`;
 
-export function dashboardSnapshot() {
+/** `engine`: the AI it's for, which isn't shown the work of projects that don't allow it (disclosure.js). */
+export function dashboardSnapshot(engine = null) {
   const tool = (name, input = {}) => {
     try {
-      return READ_TOOLS.find((t) => t.name === name).run(input);
+      return READ_TOOLS.find((t) => t.name === name).run(input, engine);
     } catch (err) {
       return { error: err.message };
     }
@@ -359,11 +361,21 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
     : `\n\nAnother AI has already answered the person’s message, and they want your own answer as well. Answer it afresh, without guessing at what the other one said.${repeat.acted ? ' What it asked to change has already been done, so in this answer look things up but change nothing.' : ''}`}`;
   // On Automatic, files too long for an AI app's command line go to one that can take them, when there is one.
   const cramped = !files.length ? [] : listEngines().filter((e) => e.ready && takesArgument(e.id) && argLength(withFiles(text, files)) > argRoom(`${system}\n\n${NO_TOOLS_NOTE}`) - 800).map((e) => e.id);
-  const skip = listEngines().some((e) => e.ready && !cramped.includes(e.id) && !tried.includes(e.id)) ? [...tried, ...cramped] : tried;
+  let skip = listEngines().some((e) => e.ready && !cramped.includes(e.id) && !tried.includes(e.id)) ? [...tried, ...cramped] : tried;
   // On Automatic, each new piece of work goes to the AI best suited to it: building to Claude Code, debugging to Codex
   // or Gemini, git to GitHub Copilot. A conversation stays with the AI already answering when that AI is about as good
   // for the new message, or the message is a quick follow-up, so it doesn't hop between AIs for "thanks".
   const auto = (engineId ?? getSettings().assistant_engine ?? 'auto') === 'auto';
+  // With "Stay with the same company" on, Automatic doesn't take a conversation, or a message an AI couldn't answer, to
+  // another company's AI: you can still choose one yourself.
+  const was = tried.at(-1) ?? (messages.length ? row.engine : null) ?? null;
+  if (auto && was && sameCompanyOnly()) {
+    const others = listEngines().filter((e) => !mayMove(was, e.id)).map((e) => e.id);
+    if (!listEngines().some((e) => e.ready && !tried.includes(e.id) && !others.includes(e.id)) && listEngines().some((e) => e.ready && others.includes(e.id))) {
+      throw new DisclosureError(`This conversation has gone to ${companyOf(was)}, and none of its AIs is ready. You chose not to move work to another company by itself: pick an AI above the chat to go on with it, or start a new chat.`);
+    }
+    skip = [...new Set([...skip, ...others])];
+  }
   const current = auto && messages.length && row.engine ? listEngines().find((e) => e.id === row.engine && e.ready && !skip.includes(e.id)) ?? null : null;
   let engine = null;
   let route = null;
@@ -383,11 +395,13 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
   const hasTools = engine.kind !== 'cli' || engineHasTools(engine.id);
   const cliSystem = `${system}\n\n${hasTools ? CLI_NOTE : NO_TOOLS_NOTE}`;
   const prompt = engine.kind !== 'cli' ? null
-    : cliPrompt({ engine, system: cliSystem, history, text, files, snapshot: hasTools ? '' : dashboardSnapshot() });
+    : cliPrompt({ engine, system: cliSystem, history, text, files, snapshot: hasTools ? '' : dashboardSnapshot(engine.id) });
   if (engine.route) {
     logRoute('chat', { engine, category: engine.route.category, why: engine.route.why }, text);
     route = { engine: engine.id, engine_label: engine.label, category: engine.route.category, category_label: engine.route.label, why: engine.route.why,
-      from: current && current.id !== engine.id ? current.label : null, ...(handoff ? { handoff } : {}) };
+      from: current && current.id !== engine.id ? current.label : null, ...(handoff ? { handoff: `${handoff}${movedNote(was, engine.id)}` } : {}),
+      // The company it goes to, when the conversation (with its earlier messages and files) went to another one before.
+      ...(was && companyOf(was) !== companyOf(engine.id) ? { company: companyOf(engine.id) } : {}) };
     emit({ type: 'route', ...route });
   }
   messages.push({ role: 'user', content: text, ...(route ? { route } : {}), ...(repeat ? { again: engine.id, ...(repeat.imported ? { imported: true } : {}) } : files.length ? { files } : {}) });
@@ -433,6 +447,10 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
       // On Automatic, an AI that couldn't take the message at all (not installed, or its account can't use it)
       // hands it to the next best one, at most twice.
       handOver = auto && !gotReply && !isAbort(err) && err.unusable && tried.length < 2;
+      if (handOver && sameCompanyOnly() && !listEngines().some((e) => e.ready && e.id !== engine.id && !tried.includes(e.id) && mayMove(engine.id, e.id))) {
+        handOver = false;
+        err.message += STAYED;
+      }
       failure = err;
       if (isAbort(err)) emit({ type: 'notice', text: 'Stopped.', unsent });
       else if (handOver) emit({ type: 'notice', handoff: true, text: `${engine.label} couldn’t answer: ${err.message} Asking the next best AI.` });
@@ -455,7 +473,13 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
     return;
   }
 
-  const client = claudeClient();
+  let client;
+  try {
+    client = claudeClient();
+  } catch (err) {
+    running.delete(row.id); // not allowed after all: the message was never sent, so it isn't saved either
+    throw err;
+  }
   // What Claude is sent: the conversation up to this message (once, so its files don't change between steps), then
   // this message's own steps as they come. The app's notes on each message (which AI, why, its files) stay here.
   const head = [...apiMessages(history), { role: 'user', content: withFiles(text, files) }];
@@ -493,7 +517,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
         // A tool call cut off at the length limit may have partial input; don't run it.
         const r = msg.stop_reason === 'max_tokens'
           ? { result: { type: 'tool_result', tool_use_id: u.id, content: 'The request was cut off before this call was complete.', is_error: true }, label: labelFor(u.name, u.input), ok: false, error: 'Cut off' }
-          : await runTool(tools, u);
+          : await runTool(tools, u, { engine: engine.id });
         emit({ type: 'tool_done', label: r.label, ok: r.ok, error: r.error });
         results.push(r.result);
       }

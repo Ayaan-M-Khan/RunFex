@@ -21,6 +21,7 @@ import { backUpNow, cloudSyncBrief, defaultDevice } from './cloud-sync.js';
 import { retryStatsSoon, sendStats } from './cloud-stats.js';
 import { syncIntegration } from './sync.js';
 import { callbackPage } from './google-auth.js';
+import { LOCAL_ONLY_CLOUD, checkCloud, localOnly, withCut } from './sending.js';
 import { HttpError, nowIso } from './util.js';
 import { readLimitedText } from './http-limits.js';
 
@@ -60,6 +61,7 @@ function cleanDevice(v) {
 
 /** Starts signing in to the runner. Returns the runner's page to open in the browser, and a key only this window holds. */
 export function startRunnerLink(req, { runner, device } = {}) {
+  checkCloud();
   const base = runnerOrigin(runner);
   const host = String(req.get('host') ?? '');
   if (!LOOPBACK.test(host)) throw new HttpError(400, 'Signing in to your runner works when RunFex runs on this computer. Use an access key instead: Connect a tool, then Cloud Runner (AI Studio).');
@@ -107,6 +109,7 @@ export async function finishRunnerLink({ state, code, error }) {
     Object.assign(f, { status: 'error', error: message });
     return { ok: false, message };
   };
+  if (localOnly()) return fail(LOCAL_ONLY_CLOUD);
   if (error) return fail(error === 'access_denied' ? 'You cancelled connecting RunFex. Nothing was changed.' : 'The runner reported a sign-in problem. Start again from RunFex.');
   if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(code)) return fail('The runner sent back an unreadable code. Start again from RunFex.');
   const host = new URL(f.base).host;
@@ -117,7 +120,7 @@ export async function finishRunnerLink({ state, code, error }) {
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ code, code_verifier: f.verifier, redirect_uri: f.redirect }),
       redirect: 'error',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: withCut(AbortSignal.timeout(TIMEOUT_MS)),
     });
   } catch {
     return fail(`Couldn’t reach the runner at ${host}. Check that it’s published, then try again.`);

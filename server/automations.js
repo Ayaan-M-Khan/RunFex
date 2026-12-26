@@ -18,6 +18,8 @@ import { cleanFolder, startTeamTask } from './team.js';
 import { HttpError, nowIso } from './util.js';
 import { mainRateable, ratingOf } from './ratings.js';
 import { adapters } from './adapters/index.js';
+import { skippedAutomation } from './disclosure.js';
+import { DisclosureError, LOCAL_ONLY, localOnly, stoppedByYou } from './sending.js';
 
 export const MODES = { task: 'Assistant task', team: 'AI team', compare: 'Ask all' };
 export const EVERY = ['manual', 'once', 'hour', 'day', 'weekday', 'week', 'days', 'month'];
@@ -297,9 +299,11 @@ function stopAfterFailures(taskId, t) {
   if (!a?.enabled) return;
   const every = JSON.parse(a.schedule).every;
   if (every === 'manual' || every === 'once') return;
-  const before = db.prepare(`SELECT t.status FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id
+  // Runs your own settings stopped (local-only mode, an AI you no longer allow) aren't failures of the automation.
+  if (stoppedByYou(t.error)) return;
+  const before = db.prepare(`SELECT t.status, t.error FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id
     WHERE ar.automation_id = ? AND ar.task_id != ? AND t.status IN ('completed', 'failed') ORDER BY ar.task_id DESC LIMIT ?`).all(a.id, Number(taskId), FAIL_LIMIT - 1);
-  if (before.length < FAIL_LIMIT - 1 || before.some((r) => r.status !== 'failed')) return;
+  if (before.length < FAIL_LIMIT - 1 || before.some((r) => r.status !== 'failed' || stoppedByYou(r.error))) return;
   db.prepare('UPDATE automations SET enabled = 0, next_run_at = NULL, last_error = ? WHERE id = ?')
     .run(`Turned off after ${FAIL_LIMIT} failed runs in a row. Look at the last one, then turn it back on.`, a.id);
   notify({ kind: 'my_task_done', severity: 'err', title: `Automation turned off: ${a.name}`,
@@ -380,6 +384,12 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
   const r = row(id);
   const schedule = JSON.parse(r.schedule);
   const next = scheduled ? nextRun(schedule, now)?.toISOString() ?? null : r.next_run_at;
+  if (localOnly()) {
+    // Nothing may be sent: a run you start says so, and one that starts by itself is skipped with a note (disclosure.js).
+    if (!scheduled && !chained) throw new DisclosureError(LOCAL_ONLY);
+    skippedAutomation(chained ? { ...r, next_run_at: null } : r, next, scheduled && schedule.every === 'once', now);
+    return { ok: false, skipped: true };
+  }
   // A blank you left out is for you to fix in the dialog, not a failed start to note on the card.
   const filled = scheduled || chained ? null : fillBlanks(r.prompt, values, now);
   // A one-time automation is done once its scheduled run starts (Run now beforehand leaves its time as it is).

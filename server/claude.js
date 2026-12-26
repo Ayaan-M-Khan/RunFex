@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { db, getRaw, addEvent } from './db.js';
 import { decrypt } from './crypto.js';
 import { CLAUDE_ASSISTANT } from './adapters/index.js';
+import { LOCAL_ONLY_STOPPED, checkSend, cutSignal, withCut } from './sending.js';
 import { HttpError, nowIso, utcDay } from './util.js';
 
 export const MODEL = 'claude-opus-5-5';
@@ -21,12 +22,45 @@ export const setClaudeClientForTests = (c) => { testClient = c; };
 /** True when the Claude API engine can be used: a key is saved (or a test client is installed). */
 export const hasClaudeApi = () => Boolean(testClient) || Boolean(getRaw('summary_key_enc'));
 
-export function claudeClient() {
+function apiClient() {
   if (testClient) return testClient;
   const key = claudeKey();
   if (!key) throw new HttpError(400, 'Add a Claude API key in Settings to use Claude here.');
   if (clientCache.key !== key) clientCache = { key, client: new Anthropic({ apiKey: key, maxRetries: 3 }) };
   return clientCache.client;
+}
+
+/** One request's promise. When local-only mode cut it off, the error says so instead of reading like your own Stop. */
+const cutOff = (promise, cut) => promise.catch((err) => {
+  throw cut.aborted && isAbort(err) ? new Error(LOCAL_ONLY_STOPPED) : err;
+});
+
+/**
+ * The Claude API as the app uses it. Every request, including each step of a longer run, first checks that this AI is
+ * allowed and that local-only mode is off (disclosure.js), and stops when that mode is turned on.
+ */
+export function claudeClient() {
+  checkSend('claude-api');
+  const real = apiClient();
+  return {
+    messages: {
+      stream(params, { signal } = {}) {
+        checkSend('claude-api');
+        const cut = cutSignal();
+        const stream = real.messages.stream(params, { signal: withCut(signal) });
+        return { on: (...a) => stream.on(...a), finalMessage: () => cutOff(stream.finalMessage(), cut) };
+      },
+    },
+    beta: {
+      messages: {
+        create(params) {
+          checkSend('claude-api');
+          const cut = cutSignal();
+          return cutOff(Promise.resolve(real.beta.messages.create(params, { signal: withCut() })), cut);
+        },
+      },
+    },
+  };
 }
 
 /** The built-in "Claude assistant" tool row, created the first time Claude does something in the app. */

@@ -21,6 +21,7 @@ import { adapters } from './adapters/index.js';
 import { buildStats } from './stats.js';
 import { defaultDevice, runnerEndpoint, runnerRow } from './cloud-sync.js';
 import { APP_VERSION } from './version.js';
+import { checkCloud, localOnly, withCut } from './sending.js';
 import { HttpError, nowIso } from './util.js';
 
 const CONFIG = 'cloud_stats'; // its own settings row: restoring a backup from another computer never changes it
@@ -124,6 +125,7 @@ let lastCheck = 0;
 async function send({ force }) {
   const cfg = config();
   if (!isOn(cfg)) return { sent: false }; // turned off: nothing goes, whoever asks
+  checkCloud();
   const at = nowIso();
   const stats = buildCloudStats(new Date(at));
   const hash = sha256(JSON.stringify(stats));
@@ -144,9 +146,10 @@ async function send({ force }) {
       headers: { Authorization: `Bearer ${conn.key}`, Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({ format: 'meridian-stats', version: 1, device_id: deviceId(), device: deviceName(), app_version: String(APP_VERSION ?? 'unknown').slice(0, 20), created_at: at, stats }),
       redirect: 'error', // the key only ever goes to the address you gave
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: withCut(AbortSignal.timeout(TIMEOUT_MS)),
     });
   } catch {
+    checkCloud(); // cut off by local-only mode: not the runner's problem
     return fail('error', `Couldn’t reach the runner at ${conn.host}. RunFex tries again in 10 minutes.`);
   }
   let body;
@@ -174,7 +177,7 @@ export function sendStats({ force = false } = {}) {
 /** Called every minute by the scheduler. Returns the send when one starts (it never rejects), or null. */
 export function maybeSendStats(now = Date.now()) {
   const cfg = config();
-  if (inFlight || !isOn(cfg) || !runnerRow()) return null;
+  if (inFlight || !isOn(cfg) || localOnly() || !runnerRow()) return null;
   const last = Math.max(lastCheck, Date.parse(cfg.last_attempt_at ?? '') || 0);
   const wait = cfg.state && cfg.state !== 'ok' ? WAIT_MS[cfg.state] ?? CHECK_MS : CHECK_MS;
   if (now - last < wait - 5_000) return null;

@@ -16,6 +16,7 @@ import { savedValues } from './blanks.js';
 import { cleanFolder } from './team.js';
 import { TASK_STATUSES } from './ingest.js';
 import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
+import { backupDisclosure, restoreDisclosure } from './disclosure.js';
 import { restoredThread } from './attachments.js';
 import { restoredSettings } from './settings-rules.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
@@ -43,6 +44,7 @@ export function makeBackup(appVersion = null) {
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
     automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, created_at FROM automations ORDER BY id').all(),
     standing: backupStanding(),
+    disclosure: backupDisclosure(),
   };
 }
 
@@ -271,6 +273,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
     counts.instructions = restoreStanding(b.standing);
     setRaw('summary_cache', undefined);
     setRaw('summary_ai_attempt', undefined);
+    restoreDisclosure(b.disclosure); // can only make what may be sent stricter, never wider
   });
   forgetRatings(); // routing uses the restored ratings (and settings) from now on
   addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations${counts.instructions ? ', with standing instructions' : ''}`);

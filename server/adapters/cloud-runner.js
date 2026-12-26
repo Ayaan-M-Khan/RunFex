@@ -8,6 +8,7 @@
  *   { app: { name, version }, tasks: [{ id, name, status, progress, started_at, finished_at, error, result, model }],
  *     usage: [{ day, model, input_tokens, output_tokens, requests }] }
  */
+import { checkCloud, withCut } from '../sending.js';
 import { AdapterError, nowIso } from '../util.js';
 import { readLimitedText, ResponseTooLargeError } from '../http-limits.js';
 
@@ -39,12 +40,13 @@ export function parseConnection(secret) {
 
 /** Reads the feed. Errors say what to do in plain words; the key never appears in them. */
 export async function readFeed(secret, { fetchImpl = fetch } = {}) {
+  checkCloud(); // not in local-only mode (disclosure.js)
   const { url, key } = parseConnection(secret);
   const host = new URL(url).host;
   let res;
   try {
     // No redirects: the key is only ever sent to the address you gave.
-    res = await fetchImpl(url, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetchImpl(url, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, redirect: 'error', signal: withCut(AbortSignal.timeout(TIMEOUT_MS)) });
   } catch {
     throw new AdapterError(`Couldn’t reach the runner at ${host}. Check that it’s published and the feed URL is right.`);
   }

@@ -4,6 +4,7 @@ import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
 import { createAbout } from './features/about.js';
+import { createDisclosure } from './features/disclosure.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -202,6 +203,7 @@ function routeFromHash() {
 }
 
 async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0 } = {}) {
+  if (method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
   const headers = { 'x-acc-request': '1' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   let res;
@@ -667,7 +669,7 @@ function updateStatus() {
   const cloudDot = { ok: 'd-ok', pending: 'd-info', retry: 'd-warn', warn: 'd-warn' };
   left.innerHTML = [
     d.demo ? '<button class="wb-si wb-si-demo" data-action="toggle-demo" title="Exit demo">Demo data</button>' : '',
-    `<a class="wb-si" href="#settings" title="Which AI answers">${ICON.spark}<span>${esc(engine)}</span></a>`,
+    sending.statusItem() || `<a class="wb-si" href="#settings" title="${esc(sending.engineTitle(d))}">${ICON.spark}<span>${esc(engine)}</span></a>`,
     `<a class="wb-si ${s.needs_attention ? 'warn' : ''}" href="#tools" title="Connected tools"><span class="nav-dot ${s.needs_attention ? 'd-warn' : 'd-ok'}"></span><span>${plural(s.connected, 'tool')}${s.needs_attention ? ` · ${s.needs_attention} ${s.needs_attention === 1 ? 'needs' : 'need'} attention` : ''}</span></a>`,
     cloud ? `<button class="wb-si ${cloud.tone === 'warn' ? 'warn' : ''}" data-action="go-cloud-sync" title="Cloud sync">${cloud.tone === 'busy' ? '<span class="spin"></span>' : `<span class="nav-dot ${cloudDot[cloud.tone]}"></span>`}<span>${esc(cloud.text)}</span></button>` : '',
     `<a class="wb-si" href="#tasks" title="Running now">${ICON.play}<span>${s.running} running</span></a>`,
@@ -1046,7 +1048,7 @@ function hero(d) {
   const ask = d.demo
     ? `<p class="hero-note">The assistant works with your real data. Exit demo to ask it something.</p>${d.team?.lineup ? `<div class="hero-team"><span class="lineup-label">AI team</span>${lineupStrip(d.team.lineup)}</div>` : ''}`
     : !e
-      ? connectPrompt(d)
+      ? sending.blocked(d) || connectPrompt(d)
       : heroCommand(d);
   return `<section class="hero a-hero">
     <div class="hero-top"><div><div class="eyebrow">${esc(new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))}</div>
@@ -1096,6 +1098,9 @@ function lineupStrip(l) {
   return `<div class="lineup">${TEAM_ORDER.map(([r, label], i) => `${i ? '<span class="lineup-arrow" aria-hidden="true">→</span>' : ''}<span class="lineup-step">${engineById(l[r].id, l[r].label)}<span><b>${label}</b> ${esc(l[r].label)}</span></span>`).join('')}</div>`;
 }
 
+/** The same, with which companies get the work. */
+const teamStrip = (l) => lineupStrip(l) + sending.teamNote(l);
+
 /** The overview's command bar: ask the assistant, or hand the goal to the AI team. */
 function heroCommand(d) {
   const e = d.engine;
@@ -1114,7 +1119,7 @@ function heroCommand(d) {
         <button class="btn primary" type="submit">${ICON.send}<span class="hide-sm">Ask all</span></button>
       </form>
       <div class="lineup">${ready.map((x) => `<span class="lineup-step">${engineLogo(x, 'xs')}<span>${esc(x.label)}</span></span>`).join('')}<span class="lineup-arrow" aria-hidden="true">→</span><span class="lineup-step">${d.team?.lineup ? engineById(d.team.lineup.builder.id, d.team.lineup.builder.label) : ''}<span><b>Combine</b> ${esc(d.team?.lineup?.builder.label ?? '')}</span></span></div>
-      <p class="hero-foot">${ready.length > 1 ? `Sends your question to all ${ready.length} AIs, each under your account with its company. Each answers on its own, then the answers are combined into one; you can read every answer on the task.` : 'Connect more AIs to compare their answers. With one, you get its answer.'}</p>`;
+      <p class="hero-foot">${ready.length > 1 ? `${esc(sending.askAllNote(ready.slice(0, 6).map((x) => x.id), d.team?.lineup?.builder.id))} You can read each answer on the task.` : 'Connect more AIs to compare their answers. With one, you get its answer.'}</p>`;
   }
   if (!team) {
     return `${toggle}<form class="command" data-form="ask">
@@ -1131,7 +1136,7 @@ function heroCommand(d) {
       <input class="command-input" name="goal" data-route="team" placeholder="Describe what the team should make…" autocomplete="off" maxlength="4000" aria-label="Goal for the AI team">
       <button class="btn primary" type="submit">${ICON.play}<span class="hide-sm">Start</span></button>
     </form>
-    <div id="team-lineup">${lineupStrip(d.team?.lineup)}</div>
+    <div id="team-lineup">${teamStrip(d.team?.lineup)}</div>
     <div class="route-hint" id="route-hint" aria-live="polite"></div>
     <p class="hero-foot">Each AI does the part it’s best at, in the background. Follow it on the Tasks page. <button class="link" type="button" data-action="team-folder">${ICON.folder}Work on files in a folder</button> · <a href="#settings">Change who does what</a></p>`;
 }
@@ -1154,7 +1159,7 @@ function previewRoute(input) {
     const r = await api('/api/route', { method: 'POST', body: { text, mode } }).catch(() => null);
     if (seq !== routeSeq || !r || !$('#route-hint')) return;
     if (mode === 'team') {
-      if (r.lineup) $('#team-lineup').innerHTML = lineupStrip(r.lineup);
+      if (r.lineup) $('#team-lineup').innerHTML = teamStrip(r.lineup);
       $('#route-hint').innerHTML = `<span class="route-kind">${esc(r.label)}</span><span class="faint">Roles picked for this kind of task</span>`;
     } else if (r.fixed) {
       $('#route-hint').innerHTML = `<span class="route-kind">${esc(r.label)}</span>`;
@@ -1168,7 +1173,7 @@ function previewRoute(input) {
 }
 
 function routeNote(r) {
-  return `<div class="route-note" title="${esc(r.why ?? '')}">${engineById(r.engine, r.engine_label)}<span>Automatic: ${esc(r.category_label ?? 'this request')} → <b>${esc(r.engine_label)}</b>${r.from ? ` <span class="faint">(switched from ${esc(r.from)})</span>` : ''}${r.handoff ? ` <span class="faint">· ${esc(r.handoff)}</span>` : ''}</span></div>`;
+  return `<div class="route-note" title="${esc(r.why ?? '')}">${engineById(r.engine, r.engine_label)}<span>Automatic: ${esc(r.category_label ?? 'this request')} → <b>${esc(r.engine_label)}</b>${r.from ? ` <span class="faint">(switched from ${esc(r.from)})</span>` : ''}${r.handoff ? ` <span class="faint">· ${esc(r.handoff)}</span>` : ''}${sending.routeCompany(r)}</span></div>`;
 }
 
 /**
@@ -1185,7 +1190,7 @@ function replyRate(turn, r, label) {
 }
 
 // Attached files and "Ask another AI" (features/chat.js).
-const CHAT = chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, renderMsgs });
+const CHAT = chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, renderMsgs, company: (id) => sending.company(id), onFiles: () => sending.redrawFiles() });
 
 function chatItem(it, i) {
   if (it.role === 'user' && it.again) return CHAT.againLine(it);
@@ -1261,6 +1266,7 @@ async function sendChat(text, { files = [], again = null } = {}) {
   const c = S.chat;
   text = text.trim();
   if ((!text && !again) || c.streaming) return;
+  await sending.before('chat');
   if (!c.thread) {
     c.thread = await api('/api/assistant/threads', { method: 'POST' });
     c.threads.unshift({ id: c.thread.id, title: 'New conversation', updated_at: c.thread.updated_at });
@@ -1484,7 +1490,7 @@ const VIEWS = {
   assistant() {
     const d = S.data;
     if (d.demo) return `<div class="assistant-demo">${emptyBlock('The assistant works with your real data', 'Exit demo to chat about your tools and tasks.', '<button class="btn" data-action="toggle-demo">Exit demo</button>')}</div>`;
-    if (!d.engine) return assistantSetup(d);
+    if (!d.engine) return sending.blocked(d) || assistantSetup(d);
     return `<div class="chat-page">${chatBody(d)}</div>`;
   },
 
@@ -1840,7 +1846,7 @@ const VIEWS = {
     return `<div class="page-head"><div><h2>Automations</h2><p>Prompts that run on a schedule, once, or when you start them. Runs show in Tasks and alert you when done.</p></div>
       <div class="form-actions">${canEdit && timed.length ? `<button class="btn" data-action="pause-automations" aria-pressed="${paused}">${paused ? `${ICON.play}Resume all` : `${ICON.pause}Pause all`}</button>` : ''}
       ${canEdit ? `<button class="btn primary" data-action="new-automation">${ICON.plus}New automation</button>` : ''}</div></div>
-      ${!d.demo && !d.engine ? '<div class="callout warn">Connect an AI app or add a Claude API key first. Automations need one to run.</div>' : ''}
+      ${!d.demo && !d.engine ? sending.blocked(d) || '<div class="callout warn">Connect an AI app or add a Claude API key first. Automations need one to run.</div>' : ''}
       ${paused ? `<div class="callout warn auto-paused">${ICON.pause}<span class="grow"><b>Automations are paused.</b> Nothing runs on a schedule until you resume them; runs that come due meanwhile are skipped. Saved prompts and Run now still work.</span>${canEdit ? '<button class="btn small" data-action="pause-automations">Resume all</button>' : ''}</div>` : ''}
       ${list.length ? `<p class="auto-summary">${[timed.length ? `${plural(timed.length, 'scheduled automation')} · ${paused ? 'all paused' : `${on} on`}${on && !paused ? ` · next run ${esc(rel(firstNext) ?? 'not scheduled')}` : ''}` : '', saved ? plural(saved, 'saved prompt') : ''].filter(Boolean).join(' · ')}</p>
         ${comingUpCard(d.coming_up, { esc, plural })}
@@ -2076,6 +2082,8 @@ const VIEWS = {
           <label class="switch summary-switch"><span><span class="switch-label">Write the daily summary with AI</span><span class="faint small">One short request to the AI above every ${esc(st.summary_interval_hours)} hours. Off: the summary is built from your data by fixed rules, with no AI use.</span></span><input type="checkbox" data-summary-mode ${st.summary_mode !== 'rules' ? 'checked' : ''} ${dis}></label>
         </section>
 
+        ${sending.settingsCard(d, dis)}
+
         ${standing.settingsCard(d, dis)}
 
         <section class="card span-2" id="set-routing" tabindex="-1"><div class="card-head">${ICON.pulse}<h3>Smart routing</h3></div>
@@ -2187,7 +2195,7 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
 
 /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
 async function jumpToSetting(id) {
@@ -2294,10 +2302,11 @@ function projectCard(p, searching) {
       <span class="proj-chev">${ICON.chevron}</span>
     </button>
     ${open ? `<div class="proj-body">
+      ${sending.projectNote(p)}
       ${standing.projectNote(p)}
       <div class="rows">${p.items.map(projectItem).join('')}</div>
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
-      <div class="form-actions">${standing.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
+      <div class="form-actions">${standing.projectButtons(p)}${sending.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
     </div>` : ''}
   </div>`;
 }
@@ -3040,6 +3049,7 @@ function chatBody(d, { docked = false } = {}) {
         <button class="btn icon-btn" type="button" data-action="stop-chat" data-role="stop" aria-label="Stop" hidden>${ICON.stop}</button>
       </form>
     </section>
+    ${sending.filesNote()}
     <p class="chat-foot">${d.engine_choice === 'auto' && d.engines.filter((x) => x.ready).length > 1 ? 'Automatic: each request goes to the AI best suited to that kind of work, and quick follow-ups stay with the AI answering.' : `Answers come from ${esc(e.label)} with ${esc(e.via)}${e.kind === 'api' ? ', and each message uses tokens' : ''}.`} ${e.tools === false ? 'It reads a snapshot of your dashboard but can’t change anything here.' : `It changes budgets, syncs tools or starts tasks only when you ask${e.kind === 'api' && d.settings.assistant_web_search ? '. Web search is on' : ''}.`} Replies are AI-generated and can be wrong. <a href="#privacy">What’s shared</a></p>`;
 }
 
@@ -3099,7 +3109,12 @@ function mountChat() {
   if (S.chat.pending) {
     const prompt = S.chat.pending;
     S.chat.pending = null;
-    ready.then(() => sendChat(prompt)).catch((err) => toast(err.message, true));
+    ready.then(() => sendChat(prompt)).catch((err) => {
+      // Not sent: it waits in the composer.
+      S.chat.draft ||= prompt;
+      if (chatOnScreen()) renderChat();
+      toast(err.message, true);
+    });
     return;
   }
   if (!S.chat.loaded) {
@@ -3344,7 +3359,8 @@ function openAutomation(a = {}) {
     <form class="form" data-form="automation" ${a.id ? `data-id="${a.id}"` : ''}>
       <div class="field"><label for="au-name">Name</label><input class="input" id="au-name" name="name" maxlength="80" required value="${esc(a.name ?? '')}" placeholder="Weekly usage report"></div>
       <div class="field"><label for="au-prompt">What should it do each time?</label><textarea class="input" id="au-prompt" name="prompt" rows="5" maxlength="4000" required placeholder="Summarize last week’s AI usage and flag anything close to a limit.">${esc(a.prompt ?? '')}</textarea>
-        <span class="help">Write it as you would for a one-off task. The AI starts fresh each run. Each run sends this prompt, and any dashboard data the AI asks for, to the AI it goes to, while you’re away.</span>
+        <span class="help">Write it as you would for a one-off task. The AI starts fresh each run.</span>
+        <span class="help" id="au-sends" aria-live="polite">${esc(sending.automationNote(mode))}</span>
         <span class="help">For a part that changes, write a blank like {{topic}}: you’re asked for it each time you run it. {{date}} and {{weekday}} fill themselves in.</span>
         <span class="help au-found" id="au-found" aria-live="polite">${blanksNote(a.prompt ?? '', s.every, { esc })}</span></div>
       <div class="field"><label>How it runs</label>
@@ -4475,7 +4491,7 @@ function openTeamTask(preset = {}) {
       <div class="field" id="tt-check-field"${preset.folder ? '' : ' hidden'}><label for="tt-check">Check command (optional)</label>
         <input class="input mono" id="tt-check" name="check" autocomplete="off" spellcheck="false" maxlength="300" placeholder="e.g. npm test">
         <span class="help">RunFex runs it after the build and after the fixes, and the team fixes what fails. It runs your project’s code, including what the AI wrote, so use it only for a folder you trust. One program and its arguments, without <code>&amp;&amp;</code> or <code>|</code>. If the AI changes what it runs, such as <code>package.json</code>, you’re asked first. Remembered for this folder.</span></div>
-      <div><div class="lineup-label">Who does what</div><div id="tt-lineup">${lineupStrip(lineup)}</div></div>
+      <div><div class="lineup-label">Who does what</div><div id="tt-lineup">${teamStrip(lineup)}</div></div>
       <div class="form-actions"><button class="btn primary" type="submit">${ICON.play}Start team task</button><a class="btn ghost" href="#settings" data-action="close">Change roles</a></div>
       <div class="error-text" data-error></div>
     </form>`, { center: true });
@@ -4505,8 +4521,8 @@ function refreshLineup() {
         .catch(() => {});
     }
     try {
-      const r = await api(`/api/team${folder ? '?folder=1' : ''}`);
-      box.innerHTML = r.lineup ? lineupStrip(r.lineup) : '<p class="fine err-text">Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor.</p>';
+      const r = await api(`/api/team${folder ? `?folder=1&dir=${encodeURIComponent(folder)}` : ''}`);
+      box.innerHTML = r.lineup ? teamStrip(r.lineup) : '<p class="fine err-text">Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor.</p>';
     } catch {
       /* keep the last lineup */
     }
@@ -6256,6 +6272,10 @@ const ACTIONS = {
 const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
 Object.assign(ACTIONS, standing.actions);
 Object.assign(FORMS, standing.forms);
+// What may leave this computer: allowed AIs, local-only mode and the notices (features/disclosure.js).
+const sending = createDisclosure({ S, ICON, esc, api, toast, load, openPanel, closeModal });
+Object.assign(ACTIONS, sending.actions);
+Object.assign(FORMS, sending.forms);
 
 // About RunFex, the policies and the open-source licenses (features/about.js).
 const about = createAbout({ S, esc, ICON, md, api, toast, openPanel });
@@ -6286,6 +6306,7 @@ async function onChange(e) {
   if (el.dataset.selectTask != null) return toggleSelected(Number(el.dataset.selectTask));
   if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
   if (act === 'toggle-demo') return toggleDemo();
+  if (sending.change(el)) return;
   if (act === 'cloud-stats') {
     el.disabled = true;
     try {
@@ -6347,7 +6368,7 @@ async function onChange(e) {
         <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
         It has ${plural(b.integrations?.length ?? 0, 'tool')}, ${plural(b.tasks?.length ?? 0, 'task')} and ${plural(b.assistant_threads?.length ?? 0, 'conversation')}.
         They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
-        ${standing.restoreNote(b.standing)}
+        ${standing.restoreNote(b.standing)}${sending.restoreNote(b.disclosure)}
         <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
         <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
     } catch (err) {
@@ -6737,6 +6758,7 @@ async function boot() {
   renderPage();
   await load({ force: true });
   schedulePoll();
+  sending.onOpen();
 }
 
 boot();

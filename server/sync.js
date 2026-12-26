@@ -11,6 +11,7 @@ import { maybeCheckForUpdate } from './updates.js';
 import { maybePrune } from './privacy.js';
 import { AdapterError, addDays, cleanCount, nowIso, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
 import { stillBlocked } from './blocked.js';
+import { LOCAL_ONLY_CLOUD, localOnly } from './sending.js';
 import { parseTask, upsertTask } from './ingest.js';
 import { maybeCloudSync } from './cloud-sync.js';
 import { maybeSendStats } from './cloud-stats.js';
@@ -57,7 +58,7 @@ const SYNC_LOG_KEEP = 20;
 /** Notes how a sync went, keeping each tool's last SYNC_LOG_KEEP. A tool with nothing to sync isn't noted. */
 function logSync(id, r, ms) {
   try {
-    if (!db.prepare('SELECT 1 FROM integrations WHERE id = ?').get(id) || r.error === 'This tool has nothing to sync.') return;
+    if (!db.prepare('SELECT 1 FROM integrations WHERE id = ?').get(id) || r.error === 'This tool has nothing to sync.' || r.skipped) return;
     db.prepare('INSERT INTO sync_log(integration_id, at, ok, ms) VALUES(?, ?, ?, ?)').run(id, nowIso(), r.ok ? 1 : 0, Math.max(0, Math.round(ms)));
     db.prepare('DELETE FROM sync_log WHERE integration_id = ? AND id NOT IN (SELECT id FROM sync_log WHERE integration_id = ? ORDER BY id DESC LIMIT ?)').run(id, id, SYNC_LOG_KEEP);
   } catch (err) {
@@ -112,6 +113,9 @@ async function runSync(id) {
   const row = db.prepare('SELECT * FROM integrations WHERE id = ?').get(id);
   const adapter = adapters[row?.adapter];
   if (!row || !adapter?.sync) return { ok: false, error: 'This tool has nothing to sync.' };
+  // Local-only mode: the runner isn't contacted, and its connection keeps the state it had.
+  const held = () => row.adapter === 'cloud-runner' && localOnly();
+  if (held()) return { ok: false, skipped: true, status: row.status, error: LOCAL_ONLY_CLOUD };
   const isLocal = adapter.kind === 'local';
   const source = isLocal ? 'local' : 'api';
 
@@ -152,6 +156,7 @@ async function runSync(id) {
     }
     return { ok: true, rows: out.rows.length, status };
   } catch (err) {
+    if (held()) return { ok: false, skipped: true, status: row.status, error: LOCAL_ONLY_CLOUD };
     const message = err instanceof AdapterError ? err.message : `Sync failed: ${err.message}`;
     if (!(err instanceof AdapterError)) console.error(`[acc] sync ${row.name}:`, err);
     db.prepare("UPDATE integrations SET status = 'error', last_sync_at = ?, last_error = ? WHERE id = ?").run(nowIso(), message, id);
@@ -184,7 +189,7 @@ async function tick() {
     .all()
     .filter((r) => {
       const a = adapters[r.adapter];
-      if (!a?.sync) return false;
+      if (!a?.sync || (r.adapter === 'cloud-runner' && localOnly())) return false;
       const every = a.kind === 'local' ? LOCAL_SYNC_MINUTES : minutes;
       return !r.last_sync_at || Date.now() - Date.parse(r.last_sync_at) >= every * 60_000 - 5_000;
     });

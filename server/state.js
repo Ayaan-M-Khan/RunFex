@@ -10,6 +10,7 @@ import { updateView } from './updates.js';
 import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
 import { standingUsed } from './standing.js';
+import { localOnly } from './sending.js';
 import { lastNDays, nowIso, rowTokens, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 /** A tool's recent syncs: how many of the last ones worked, how long one usually takes (median), and the last failure. */
@@ -303,7 +304,7 @@ export function buildState(now = new Date()) {
     team: { lineup: lineupView({ settings }), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])) },
     task_kinds: CATEGORIES,
     automations,
-    coming_up: comingUp(automations, { paused: Boolean(settings.automations_paused), now }),
+    coming_up: comingUp(automations, { paused: Boolean(settings.automations_paused) || localOnly(), now }),
     automations_paused: Boolean(settings.automations_paused),
     recent_folders: recentFolders(),
     update: updateView(),

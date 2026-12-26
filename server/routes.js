@@ -19,6 +19,7 @@ import { openConsole, forgetResolved } from './local/cli.js';
 import { checkAgain, createThread, deleteThread, listThreads, pinThread, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
 import { answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
+import { demoDisclosure, disclosureView, saveDisclosure, saveProjectEngines } from './disclosure.js';
 import { saveGeneral, saveProject, standingView, taskStanding } from './standing.js';
 import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating, undoRemove } from './ratings.js';
 import { searchEverything } from './search.js';
@@ -91,7 +92,7 @@ async function testSecret(adapter, secret) {
   try {
     return await adapter.test({ secret });
   } catch (err) {
-    throw new HttpError(400, err instanceof AdapterError ? err.message : `Connection test failed: ${err.message}`);
+    throw new HttpError(400, err instanceof AdapterError || err.disclosure ? err.message : `Connection test failed: ${err.message}`);
   }
 }
 
@@ -106,8 +107,8 @@ function issueIngestToken(id) {
 }
 
 export function apiRoutes(app) {
-  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief(), standing: standingView() }));
-  app.get('/api/demo', (req, res) => res.json(demoState()));
+  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief(), standing: standingView(), disclosure: disclosureView() }));
+  app.get('/api/demo', (req, res) => res.json({ ...demoState(), disclosure: demoDisclosure() }));
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
   monthRoutes(app); // Usage & Costs, month by month
@@ -303,6 +304,15 @@ export function apiRoutes(app) {
   // ── Standing instructions (standing.js): one text for everything, one per project folder. An empty text removes it. ──
   app.put('/api/standing', (req, res) => res.json(saveGeneral(req.body?.text)));
   app.put('/api/standing/project', (req, res) => res.json(saveProject(req.body?.folder, req.body?.text)));
+
+  // ── What leaves this computer (disclosure.js): the AIs you allow, local-only mode, and the notices you've seen. ──
+  app.put('/api/disclosure', (req, res) => {
+    const view = saveDisclosure(req.body);
+    // The summary changes hands at once: built by rules in local-only mode, and by an AI once that's allowed.
+    if ('local_only' in req.body || 'allowed' in req.body) refreshSummary().catch((err) => console.error('[acc] summary:', err));
+    res.json(view);
+  });
+  app.put('/api/disclosure/project', (req, res) => res.json(saveProjectEngines(req.body?.folder, req.body?.engines)));
 
   app.post('/api/summary/refresh', async (req, res) => res.json(await refreshSummary()));
 
@@ -565,7 +575,15 @@ export function apiRoutes(app) {
   });
 
   // ── AI team ──
-  app.get('/api/team', (req, res) => res.json({ lineup: lineupView({ folder: req.query.folder === '1', text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null }) }));
+  /** A folder being typed in a form, once it's one a task could work in; null before that. */
+  const usableFolder = (v) => {
+    try {
+      return typeof v === 'string' && v.trim() ? cleanFolder(v) : null;
+    } catch {
+      return null;
+    }
+  };
+  app.get('/api/team', (req, res) => res.json({ lineup: lineupView({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null }) }));
 
   /** Where a request would go, for the live hint under the command bar. Costs nothing: no AI is asked. */
   app.post('/api/route', (req, res) => {

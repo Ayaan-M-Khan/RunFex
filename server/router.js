@@ -16,6 +16,7 @@
  */
 import { db, getSettings } from './db.js';
 import { listEngines } from './engine-list.js';
+import { stoppedByYou } from './sending.js';
 import { preference, ratingsByEngine } from './ratings.js';
 import { nowIso, utcDay } from './util.js';
 
@@ -112,14 +113,15 @@ export function reliabilityByEngine() {
       for (const s of d?.stages ?? []) {
         if (s.role === 'check') continue; // Meridian running your check command, not an AI
         if (s.status === 'done') add(s.engine, true, s.finished_at ?? t.finished_at);
-        else if (s.status === 'failed' && !CANCELLED.test(s.error ?? '')) add(s.engine, false, s.finished_at ?? t.finished_at, s.error);
+        else if (s.status === 'failed' && !CANCELLED.test(s.error ?? '') && !stoppedByYou(s.error)) add(s.engine, false, s.finished_at ?? t.finished_at, s.error);
         // A hand-over note names an AI that failed before another took over.
         for (const m of String(s.note ?? '').matchAll(/(\S[^.]*?) couldn’t do it \(([^)]*)\)/g)) {
+          if (stoppedByYou(m[2])) continue;
           const e = listEngines().find((x) => x.label === m[1].trim());
           if (e) add(e.id, false, s.finished_at ?? t.finished_at, m[2]);
         }
       }
-    } else if (!(t.status === 'failed' && CANCELLED.test(t.error ?? ''))) {
+    } else if (!(t.status === 'failed' && (CANCELLED.test(t.error ?? '') || stoppedByYou(t.error)))) {
       add(t.runner, t.status === 'completed', t.finished_at, t.error);
     }
   }
@@ -164,11 +166,11 @@ function metasByEngine() {
  * picked on its strength at the work, and on how you rated its reviews. Returns { category, label, ranking: [{ engine,
  * score, reasons, notes }] }.
  */
-export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null } = {}) {
+export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null, folder = null } = {}) {
   const c = category ? { category, label: CATEGORIES[category] } : classify(text);
   const mix = blend ?? [[c.category, 1]];
   // Running git commands needs an AI app that can be limited to git alone (GitHub Copilot, Claude Code).
-  const ready = listEngines().filter((e) => e.ready && !exclude.includes(e.id) && (!needsFiles || e.kind === 'cli') && (!needsGit || e.git));
+  const ready = listEngines({ folder }).filter((e) => e.ready && !exclude.includes(e.id) && (!needsFiles || e.kind === 'cli') && (!needsGit || e.git));
   const metas = metasByEngine();
   const rel = reliabilityByEngine();
   const today = usageToday();
@@ -210,8 +212,8 @@ export function rankEngines(text, { needsTools = false, needsFiles = false, need
     if (want && want !== 'auto') {
       const i = ranking.findIndex((x) => x.engine.id === want);
       if (i < 0) {
-        const e = listEngines().find((x) => x.id === want);
-        const skipped = !e?.ready ? 'it isn’t ready' : needsGit && !e.git ? 'it can’t be limited to git commands, so it can’t run git here'
+        const e = listEngines({ folder }).find((x) => x.id === want);
+        const skipped = e?.held ? 'it isn’t allowed here' : !e?.ready ? 'it isn’t ready' : needsGit && !e.git ? 'it can’t be limited to git commands, so it can’t run git here'
           : needsFiles && e.kind !== 'cli' ? 'it can’t work in a folder' : 'it isn’t available for this';
         pref = { id: want, label: e?.label ?? want, skipped };
       }
