@@ -72,6 +72,8 @@
       "public/**",
       "package.json",
       "LICENSE",
+      "PRIVACY.md",
+      "TERMS.md",
       "THIRD_PARTY_NOTICES.md"
     ],
     "win": {

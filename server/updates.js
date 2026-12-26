@@ -1,7 +1,7 @@
 /**
  * Updates: checks the project's GitHub releases for a newer version of RunFex.
  *
- * Only the release list is read, and nothing about you or your data is sent. Public releases are read directly. When
+ * Only the release list is read, and nothing from your data is sent (GitHub sees your IP address, as any site does). Public releases are read directly. When
  * the repository is private, GitHub only shows them to an account with access, so the check and the download go
  * through the GitHub CLI's own sign-in on this computer, if there is one (like the other apps here, no token is
  * handled by this app). The desktop app checks every few hours (Settings → Desktop app can turn that off) and can

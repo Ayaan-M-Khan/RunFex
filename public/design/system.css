@@ -126,9 +126,6 @@
 .page-privacy .pv-flows li > span:not(.faint) { color: var(--text-2); font-size: 12.5px; }
 .page-privacy section.card > .pv-erase { margin: 0 0 12px; border: 0; border-radius: var(--r-sm); background: var(--err-dim); }
 .page-privacy .pv-erase .input { background: var(--surface); }
-.page-privacy .pv-about p { color: var(--text-2); margin: 0; padding: 12px 0; border-bottom: 1px solid var(--border-sub); }
-.page-privacy .pv-about p b { font-weight: 500; }
-.page-privacy .pv-licenses summary { padding: 2px 0; }
 
 /* ══ Alerts: day titles outside, a calm list in each group, one status signal per row ═══════════════════════════ */
 .page.page-notifications { max-width: 820px; }

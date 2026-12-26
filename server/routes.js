@@ -324,6 +324,16 @@ export function apiRoutes(app) {
     await globalThis.accOpenDataFolder();
     res.json({ ok: true });
   });
+  /** The desktop app opens the notices Chromium came with. Which file is fixed there; a request can't name one. */
+  app.post('/api/desktop/chromium-licenses', async (req, res) => {
+    if (typeof globalThis.accOpenChromiumLicenses !== 'function') throw new HttpError(400, 'Chromium’s notices come with the desktop app, in LICENSES.chromium.html.');
+    try {
+      await globalThis.accOpenChromiumLicenses();
+    } catch (err) {
+      throw new HttpError(404, err.message);
+    }
+    res.json({ ok: true });
+  });
   /** Erases everything after checking your password again. The app then starts over with a new setup code. */
   app.post('/api/privacy/erase', async (req, res) => {
     const { password, confirm } = req.body ?? {};

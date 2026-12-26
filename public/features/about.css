@@ -1,0 +1,72 @@
+/* RunFex feature styles: About, the policies and the open-source licenses. Uses the tokens in design/foundation.css;
+   loads after the page files. */
+
+.about p { margin: 0; padding: 12px 0; max-width: none; border-bottom: 1px solid var(--border-sub); font-size: 13px; line-height: 1.6; color: var(--text-2); }
+.about p:last-child { border-bottom: 0; }
+.about p b { font-weight: 500; color: var(--text); }
+/* The license line, its links and the note under them read as one block. */
+.page-privacy section.card.about > :is(.card-head + p, .about-links) { padding-bottom: 4px; border-bottom: 0; }
+.page-privacy section.card.about > .about-links { padding-top: 6px; }
+.about p.fine { padding-top: 8px; font-size: 12px; color: var(--text-3); }
+.about-links { display: flex; flex-wrap: wrap; gap: 8px; }
+a.btn.small { text-decoration: none; }
+
+/* A document in a panel */
+.about-doc { min-width: 0; outline: 0; font-size: 13.5px; line-height: 1.6; color: var(--text-2); overflow-wrap: anywhere; }
+.about-doc > :first-child { margin-top: 0; }
+.about-doc > :last-child { margin-bottom: 0; }
+.about-doc :is(h3, h4, h5) { margin: 22px 0 6px; font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--text); }
+.about-doc p { margin: 0 0 10px; }
+.about-doc :is(ul, ol) { margin: 0 0 12px; padding-left: 20px; }
+.about-doc li { margin: 4px 0; }
+.about-doc b { font-weight: 600; color: var(--text); }
+.about-doc code { padding: 1px 5px; border-radius: 5px; background: var(--surface-2); font: 12.5px var(--mono); }
+.about-doc a, .about-inline a, .lic a:not(.btn) { color: var(--accent-ink); text-underline-offset: 2px; }
+.about-text { margin: 0; font: 12px/1.6 var(--mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.about-providers { margin: 0; padding: 0; list-style: none; }
+.about-providers li { padding: 12px 0; border-bottom: 1px solid var(--border-sub); }
+.about-providers li:first-child { padding-top: 0; }
+.about-providers li:last-child { border-bottom: 0; }
+.about-providers h3 { margin: 0 0 2px; font-family: var(--font); font-size: 13.5px; font-weight: 500; letter-spacing: 0; }
+.about-providers p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-2); }
+.about-providers .about-inline { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
+
+/* Under the sign-in form */
+.si .si-legal { display: flex; justify-content: center; gap: 16px; margin-top: 6px; }
+.si .si-legal .si-link { font-size: 11.5px; color: var(--text-2); }
+
+/* ── Open-source licenses ── */
+.overlay .panel.wide:has(.lic) { width: min(760px, 100%); }
+.lic > .muted { margin: 0 0 6px; }
+.lic-tools { position: sticky; top: -4px; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) 150px 190px; gap: 8px; padding: 8px 0 6px; background: var(--raised); }
+.lic-tools .input { width: 100%; min-width: 0; }
+.lic-count { grid-column: 1 / -1; margin: 2px 0 0; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.lic-list { margin: 0; padding: 0; list-style: none; }
+.lic-list > li { border-bottom: 1px solid var(--border-sub); }
+.lic-list > li:last-child { border-bottom: 0; }
+.lic-list h3 { margin: 0; font: inherit; letter-spacing: 0; }
+.lic-row { display: flex; align-items: baseline; gap: 10px; width: calc(100% + 20px); margin: 0 -10px; padding: 9px 10px; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: 13px/1.45 var(--font); text-align: left; cursor: pointer; transition: background var(--dur) var(--ease); }
+.lic-row:hover { background: var(--select); }
+.lic-row:focus-visible { outline-offset: -2px; }
+.lic-chev { flex: none; align-self: center; width: 12px; height: 12px; color: var(--text-3); transition: transform var(--dur) var(--ease); }
+.lic-chev svg { display: block; width: 12px; height: 12px; }
+.lic-row[aria-expanded="true"] .lic-chev { transform: rotate(90deg); }
+.lic-name { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.lic-version { font-size: 12px; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.lic-meta { flex: 0 1 auto; max-width: 50%; font-size: 12px; color: var(--text-2); text-align: right; overflow-wrap: anywhere; }
+.lic-body { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 2px 0 16px 22px; }
+.lic-body[hidden], .lic-list > li[hidden] { display: none; }
+.lic-body p, .lic-copyright { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--text-2); overflow-wrap: anywhere; }
+.lic-file { width: 100%; }
+.lic-file h4 { margin: 4px 0 6px; font: 600 12px var(--font); letter-spacing: 0; color: var(--text-3); }
+.lic-file .about-text { max-height: 340px; overflow: auto; padding: 12px 14px; border-radius: var(--r-sm); background: var(--surface-2); }
+@media (max-width: 560px) {
+  .lic-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lic-tools .lic-search { grid-column: 1 / -1; }
+  .lic-row { flex-wrap: wrap; gap: 0 10px; }
+  .lic-name { flex-basis: calc(100% - 22px); }
+  .lic-meta { max-width: 100%; padding-left: 22px; text-align: left; }
+  .lic-body { padding-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .lic-row, .lic-chev { transition: none; } }
