@@ -230,3 +230,70 @@ test('reading a folder stops at its limits without inventing changes past where 
   assert.equal(big.rows.filter((r) => r.diff).length, 1);
   assert.match(big.rows.at(-1).note, /too large to keep them all/);
 });
+
+test('an unreadable folder cannot turn existing files into additions or deletions', async (t) => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(tmp, 'partial-')));
+  put(root, { 'sub/deep/keep.txt': 'original', 'sub-other/a.txt': 'old' });
+  const original = fs.promises.readdir;
+  let denied = true;
+  t.mock.method(fs.promises, 'readdir', async (dir, ...args) => {
+    if (denied && dir === path.join(root, 'sub')) throw Object.assign(new Error('Busy'), { code: 'EACCES' });
+    return original(dir, ...args);
+  });
+  const id = await taskThat(root, () => {
+    denied = false;
+    put(root, { 'sub-other/a.txt': 'edited', 'sub-other/new.txt': 'new' });
+  });
+  const changes = taskChanges(id);
+  assert.deepEqual(changes.list.map((f) => f.path), ['sub-other/a.txt', 'sub-other/new.txt']);
+  assert.equal(changes.partial, true);
+  putBack(id);
+  assert.equal(fs.readFileSync(path.join(root, 'sub/deep/keep.txt'), 'utf8'), 'original');
+  const reverse = await taskThat(root, () => { denied = true; });
+  assert.equal(taskChanges(reverse).partial, true);
+  assert.deepEqual(taskChanges(reverse).list, []);
+});
+
+test('a failed file lookup is unknown, even when the rest of the scan succeeds', async (t) => {
+  const root = fs.mkdtempSync(path.join(tmp, 'locked-'));
+  put(root, { 'keep.txt': 'original' });
+  const before = await snapshot(root);
+  t.mock.method(fs.promises, 'lstat', async () => { throw Object.assign(new Error('Busy'), { code: 'EBUSY' }); });
+  const after = await snapshot(root);
+  assert.equal(after.partial, true);
+  assert.deepEqual(compare(before, after), []);
+  assert.deepEqual(compare(after, before), []);
+});
+
+test('put back respects a running task’s folder hold, including ancestors and descendants', async () => {
+  const { claimFolder, releaseFolder } = await import('../server/folders.js');
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(tmp, 'holds-')));
+  const id = await taskThat(root, () => put(root, { 'src/keep.txt': 'working' }));
+  for (const dir of [root, path.dirname(root), path.join(root, 'src')]) {
+    const hold = claimFolder(dir, 789);
+    try {
+      assert.equal(taskChanges(id).put_back_ready, false);
+      assert.throws(() => putBack(id, { paths: ['src/keep.txt'] }), { status: 409 });
+      assert.equal(fs.existsSync(path.join(root, 'src/keep.txt')), true);
+    } finally {
+      releaseFolder(hold);
+    }
+  }
+  assert.deepEqual(putBack(id).put_back, ['src/keep.txt']);
+});
+
+test('put back cannot overwrite a file recreated just before the write', async (t) => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(tmp, 'recreated-')));
+  put(root, { 'old.txt': 'old' });
+  const id = await taskThat(root, () => put(root, { 'old.txt': null }));
+  const file = path.join(root, 'old.txt');
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (target, ...args) => {
+    if (target === file) write(file, 'my new copy');
+    return write(target, ...args);
+  });
+  const result = putBack(id);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'my new copy');
+  assert.deepEqual(result.put_back, []);
+  assert.equal(result.skipped.length, 1);
+});

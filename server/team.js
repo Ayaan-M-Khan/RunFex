@@ -88,6 +88,11 @@ const sameFolder = (a, b) => typeof a === 'string' && typeof b === 'string' && p
  * task it continues, and theirs in turn), and not put back since. Their AIs' changes count as this task's for the check.
  */
 export function carriedChanges(d) {
+  return previousScans(d).paths;
+}
+
+function previousScans(d) {
+  let partial = false;
   const out = new Set();
   const seen = new Set();
   let next = [d.resumed_from, d.previous?.task_id];
@@ -97,18 +102,25 @@ export function carriedChanges(d) {
       if (!Number.isInteger(tid) || seen.has(tid)) continue;
       seen.add(tid);
       let pd = null;
+      const task = db.prepare('SELECT detail, changes FROM tasks WHERE id = ?').get(tid);
       try {
-        pd = JSON.parse(db.prepare('SELECT detail FROM tasks WHERE id = ?').get(tid)?.detail ?? 'null');
+        pd = JSON.parse(task?.detail ?? 'null');
       } catch {
         pd = null;
       }
       if (!pd || !sameFolder(pd.folder, d.folder)) continue;
+      try {
+        const summary = JSON.parse(task.changes ?? 'null');
+        if (!summary || summary.partial || summary.more) partial = true;
+      } catch {
+        partial = true;
+      }
       for (const r of db.prepare('SELECT path FROM task_changes WHERE task_id = ? AND restored_at IS NULL').all(tid)) out.add(r.path);
       more.push(pd.resumed_from, pd.previous?.task_id);
     }
     next = more;
   }
-  return [...out];
+  return { paths: [...out], partial: partial || next.some((id) => Number.isInteger(id) && !seen.has(id)) };
 }
 
 /** Your answer when a team's check waits for your OK (the AI changed what the command runs). */
@@ -509,13 +521,18 @@ async function execute(id) {
       recordProgress(id, def.from);
       // When the AI changed what the command runs, it waits for your OK rather than running changed instructions. That
       // includes changes from the attempt this one picks up from, or the task it continues.
-      const changed = new Set([...(await changedSoFar(id)), ...carriedChanges(d)]);
+      const current = await changedSoFar(id);
+      const previous = previousScans(d);
+      const changed = new Set([...current.paths, ...previous.paths]);
       const risky = [...changed].filter((p) => definesCheck(p, d.check.args));
-      if (risky.length) {
+      if (risky.length || current.partial || previous.partial) {
         const files = `${risky.slice(0, 4).join(', ')}${risky.length > 4 ? ` and ${risky.length - 4} more` : ''}`;
-        Object.assign(s, { status: 'waiting', note: `The AI changed ${files}, which decides what “${d.check.command}” runs. Run it anyway?` });
+        const reason = risky.length ? `The AI changed ${files}` : 'RunFex couldn’t check every file for changes';
+        Object.assign(s, { status: 'waiting', note: risky.length
+          ? `The AI changed ${files}, which decides what “${d.check.command}” runs. Run it anyway?`
+          : `${reason}. Run “${d.check.command}” anyway?` });
         save(id, { step: 'Waiting for your OK to run the check', detail: d });
-        notify({ kind: 'my_task_done', severity: 'warn', title: `Check waiting for your OK: ${t.name}`, body: `The AI changed ${files}. Open the task to run the check or skip it.`, dedupe: `check-wait:${id}:${key}` });
+        notify({ kind: 'my_task_done', severity: 'warn', title: `Check waiting for your OK: ${t.name}`, body: `${reason}. Open the task to run the check or skip it.`, dedupe: `check-wait:${id}:${key}` });
         const go = await new Promise((resolve) => {
           const timer = setTimeout(() => done(false), CHECK_WAIT_MS);
           function done(v) {
@@ -528,7 +545,9 @@ async function execute(id) {
         });
         if (ctrl.signal.aborted) throw Object.assign(new Error('Stopped.'), { name: 'AbortError' });
         if (!go) {
-          Object.assign(s, { status: 'skipped', finished_at: nowIso(), note: `Not run: the AI changed ${files}, and the check was skipped (by you, or with no answer in 30 minutes).` });
+          Object.assign(s, { status: 'skipped', finished_at: nowIso(), note: risky.length
+            ? `Not run: the AI changed ${files}, and the check was skipped (by you, or with no answer in 30 minutes).`
+            : `Not run: ${reason}. The check was skipped by you or timed out after 30 minutes.` });
           save(id, { progress: def.to, detail: d });
           return s;
         }
