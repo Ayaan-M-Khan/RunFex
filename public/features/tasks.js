@@ -28,7 +28,7 @@ export const reallyFailed = (t) => t.status === 'failed' && !t.outcome;
 export function endNote(t, { esc }) {
   if (t.stopping) return `<div class="callout info">Asked to stop. It says Cancelled once ${esc(t.team ? 'the AI at work' : t.runner_label ?? 'the AI')} has actually stopped.</div>`;
   if (!t.error) return '';
-  const folder = t.folder && t.access !== 'read';
+  const folder = t.folder && t.access !== 'read' && !t.isolation; // apart from your folder, nothing there can have changed
   if (t.outcome === 'cancelled') {
     // Turning on local-only mode also stops work (server/sending.js): then the error says so, and what it had done.
     const why = /^Cancelled from /.test(t.error) ? 'You cancelled this task.' : esc(t.error);

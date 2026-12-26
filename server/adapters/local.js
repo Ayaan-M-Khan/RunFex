@@ -12,6 +12,11 @@
  * signIn     how status() knows: 'asked' (the app says so itself) or 'found' (a saved sign-in is on this computer; whether
  *            the provider still accepts it is only known when the app runs)
  *
+ * engine.readOnly   its 'read' access is enforced by the app itself, whatever the prompt says (its edit tools are off or
+ *                   refused), so a task can be promised to be read only
+ * engine.confined   with 'edit' access it can write only in the folder it runs in, so a separate copy of your folder
+ *                   (workspaces.js) keeps the real one untouched. Left out where that isn't certain.
+ *
  * engine.invocation({ system, prompt, mcp, access }) builds one run. access is what the CLI may do in the folder it
  * runs in: 'none' (only this app's functions), 'read' (read files), 'edit' (read, create and change files) or 'git'
  * (read files and run git commands only; engines with engine.gitAccess). git reset, git clean and history rewrites are
@@ -194,6 +199,8 @@ export const claudeCode = local({
   readLogs: readClaudeCode,
   engine: {
     label: 'Claude Code',
+    readOnly: true,
+    confined: true,
     via: 'your own Claude Code sign-in',
     modelArgs: (m) => ['--model', m],
     modelHint: 'opus, sonnet or haiku, or a full model name',
@@ -304,16 +311,19 @@ export const codex = local({
   readLogs: readCodex,
   engine: {
     label: 'Codex',
+    readOnly: true,
+    confined: true,
     via: 'your own Codex sign-in',
     modelArgs: (m) => ['-m', m],
     modelAt: 1, // after the exec subcommand
     modelHint: 'a model Codex lists for your plan',
-    invocation({ system, prompt, mcp, access = 'none' }) {
+    invocation({ system, prompt, mcp, access = 'none', confine = false }) {
       const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', access === 'edit' ? 'workspace-write' : 'read-only', '-c', 'approval_policy="never"'];
       // On Windows, Codex reads files and writes them only inside its Windows sandbox; without one set up it runs
       // read-only and refuses every command, so it couldn't even read a file. The unelevated sandbox needs no admin
       // rights. A sandbox you set in Codex's own config.toml (for example the elevated one) is kept.
       if (IS_WIN && !codexWindowsSandboxSet()) args.push('-c', 'windows.sandbox="unelevated"');
+      if (confine) args.push('-c', 'sandbox_workspace_write.writable_roots=[]');
       if (mcp) {
         // With approvals off ("never"), Codex refuses MCP tools unless their server's tools are approved up front.
         // Only this app's own server is: its functions are the read-only ones and progress reports a task is given.
@@ -420,6 +430,7 @@ export const geminiCli = local({
   readLogs: readGemini,
   engine: {
     label: 'Gemini CLI',
+    confined: true,
     via: 'your Google account',
     modelArgs: (m) => ['-m', m],
     modelHint: 'auto, pro, flash or a full model name',
@@ -674,6 +685,8 @@ export const copilotCli = local({
   readLogs: readCopilot,
   engine: {
     label: 'GitHub Copilot',
+    readOnly: true,
+    confined: true,
     argPrompt: true,
     via: 'your GitHub account',
     modelArgs: (m) => [`--model=${m}`],

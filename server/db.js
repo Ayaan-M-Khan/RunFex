@@ -340,6 +340,49 @@ if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'outcom
     WHERE status = 'failed' AND runner IS NOT NULL AND (error LIKE 'Cancelled from %' OR error LIKE 'Stopped because % was closed while it ran.')`);
 }
 
+// Separate working copies (workspaces.js): a task that works in a copy of its folder, so you review its changes before
+// they reach the folder. A row outlives its task: a copy with changes you haven't decided on is never forgotten.
+//   state: new | preparing | working | open | applied | kept | rejected | discarded | none (nothing changed) | gone
+//   pending: files still waiting for your decision; data: JSON (branch, commit it started from, what was left out)
+db.exec(`CREATE TABLE IF NOT EXISTS workspaces (
+  id TEXT PRIMARY KEY,
+  task_id INTEGER,
+  folder TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  kind TEXT,
+  state TEXT NOT NULL,
+  pending INTEGER NOT NULL DEFAULT 0,
+  data TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_workspaces_task ON workspaces(task_id)');
+//   workspace_files: what you decided about each file. took / passed: parts of it accepted and rejected one by one.
+db.exec(`CREATE TABLE IF NOT EXISTS workspace_files (
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  change TEXT NOT NULL,
+  state TEXT NOT NULL,
+  note TEXT,
+  took INTEGER NOT NULL DEFAULT 0,
+  passed INTEGER NOT NULL DEFAULT 0,
+  can_undo INTEGER NOT NULL DEFAULT 0,
+  at TEXT NOT NULL,
+  PRIMARY KEY (workspace_id, path)
+)`);
+//   reviews: a task's review as text to look at, kept after its copy is gone and in backups. It gives access to nothing.
+db.exec(`CREATE TABLE IF NOT EXISTS reviews (
+  task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  workspace_id TEXT,
+  state TEXT NOT NULL,
+  pending INTEGER NOT NULL DEFAULT 0,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)`);
+// A task can go without its review being decided (a restored backup, a removed tool), and its ID can be used again.
+db.exec('CREATE TRIGGER IF NOT EXISTS workspaces_task_gone AFTER DELETE ON tasks BEGIN UPDATE workspaces SET task_id = NULL WHERE task_id = OLD.id; END');
+//   automations.isolation: how its runs may change the folder (workspaces.js ISOLATION); NULL changes it directly.
+addColumns('automations', [['isolation', 'TEXT']]);
 // For the dashboard and Statistics, which count over every task (measured with 100,000: docs/performance.md).
 // SQLite uses idx_tasks_live only for a query that repeats its condition word for word (LIVE in state.js). A full index
 // on status would be chosen for finished work too, where reading by date is much faster. idx_tasks_finished also holds

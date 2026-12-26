@@ -16,6 +16,7 @@ import { startClaudeTask } from './runner.js';
 import { finishedHooks } from './ingest.js';
 import { cleanFolder, startTeamTask } from './team.js';
 import { HttpError, median, notCancelledSql, nowIso, runMs } from './util.js';
+import { ISOLATION, cleanIsolation, quickBranchCheck } from './workspaces.js';
 import { mainRateable, ratingOf } from './ratings.js';
 import { adapters } from './adapters/index.js';
 import { skippedAutomation } from './disclosure.js';
@@ -121,12 +122,15 @@ export function describeSchedule(s) {
   return `Every ${DAYS[s.day]} at ${s.at}`;
 }
 
-export function clean({ name, prompt, mode, schedule, folder }) {
+export function clean({ name, prompt, mode, schedule, folder, isolation = null }, { branch = true } = {}) {
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give it a name of 1–80 characters.');
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 4000) throw new HttpError(400, 'Write what it should do, up to 4,000 characters.');
   if (typeof mode !== 'string' || !Object.hasOwn(MODES, mode)) throw new HttpError(400, 'Choose how it runs.');
   // An assistant task or an AI team can work in a folder (a git request there runs git); Ask all gives a text result.
-  return { name: name.trim(), prompt: prompt.trim(), mode, schedule: cleanSchedule(schedule), folder: mode === 'compare' ? null : cleanFolder(folder) };
+  const dir = mode === 'compare' ? null : cleanFolder(folder);
+  const way = cleanIsolation(isolation, { folder: Boolean(dir), team: mode === 'team' });
+  if (way === 'branch' && branch) quickBranchCheck(dir);
+  return { name: name.trim(), prompt: prompt.trim(), mode, schedule: cleanSchedule(schedule), folder: dir, isolation: way };
 }
 
 /** A run that starts by itself can't ask you anything, so a prompt with blanks of its own only runs when you run it. */
@@ -209,7 +213,7 @@ const view = (r, ratings = runRatings(r.id)) => {
   // Its last run, once finished: the part to rate on the card, who did it, and your rating of it so far.
   const rate = last ? finishedRate(last) : null;
   return {
-    id: r.id, name: r.name, prompt: r.prompt, mode: r.mode, mode_label: MODES[r.mode], folder: r.folder ?? null, schedule, schedule_text: describeSchedule(schedule),
+    id: r.id, name: r.name, prompt: r.prompt, mode: r.mode, mode_label: MODES[r.mode], folder: r.folder ?? null, isolation: r.isolation ?? null, isolation_label: ISOLATION[r.isolation] ?? null, schedule, schedule_text: describeSchedule(schedule),
     manual: schedule.every === 'manual',
     // What it asks for when you run it, with what you last filled in.
     blanks: (() => { const last = savedValues(r.blank_values, r.prompt); return findBlanks(r.prompt).map((name) => ({ name, last: last[name] ?? null })); })(),
@@ -257,8 +261,8 @@ export function createAutomation(input) {
   // Together, so one whose chain is refused isn't left saved behind the message.
   return tx(() => {
     const { lastInsertRowid } = db
-      .prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 1, ?, ?)')
-      .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), next, now);
+      .prepare('INSERT INTO automations(name, prompt, mode, folder, isolation, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?)')
+      .run(a.name, a.prompt, a.mode, a.folder, a.isolation, JSON.stringify(a.schedule), next, now);
     if ('then_id' in input) setChain(lastInsertRowid, input.then_id);
     return view(row(lastInsertRowid));
   });
@@ -352,8 +356,11 @@ finishedHooks.push(stopAfterFailures);
 
 export function updateAutomation(id, patch) {
   const cur = row(id);
-  const merged = { name: cur.name, prompt: cur.prompt, mode: cur.mode, folder: cur.folder, schedule: JSON.parse(cur.schedule), ...patch };
-  const a = clean(merged);
+  const merged = { name: cur.name, prompt: cur.prompt, mode: cur.mode, folder: cur.folder, isolation: cur.isolation, schedule: JSON.parse(cur.schedule), ...patch };
+  // Changed to an AI team without saying how it may change the folder: read only doesn't carry over.
+  if (!('isolation' in patch) && merged.mode === 'team' && merged.isolation === 'read') merged.isolation = 'review';
+  // Whether a branch can still be made is looked at when that could matter: turning one off always works.
+  const a = clean(merged, { branch: 'isolation' in patch || 'folder' in patch || Boolean(patch.enabled) });
   // Turning one off, or renaming it, always works, even one from before blanks existed.
   if ('prompt' in patch || 'schedule' in patch || patch.enabled) checkCanAsk(a.prompt, a.schedule, cur.id);
   // The editor always posts a schedule, even when only the name or prompt changed.
@@ -368,8 +375,8 @@ export function updateAutomation(id, patch) {
   const next = enabled ? keepNext ?? nextRun(a.schedule)?.toISOString() ?? null : keepNext;
   if (enabled && a.schedule.every === 'once' && !next) throw new HttpError(400, PASSED);
   return tx(() => {
-    db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
-      .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), enabled, next, enabled && !cur.enabled ? 1 : 0, cur.id);
+    db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, isolation = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
+      .run(a.name, a.prompt, a.mode, a.folder, a.isolation, JSON.stringify(a.schedule), enabled, next, enabled && !cur.enabled ? 1 : 0, cur.id);
     if ('then_id' in patch) setChain(cur.id, patch.then_id);
     return view(row(cur.id));
   });
@@ -443,8 +450,8 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
   try {
     const prompt = filled?.text ?? fillBuiltIns(r.prompt, now);
     const t = r.mode === 'task'
-      ? startClaudeTask({ name: r.name, instructions: prompt, folder: r.folder ?? null })
-      : startTeamTask({ goal: prompt, mode: r.mode, name: r.name, folder: r.mode === 'team' ? r.folder : null });
+      ? startClaudeTask({ name: r.name, instructions: prompt, folder: r.folder ?? null, isolation: r.isolation ?? null })
+      : startTeamTask({ goal: prompt, mode: r.mode, name: r.name, folder: r.mode === 'team' ? r.folder : null, isolation: r.mode === 'team' ? r.isolation ?? null : null });
     db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = NULL, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
       .run(now.toISOString(), t.id, next, done, r.id);
     if (filled && Object.keys(filled.used).length) db.prepare('UPDATE automations SET blank_values = ? WHERE id = ?').run(JSON.stringify(filled.used), r.id);

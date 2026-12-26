@@ -136,11 +136,13 @@ export async function bridgeHandler(req, res) {
  * Runs one prompt to completion through a CLI engine. Resolves { text }: the final reply.
  * emit receives {type:'text', delta} {type:'turn'} {type:'notice', text} and, for app functions it calls,
  * {type:'tool', label, call} and {type:'tool_done', label, ok, error, call, result}.
- * `folder` runs the CLI in a folder of yours instead of the app's own, with `access` 'read' or 'edit' there.
+ * `folder` runs the CLI in a folder of yours instead of the app's own, with `access` 'read' or 'edit' there. `confine`:
+ * it's a separate copy (workspaces.js), so folders you've allowed in the app's own settings aren't writable either.
+ * `project`: your own folder that copy was made from, whose list of allowed AIs applies.
  */
-export async function runCliEngine(engineId, { system, prompt, tools = [], emit = () => {}, signal, timeoutMs = 10 * 60_000, access = 'none', folder = null }) {
+export async function runCliEngine(engineId, { system, prompt, tools = [], emit = () => {}, signal, timeoutMs = 10 * 60_000, access = 'none', folder = null, confine = false, project = folder }) {
   // Every run of an AI app comes through here, whatever started it: the AIs you allow, and local-only mode (disclosure.js).
-  checkSend(engineId, folder);
+  checkSend(engineId, project);
   const cut = cutSignal();
   const adapter = adapters[engineId];
   if (!adapter?.engine) throw new EngineError('That assistant isn’t available.');
@@ -155,7 +157,7 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
   const parser = adapter.engine.parser(emit);
   try {
     const model = getSettings().engine_models?.[engineId] || null;
-    const inv = adapter.engine.invocation({ system, prompt, mcp: bridge, access: folder ? access : 'none', cwd });
+    const inv = adapter.engine.invocation({ system, prompt, mcp: bridge, access: folder ? access : 'none', cwd, confine });
     if (model) inv.args.splice(adapter.engine.modelAt ?? 0, 0, ...adapter.engine.modelArgs(model));
     let run;
     // A run in your folder, or in this run's own folder (Gemini CLI, Cursor), leaves a session in that app's logs that the

@@ -96,7 +96,7 @@ export function createChanges(h) {
     if (view?.id !== id) view = { id, q: '', kind: 'all', open: new Set() };
     const files = cur.list;
     if (cur.blocked) asking = null;
-    const head = c.files ? `${plural(c.files, 'file')} changed · ${counts(c.added, c.removed)}` : c.partial ? 'No changes found in the files RunFex could check' : 'No files changed';
+    const head = c.files ? `${plural(c.files, 'file')} ${c.reviewed ? 'applied' : 'changed'} · ${counts(c.added, c.removed)}` : c.partial ? 'No changes found in the files RunFex could check' : 'No files changed';
     const back = files.filter((f) => f.restored_at).length;
     const open = asking?.id === id && id != null;
     const button = !t || !files.length || open || cur.blocked ? ''
@@ -106,7 +106,7 @@ export function createChanges(h) {
       ? `<div class="callout warn pb-report"><b>Left as ${report.skipped.length === 1 ? 'it is' : 'they are'}:</b>${names(report.skipped, (s) => `<code>${esc(s.path)}</code> · ${esc(s.why)}`)}</div>` : '';
     // The list's state (filter, open rows) goes on once it's in the page.
     queueMicrotask(() => paint({ reopen: true }));
-    return `<div class="section changes"><div class="chg-head"><h4>What changed</h4>${back ? `<span class="tag">${back === files.length && !c.more ? 'All put back' : `${plural(back, 'file')} put back`}</span>` : ''}${button}</div>
+    return `<div class="section changes"><div class="chg-head"><h4>${c.reviewed ? 'Applied to your folder' : 'What changed'}</h4>${back ? `<span class="tag">${back === files.length && !c.more ? 'All put back' : `${plural(back, 'file')} put back`}</span>` : ''}${button}</div>
       <p class="chg-sum"><b>${head}</b> <span class="faint small">in <code>${esc(c.folder)}</code>, ${esc(h.when(c.from))} to ${esc(h.when(c.to))}</span></p>
       ${c.partial ? `<div class="callout info chg-partial">${ICON.info}<span><b>This list may be incomplete.</b> Part of the folder couldn’t be read, was a link, or was past the scan limit. RunFex lists only what it’s sure of, and Put back touches nothing else.</span></div>` : ''}
       ${!demo && cur.blocked && files.some((f) => !f.restored_at) ? `<div class="callout info chg-blocked">${ICON.info}<span><b>Put back isn’t available.</b> ${esc(cur.blocked)}</span></div>` : ''}
@@ -114,7 +114,7 @@ export function createChanges(h) {
       ${toolbar(files)}
       ${files.length ? `<ul class="chg-list">${files.map(row).join('')}</ul><p class="faint small chg-none" hidden>No changed file matches.</p>` : ''}
       ${c.more ? `<p class="fine">${plural(c.more, 'more file')} changed too; the first ${files.length} are listed.</p>` : ''}
-      <p class="fine">RunFex read the folder when the task started and again when it ended, without running anything in it. Changes you or other programs made there in that time are included. Earlier copies for putting files back are kept for 30 days.</p></div>`;
+      <p class="fine">${c.reviewed ? 'These are the files you accepted in the review.' : 'RunFex read the folder when the task started and again when it ended, without running anything in it. Changes you or other programs made there in that time are included.'} Earlier copies for putting files back are kept for 30 days.</p></div>`;
   }
 
   /** For a finished task that worked in a folder but has no list. */

@@ -263,7 +263,7 @@ export function demoState(now = new Date()) {
     description: null, progress: null, step: null, started_at: null, eta: null,
     eta_at: null, eta_source: null, stalled: false, overdue: false, longer_than_usual: false, typical_ms: null,
     scheduled_for: null, finished_at: null, error: null, has_result: false, pinned: false, note: null, tags: [], remind_at: null,
-    updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, standing: null, controls: [],
+    updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, standing: null, isolation: null, review: null, controls: [],
     resume: null, resume_why: null, resume_from: null, ...extra,
   });
   const stage = (key, label, role, engine, engine_label, status, extra = {}) => ({ key, label, role, engine, engine_label, status, started_at: null, finished_at: null, verdict: undefined, note: undefined, error: undefined, ...extra });
@@ -396,6 +396,7 @@ export function demoState(now = new Date()) {
     desktop_app: Boolean(globalThis.accDesktop),
     shortcut: null,
     automations_paused: false,
+    reviews: [],
     recent_folders: ['C:\\Users\\alex\\projects\\website', 'C:\\Users\\alex\\projects\\billing-service'],
     update: { ...updateView(), notes: null, can_install: false },
     task_kinds: { code: 'Coding', debug: 'Debugging', writing: 'Writing', research: 'Research', analysis: 'Analysis', planning: 'Planning', quick: 'Quick question', general: 'General' },

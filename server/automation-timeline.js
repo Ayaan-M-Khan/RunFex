@@ -6,6 +6,7 @@ import { adapters } from './adapters/index.js';
 import { finishedRate } from './automations.js';
 import { db } from './db.js';
 import { HttpError } from './util.js';
+import { reviewOfTask } from './workspace-review.js';
 
 const PAGE = 50;
 const parse = (json) => {
@@ -15,6 +16,7 @@ const parse = (json) => {
     return null;
   }
 };
+const waiting = (id) => (reviewOfTask(id)?.pending ?? 0) > 0;
 const label = (id) => adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id);
 
 /** Which AI did a run, or which ones did in an AI team or Ask all. */
@@ -38,7 +40,7 @@ function runEntry(r) {
     // Only a run in a folder has files to report; `partial`: some of the folder couldn't be read.
     files: changes ? { files: changes.files ?? 0, added: changes.added ?? 0, removed: changes.removed ?? 0, partial: Boolean(changes.partial) } : null,
     // What it needs from you, if anything.
-    attention: r.status === 'running' && detail?.stages?.some((s) => s.status === 'waiting') ? 'answer' : r.status === 'failed' && !r.outcome ? 'failed' : rate && rate.current == null ? 'rate' : null,
+    attention: r.status === 'running' && detail?.stages?.some((s) => s.status === 'waiting') ? 'answer' : detail?.isolation && waiting(r.id) ? 'review' : r.status === 'failed' && !r.outcome ? 'failed' : rate && rate.current == null ? 'rate' : null,
     rating: rate?.current ?? null,
   };
 }

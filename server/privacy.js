@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, getRaw, setRaw, getSettings, DATA_DIR } from './db.js';
 import { dropOldCopies } from './changes.js';
+import { holdsReview } from './workspace-review.js';
 import { HttpError, nowIso } from './util.js';
 
 export const RETENTION_CHOICES = [0, 30, 90, 180, 365];
@@ -115,7 +116,7 @@ const cutoffFor = (days, now) => new Date(now - days * 86_400_000).toISOString()
 /** How many tasks pruneOldData would delete now. */
 export function countOldTasks(days, now = Date.now()) {
   if (!RETENTION_CHOICES.includes(days) || days === 0) throw new HttpError(400, 'Choose one of the listed times.');
-  return db.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE ${OLD}`).get(cutoffFor(days, now)).n;
+  return db.prepare(`SELECT id FROM tasks WHERE ${OLD}`).all(cutoffFor(days, now)).filter((t) => !holdsReview(t.id)).length;
 }
 
 /**
@@ -128,7 +129,8 @@ export function pruneOldData(days, now = Date.now()) {
   const cutoff = cutoffFor(days, now);
   const out = {};
   tx(() => {
-    const old = db.prepare(`SELECT id FROM tasks WHERE ${OLD}`).all(cutoff).map((r) => r.id);
+    // A task whose changes still wait for your review is kept, and its copy with it.
+    const old = db.prepare(`SELECT id FROM tasks WHERE ${OLD}`).all(cutoff).map((r) => r.id).filter((id) => !holdsReview(id));
     const delProgress = db.prepare('DELETE FROM task_progress WHERE task_id = ?');
     const delTask = db.prepare('DELETE FROM tasks WHERE id = ?');
     for (const id of old) {
@@ -187,7 +189,7 @@ export function eraseEverything() {
     /* a busy database is vacuumed on a later start */
   }
   const left = []; // copies of your data that another program held on to
-  for (const dir of ['assistant-workspace', 'bridge', 'backups']) {
+  for (const dir of ['assistant-workspace', 'bridge', 'backups', 'workspaces']) {
     try {
       fs.rmSync(path.join(DATA_DIR, dir), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     } catch {

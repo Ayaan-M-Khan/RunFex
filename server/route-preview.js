@@ -11,11 +11,15 @@ import { classify, rankEngines, routeTask } from './router.js';
 import { whyNone } from './sending.js';
 import { standingFor } from './standing.js';
 import { cleanFolder } from './team.js';
+import { HttpError } from './util.js';
+import { GIT_WORK, cleanIsolation, isolationProblem } from './workspaces.js';
 
 /** Why an AI that's ready still can't take this request, or null when it can. */
-function unsuited(e, { folder, git }) {
+function unsuited(e, { folder, git, isolation }) {
   if (folder && e.kind !== 'cli') return 'Can’t work in a folder.';
   if (git && !e.git) return 'Can’t be limited to git commands.';
+  const loose = folder ? isolationProblem(e, isolation) : null;
+  if (loose) return loose;
   return folder ? adapters[e.id]?.engine?.refuseFolder?.(folder) ?? null : null;
 }
 
@@ -23,13 +27,15 @@ function unsuited(e, { folder, git }) {
  * `engine`: the AI you picked for this one request, else the one in Settings. `folder`: where a task would work, which
  * gives it access to files. Throws a readable error for a folder no task may use.
  */
-export function previewRoute(text, { engine: picked = null, folder = null } = {}) {
+export function previewRoute(text, { engine: picked = null, folder = null, isolation: wanted = null } = {}) {
   const dir = cleanFolder(folder || null);
   const kind = classify(text);
-  const git = Boolean(dir) && kind.category === 'git';
+  const isolation = cleanIsolation(wanted, { folder: Boolean(dir) });
+  const git = Boolean(dir) && isolation !== 'read' && kind.category === 'git';
+  if (git && isolation) throw new HttpError(400, GIT_WORK);
   const want = picked ?? getSettings().assistant_engine ?? 'auto';
   const list = listEngines({ folder: dir }); // with the AIs this project allows
-  const problem = new Map(list.map((e) => [e.id, e.ready ? unsuited(e, { folder: dir, git }) : e.reason]));
+  const problem = new Map(list.map((e) => [e.id, e.ready ? unsuited(e, { folder: dir, git, isolation }) : e.reason]));
   const opts = { folder: dir, needsTools: true, needsFiles: Boolean(dir), needsGit: git, exclude: list.filter((e) => e.ready && problem.get(e.id)).map((e) => e.id) };
   const routed = routeTask(text, opts);
   const chosen = want === 'auto' ? routed?.engine ?? null : list.find((e) => e.id === want) ?? null;
@@ -48,7 +54,8 @@ export function previewRoute(text, { engine: picked = null, folder = null } = {}
     // The one Automatic would use, when you picked another.
     recommended: routed && routed.engine.id !== chosen?.id ? { id: routed.engine.id, label: routed.engine.label } : null,
     others: list.filter((e) => e.id !== chosen?.id).map((e) => ({ id: e.id, label: e.label, vendor: e.vendor, can: !problem.get(e.id), reason: problem.get(e.id) ?? null, notes: problem.get(e.id) ? [] : notes.get(e.id) ?? [] })),
-    access: !dir ? 'none' : git ? 'git' : 'edit',
+    access: !dir ? 'none' : isolation === 'read' ? 'read' : git ? 'git' : 'edit',
+    isolation,
     folder: dir,
     // Only the Claude API engine is paid per request here. What a signed-in app's own account charges isn't known.
     paid: chosen?.kind === 'api',

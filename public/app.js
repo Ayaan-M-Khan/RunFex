@@ -10,6 +10,7 @@ import { billing, methodName } from './features/billing.js';
 import { forgetAll, forgetPersonal } from './features/stored.js';
 import { createDisclosure } from './features/disclosure.js';
 import { createChanges } from './features/changes.js';
+import { createReview, reviewNote, reviewSig, wayText } from './features/review.js';
 import { createBackups } from './features/backups.js';
 import { createRoutePreview } from './features/routing-preview.js';
 import { createDiagnostics } from './features/diagnostics.js';
@@ -959,7 +960,7 @@ function taskRow(t, { compact = false, terms = [], match = null } = {}) {
     ${statusIcon(t)}
     <div class="row-main">
       <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${markTerms(t.name, terms, esc)}</div>
-      <div class="row-sub">${esc(t.tool_name)}${kind ? ` · ${kind}` : ''} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}${tags}${ratedMark(t.rated)}</div>
+      <div class="row-sub">${esc(t.tool_name)}${kind ? ` · ${kind}` : ''} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}${reviewNote(t, { plural })}${tags}${ratedMark(t.rated)}</div>
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span>${compact ? '' : etaLine(t)}</div>` : ''}
       ${compact ? (session ? '' : etaLine(t)) : prog ? '' : etaLine(t)}
       ${match?.snippet ? `<div class="row-sub row-match"><span class="faint">${esc(match.where)}</span> ${markTerms(match.snippet, terms, esc)}</div>` : ''}
@@ -1787,6 +1788,7 @@ const VIEWS = {
       </div>
       <div class="task-more" id="task-more">${d.demo ? '' : TASKS.bar()}</div>
       <div id="task-tags">${taskTagsHtml()}</div>
+      ${reviews.waitingCard()}
       <section class="card" id="task-list">${taskListHtml()}</section>`;
   },
 
@@ -3348,7 +3350,7 @@ function autoCard(a) {
     </div>
     <div class="auto-main">
     <p class="auto-prompt">${esc(a.prompt)}</p>
-    ${a.folder ? `<div class="faint small auto-folder">${ICON.folder}<code>${esc(a.folder)}</code></div>` : ''}
+    ${a.folder ? `<div class="faint small auto-folder">${ICON.folder}<code>${esc(a.folder)}</code>${a.isolation_label ? ` · ${esc(a.isolation_label)}` : ''}</div>` : ''}
     ${last?.rate && !d.demo ? `<div class="auto-rate">${rateRow(last.id, last.rate.part, last.rate.engine, last.rate.engine_label, last.rate.current)}</div>` : ''}
     ${a.last_error ? `<div class="callout warn small">${esc(a.last_error)}</div>` : ''}
     <div class="auto-actions">
@@ -3399,6 +3401,7 @@ function openAutomation(a = {}) {
         <div class="folder-row"><input class="input" id="au-folder" name="folder" autocomplete="off" placeholder="Leave empty for a text result" value="${esc(a.folder ?? '')}"><button class="btn" type="button" data-action="pick-folder" data-target="au-folder">${ICON.folder}Choose…</button></div>
         ${recentChips('au-folder')}
         <span class="help">With a folder, the AI can change files in it on every run; for git work (commit, push, pull), it runs git there instead, through GitHub Copilot or Claude Code. Use a folder you have a copy of, such as a git project.</span></div>
+      ${reviews.modeField('au-way', 'au-folder', a.isolation)}
       <div class="form-row">
         <div class="field"><label for="au-every">When it runs</label><select class="input" id="au-every" name="every" data-auto-every>
           ${opt('manual', 'Only when I run it', s.every)}${opt('once', 'Once, on a date', s.every)}${opt('hour', 'Every hour', s.every)}${opt('day', 'Every day', s.every)}${opt('weekday', 'Every weekday (Mon–Fri)', s.every)}${opt('week', 'Once a week', s.every)}${opt('days', 'On chosen days', s.every)}${opt('month', 'Once a month', s.every)}</select></div>
@@ -3421,6 +3424,7 @@ function openAutomation(a = {}) {
       <div class="error-text" data-error></div>
     </form>`, { center: true });
   const form = $('[data-form="automation"]');
+  reviews.mountMode();
   mountPreview(form, { body: () => automationBody(form), api, esc, ICON, when });
   $('#au-name')?.focus();
 }
@@ -3430,6 +3434,7 @@ function automationBody(form) {
   const fd = Object.fromEntries(new FormData(form));
   // An assistant task or an AI team can work in a folder; Ask all gives a text result.
   const body = { name: fd.name, prompt: fd.prompt, mode: fd.mode, folder: fd.mode !== 'compare' ? fd.folder?.trim() || null : null, schedule: readSchedule(form) };
+  body.isolation = body.folder ? reviews.modeOf('au-way').isolation : null;
   if ('then_id' in fd) body.then_id = fd.then_id ? Number(fd.then_id) : null;
   return body;
 }
@@ -3806,6 +3811,7 @@ function closeModal() {
   S.add = null;
   S.openTask = null;
   changes.reset();
+  reviews.reset();
   S.confirmTaskDelete = null;
   S.confirmRetry = null;
   // A rating changed in the panel: the list behind it shows it (To rate, the thumb in the row), focus back on the row.
@@ -3827,7 +3833,7 @@ async function refreshOpenTask() {
   const inState = S.data.tasks.some((x) => x.id === o.id);
   const t = inState || !was || !['running', 'queued', 'scheduled'].includes(was.status) ? was : await TASKS.find(o.id).catch(() => null);
   if (!t || S.openTask !== o) return;
-  const sig = `${t.status}|${t.updated_at}|${t.progress}|${t.changes?.files ?? ''}`;
+  const sig = `${t.status}|${t.updated_at}|${t.progress}|${t.changes?.files ?? ''}|${reviewSig(t)}`;
   if (sig !== o.sig) openTask(t.id, { refresh: true });
 }
 
@@ -3915,7 +3921,7 @@ async function openTask(id, { refresh = false } = {}) {
     ${e ? `<div class="callout ${e.cls === 'err' ? 'err' : e.cls === 'warn' ? 'warn' : 'info'}"><b>${esc(e.text)}</b>${e.basis ? `, ${esc(e.basis)}` : ''}.</div>` : ''}
     <dl class="detail-grid">
       ${row('Tool', esc(t.tool_name))}
-      ${row('Folder', t.folder && `<code>${esc(t.folder)}</code>${S.data.desktop_app && !S.data.demo ? ` <button class="link" data-action="open-task-folder" data-id="${t.id}">${ICON.folder}Open</button>` : ''}${session ? '' : `<div class="faint small">${t.team ? 'The builder may change files; the others only read them' : t.access === 'git' ? 'May read files and run git commands only' : 'May read and change files, no commands'}</div>`}`)}
+      ${row('Folder', t.folder && `<code>${esc(t.folder)}</code>${S.data.desktop_app && !S.data.demo ? ` <button class="link" data-action="open-task-folder" data-id="${t.id}">${ICON.folder}Open</button>` : ''}${session ? '' : `<div class="faint small">${t.isolation ? esc(wayText(t.isolation, Boolean(t.team))) : t.team ? 'The builder may change files; the others only read them' : t.access === 'git' ? 'May read files and run git commands only' : 'May read and change files, no commands'}</div>`}`)}
       ${row('Why this AI', t.route_why && esc(t.route_why))}
       ${row('Handed over', t.handoff && esc(t.handoff))}
       ${row('Started', at(t.started_at))}
@@ -3926,6 +3932,7 @@ async function openTask(id, { refresh = false } = {}) {
       ${row(session ? 'Length' : 'Took', (session ? t.started_at : t.finished_at && t.started_at) && esc(dur(Date.parse(session ? t.updated_at : t.finished_at) - Date.parse(t.started_at))))}
       ${session || (t.finished_at && when(t.finished_at) === when(t.updated_at)) ? '' : row('Last update', esc(when(t.updated_at)))}
     </dl>
+    ${reviews.section(t)}
     ${noteSection(t)}
     ${tagSection(t)}
     ${t.team ? teamTimeline(t) : ''}
@@ -3933,7 +3940,8 @@ async function openTask(id, { refresh = false } = {}) {
     ${canAsk ? `<div class="form-actions"><button class="btn" data-action="ask-task" data-id="${t.id}">${ICON.chat}Ask the assistant about this</button></div>` : ''}
     ${mine && !S.data.demo && t.controls.includes('follow_up') ? followUpForm(t) : ''}
     <div class="section"><h4>Controls</h4>${controls}</div>`, { focus: !refresh });
-  S.openTask = { id: t.id, sig: `${t.status}|${t.updated_at}|${t.progress}|${t.changes?.files ?? ''}` };
+  const shown = { id: t.id, sig: `${t.status}|${t.updated_at}|${t.progress}|${t.changes?.files ?? ''}|${reviewSig(t)}` };
+  S.openTask = shown;
   const restore = () => {
     for (const id of open) document.querySelector(`#${id} details`)?.setAttribute('open', '');
     const body = $('#modal-root .panel-body');
@@ -3945,7 +3953,7 @@ async function openTask(id, { refresh = false } = {}) {
   if (S.data.demo || (!t.has_result && !t.team && !t.changes && !t.standing && !(mine && t.folder))) return restore();
   try {
     const detail = await api(`/api/tasks/${t.id}`);
-    if (S.openTask?.id !== t.id) return;
+    if (S.openTask !== shown) return; // closed, or drawn again meanwhile: that one fills itself in
     // Each AI's part can be rated on its own: each answer in Ask all, and in an AI team each AI's plan, work, review
     // and diagnosis, at the first step where it did that part (a builder's fixes are part of its work).
     const rateable = detail.rateable ?? [];
@@ -3979,7 +3987,7 @@ async function openTask(id, { refresh = false } = {}) {
         })()}${nextToRateBtn(t.id)}</div>`);
     }
     if (box && detail.changes) box.insertAdjacentHTML('beforebegin', changes.section(detail.changes, t));
-    else if (box && mine && t.folder && t.started_at && (t.status === 'failed' || t.status === 'completed')) box.insertAdjacentHTML('beforebegin', changes.missing());
+    else if (box && mine && t.folder && !t.isolation && t.started_at && (t.status === 'failed' || t.status === 'completed')) box.insertAdjacentHTML('beforebegin', changes.missing());
     if (box) box.insertAdjacentHTML('afterend', standing.taskSection(t.standing, detail.standing));
     restore();
   } catch (err) {
@@ -4003,7 +4011,7 @@ function followUpForm(t) {
     ${withWho}
     <div class="follow-row"><textarea class="input" id="fu-text" name="text" rows="2" maxlength="2000" required placeholder="${esc(hint)}" aria-label="What should happen next"></textarea>
       <button class="btn primary" type="submit">${ICON.send}<span>Continue</span></button></div>
-    <span class="help">Starts ${answered.length ? 'an Ask all task, or a task with the AI you pick,' : how} that builds on this ${t.status === 'failed' ? 'attempt' : 'result'}.</span>
+    <span class="help">Starts ${answered.length ? 'an Ask all task, or a task with the AI you pick,' : how} that builds on this ${t.status === 'failed' ? 'attempt' : 'result'}.${t.review?.id && t.review.state === 'open' ? ' It goes on in the same separate copy. What you rejected stays out and can’t be brought back after that.' : ''}</span>
     <div class="error-text" data-error></div>
   </form>`;
 }
@@ -4505,6 +4513,7 @@ function openTeamTask(preset = {}) {
         <div class="folder-row"><input class="input" id="tt-folder" name="folder" autocomplete="off" placeholder="Leave empty for a text result, or paste a folder path" value="${esc(preset.folder ?? '')}"><button class="btn" type="button" data-action="pick-folder">${ICON.folder}Choose…</button></div>
         ${recentChips('tt-folder')}
         <span class="help">With a folder, the builder can create and change files in it, and the planner, reviewer and debugger can read them. None of them run shell commands, except Codex inside its own sandbox. Use a folder you have a copy of, such as a git project.</span></div>
+      ${reviews.modeField('tt-way', 'tt-folder', preset.isolation)}
       <div class="field" id="tt-check-field"${preset.folder ? '' : ' hidden'}><label for="tt-check">Check command (optional)</label>
         <input class="input mono" id="tt-check" name="check" autocomplete="off" spellcheck="false" maxlength="300" placeholder="e.g. npm test">
         <span class="help">RunFex runs it after the build and after the fixes, and the team fixes what fails. It runs your project’s code, including what the AI wrote, so use it only for a folder you trust. One program and its arguments, without <code>&amp;&amp;</code> or <code>|</code>. If the AI changes what it runs, such as <code>package.json</code>, you’re asked first. Remembered for this folder.</span></div>
@@ -4513,6 +4522,7 @@ function openTeamTask(preset = {}) {
       <div class="error-text" data-error></div>
     </form>`, { center: true });
   (preset.goal ? $('#tt-folder') : $('#tt-goal'))?.focus();
+  reviews.mountMode();
   if (preset.folder) refreshLineup();
 }
 
@@ -4538,7 +4548,7 @@ function refreshLineup() {
         .catch(() => {});
     }
     try {
-      const r = await api(`/api/team${folder ? `?folder=1&dir=${encodeURIComponent(folder)}` : ''}`);
+      const r = await api(`/api/team${folder ? `?folder=1&dir=${encodeURIComponent(folder)}&isolation=${reviews.modeOf('tt-way').isolation ?? ''}` : ''}`);
       box.innerHTML = r.lineup ? teamStrip(r.lineup) : '<p class="fine err-text">Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor.</p>';
     } catch {
       /* keep the last lineup */
@@ -4569,11 +4579,13 @@ function openNewTask(preset = {}) {
         <div class="folder-row"><input class="input" id="ct-folder" name="folder" autocomplete="off" placeholder="Leave empty for a text result" value="${esc(preset.folder ?? '')}"><button class="btn" type="button" data-action="pick-folder" data-target="ct-folder">${ICON.folder}Choose…</button></div>
         ${recentChips('ct-folder')}
         <span class="help">With a folder, the AI can change files in it. For git work (commit, push, pull, branches), give the repository’s folder: it then runs through GitHub Copilot or Claude Code and may only run git commands there. Force-pushes and hard resets are always blocked.</span></div>
+      ${reviews.modeField('ct-way', 'ct-folder', preset.isolation)}
       ${routing.picker(S.data)}
       <div class="form-actions"><button class="btn primary" type="submit">Start task</button></div>
       <div class="error-text" data-error></div>
     </form>`, { center: true });
   $('#ct-name')?.focus();
+  reviews.mountMode();
   routing.taskChanged();
 }
 
@@ -4749,7 +4761,7 @@ const FORMS = {
     // has been filled in for this folder or typed in, it's left out, and the server uses the folder's saved one.
     const box = $('#tt-check');
     const known = box && (box.dataset.typed || box.dataset.loaded === folder);
-    const r = await api('/api/team-tasks', { method: 'POST', body: { goal: fd.goal, folder, ...(folder && known ? { check: (fd.check ?? '').trim() } : {}) } });
+    const r = await api('/api/team-tasks', { method: 'POST', body: { goal: fd.goal, folder, ...reviews.modeOf('tt-way'), ...(folder && known ? { check: (fd.check ?? '').trim() } : {}) } });
     closeModal();
     await startedTeam(r);
   },
@@ -4916,7 +4928,7 @@ const FORMS = {
     await load({ force: true });
   },
   async 'claude-task'(fd) {
-    const r = await api('/api/claude-tasks', { method: 'POST', body: { name: fd.name, instructions: fd.instructions, folder: fd.folder?.trim() || null, engine: fd.engine || null } });
+    const r = await api('/api/claude-tasks', { method: 'POST', body: { name: fd.name, instructions: fd.instructions, folder: fd.folder?.trim() || null, engine: fd.engine || null, ...reviews.modeOf('ct-way') } });
     closeModal();
     toast(r.status === 'queued' ? 'Task queued. It starts when a running assistant task finishes.' : 'Task started');
     setTaskFilter('all');
@@ -5268,13 +5280,13 @@ const ACTIONS = {
   'task-edit-again'(el) {
     const t = taskOf(el.dataset.id);
     if (!t) return;
-    if (t.team) openTeamTask({ goal: askedOf(t), folder: t.folder ?? '' });
-    else openNewTask({ name: t.name, instructions: askedOf(t), folder: t.folder ?? '' });
+    if (t.team) openTeamTask({ goal: askedOf(t), folder: t.folder ?? '', isolation: t.isolation });
+    else openNewTask({ name: t.name, instructions: askedOf(t), folder: t.folder ?? '', isolation: t.isolation });
   },
   'task-to-automation'(el) {
     const t = taskOf(el.dataset.id);
     if (!t) return;
-    openAutomation({ name: t.name.slice(0, 80), prompt: askedOf(t), mode: t.team ? (t.team.mode === 'compare' ? 'compare' : 'team') : 'task', folder: t.folder ?? null, schedule: { every: 'manual' } });
+    openAutomation({ name: t.name.slice(0, 80), prompt: askedOf(t), mode: t.team ? (t.team.mode === 'compare' ? 'compare' : 'team') : 'task', folder: t.folder ?? null, isolation: t.isolation, schedule: { every: 'manual' } });
   },
   'ask-task'(el) {
     const t = taskOf(el.dataset.id);
@@ -5522,8 +5534,7 @@ const ACTIONS = {
       const input = document.getElementById(el.dataset.target || 'tt-folder');
       if (r.path && input) {
         input.value = r.path;
-        if (input.id === 'tt-folder') refreshLineup();
-        if (input.id === 'ct-folder') routing.taskChanged();
+        input.dispatchEvent(new Event('input', { bubbles: true })); // the form catches up as if you had typed it
       }
     } catch (err) {
       toast(err.message, true);
@@ -6311,6 +6322,12 @@ Object.assign(ACTIONS, about.actions);
 // What a task changed in its folder, and Put back (features/changes.js).
 const changes = createChanges({ S, esc, ICON, api, toast, load, plural, fmtNum, rel, when, openTask });
 Object.assign(ACTIONS, changes.actions);
+// Working in a separate copy, and the review of what was changed there (features/review.js).
+const reviews = createReview({
+  S, esc, ICON, api, toast, load, plural, fmtNum, openTask, openPanel, saveFile, diffHtml: changes.diffHtml,
+  modeChanged: (id) => (id === 'tt-way' ? refreshLineup() : id === 'ct-way' ? routing.taskChanged() : null),
+});
+Object.assign(ACTIONS, reviews.actions);
 // Backups on this computer, and the preview before a restore (features/backups.js).
 const localBackups = createBackups({ S, esc, ICON, api, toast, plural, rel, when, fmtBytes, dueIn, restored: afterRestore });
 Object.assign(ACTIONS, localBackups.actions);

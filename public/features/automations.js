@@ -102,7 +102,8 @@ export const previewBlock = ({ ICON }) => `<section class="au-preview" aria-labe
   </section>`;
 
 const PART = { planner: 'plans', builder: 'builds', reviewer: 'reviews', debugger: 'debugs' };
-const ACCESS = { none: 'Nothing. It gives you a text result.', edit: 'Files in this folder: it can add, change and delete them.', git: 'Git in this folder: it can commit, push and pull, but not edit files itself.' };
+const ACCESS = { none: 'Nothing. It gives you a text result.', edit: 'Files in this folder: it can add, change and delete them.', git: 'Git in this folder: it can commit, push and pull, but not edit files itself.', read: 'Nothing. It can read this folder and gives you a text result.' };
+const APART = 'Nothing by itself: it works in a separate copy, and you decide what goes into this folder.';
 
 function previewHtml(p, { esc, when }) {
   const line = (dt, dd) => (dd ? `<div><dt>${dt}</dt><dd>${dd}</dd></div>` : '');
@@ -110,7 +111,7 @@ function previewHtml(p, { esc, when }) {
   return `<dl class="au-pv">
     ${line('Next runs', p.manual ? 'Only when you run it' : p.runs.length ? `<ul class="au-pv-runs">${p.runs.map((r) => `<li class="num">${esc(new Date(r).toLocaleString([], { weekday: 'short' }))} ${esc(when(r))}</li>`).join('')}</ul>${p.zone ? `<span class="faint small">Your local time, ${esc(p.zone.replace(/_/g, ' '))}</span>` : ''}` : '')}
     ${line('Goes to', p.engines.length ? `<span${p.why ? ` title="${esc(p.why)}"` : ''}>${p.engines.map((e) => `${esc(e.label)}${e.part ? ` <span class="faint">${PART[e.part]}</span>` : ''}`).join(', ')}</span><span class="faint small block">As things are now. It’s decided again when each run starts.</span>` : '')}
-    ${line('Can change', p.access ? ACCESS[p.access] : '')}
+    ${line('Can change', p.access === 'edit' && p.isolation ? APART : p.access ? ACCESS[p.access] : '')}
     ${line('Follows', rules ? `Your standing instructions: ${rules}` : '')}
     ${line('Then runs', p.chain.map(esc).join(', then '))}
     ${line('Spending', p.ceiling ? `Monthly ceiling of $${esc(p.ceiling.usd)}. ${p.ceiling.pauses ? 'Scheduled runs pause when reported spending passes it.' : 'You’re told when reported spending passes it; runs carry on.'}` : '')}
@@ -157,7 +158,7 @@ export function mountPreview(form, { body, api, esc, ICON, when }) {
 // ── History ──
 const STARTED = { schedule: 'on schedule', chain: 'after another automation', you: 'by you' };
 const MISS = { missed: 'Missed', skipped: 'Skipped', paused: 'Missed while paused', chain: 'Didn’t follow on', failed: 'Couldn’t start' };
-const ATTENTION = { answer: 'Waiting for your answer', failed: 'Look at what went wrong', rate: 'Not rated yet' };
+const ATTENTION = { answer: 'Waiting for your answer', failed: 'Look at what went wrong', rate: 'Not rated yet', review: 'Changes to review' };
 
 function historyRow(x, { taskStatus, esc, ICON, when, dur, plural }) {
   if (x.kind !== 'run') {

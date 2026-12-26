@@ -6,6 +6,7 @@ import { apiRoutes } from './routes.js';
 import { ingestHandler } from './ingest.js';
 import { startScheduler } from './sync.js';
 import { recoverRuns } from './runner.js';
+import { recoverWorkspaces } from './workspace-review.js';
 import { bridgeHandler, setBridgeBase } from './engines.js';
 import { runnerLinkCallback } from './cloud-link.js';
 import { noteChange } from './cloud-sync.js';
@@ -127,6 +128,7 @@ export function startServer({ host = '127.0.0.1', port = 4317 } = {}) {
       if (!schedulerStarted) {
         schedulerStarted = true;
         recoverRuns();
+        recoverWorkspaces().catch((err) => console.error('[acc] workspaces:', err)); // copies of runs that were cut off
         startScheduler();
       }
       resolve({ port: server.address().port, setupCode: issueSetupCode(), close: () => server.close() });

@@ -43,6 +43,8 @@ import { createAutomation, deleteAutomation, listAutomations, resumeAutomations,
 import { checkForUpdate, installUpdate, updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { countOldTasks, DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
+import { decide, decideAll, discard, finish, getReview, keepAsBranch, listReviews, removeAllCopies, reviewFile, reviewOfTask, reviewPatch } from './workspace-review.js';
+import { cleanIsolation, describeOptions } from './workspaces.js';
 import { confirmPassword, issueSetupCode } from './auth.js';
 import { renameTag } from './tags.js';
 
@@ -374,6 +376,7 @@ export function apiRoutes(app) {
     if (confirm !== 'DELETE') throw new HttpError(400, 'Type DELETE to confirm.');
     await confirmPassword(req.user.id, password);
     notWhileRunning('erase');
+    await removeAllCopies(); // separate copies have an entry in your repositories
     const { left } = eraseEverything();
     res.setHeader('Set-Cookie', 'acc_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
     res.json({ ok: true, setup_code: issueSetupCode(), left });
@@ -574,7 +577,7 @@ export function apiRoutes(app) {
     } catch {
       detail = null;
     }
-    res.json({ id: t.id, task: taskById(t.id), description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
+    res.json({ id: t.id, task: taskById(t.id), description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), review: reviewOfTask(t.id, { full: true }), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
   });
   /**
    * Good (1), Not good (-1) or clear (0) for one AI's part of a task: its result, an Ask all answer, or in an AI team
@@ -661,7 +664,7 @@ export function apiRoutes(app) {
       return null;
     }
   };
-  app.get('/api/team', (req, res) => res.json({ lineup: lineupView({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null }) }));
+  app.get('/api/team', (req, res) => res.json({ lineup: lineupView({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir), isolation: cleanIsolation(req.query.isolation), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null }) }));
 
   /** Where a request would go, for the live hint under the command bar. Costs nothing: no AI is asked. */
   app.post('/api/route', (req, res) => {
@@ -671,13 +674,45 @@ export function apiRoutes(app) {
     if (req.body?.mode === 'team') return res.json({ ...kind, lineup: lineupView({ text }) });
     const engine = req.body?.engine ?? null;
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
-    res.json(previewRoute(text, { engine, folder: typeof req.body?.folder === 'string' ? req.body.folder.trim() : null }));
+    res.json(previewRoute(text, { engine, folder: typeof req.body?.folder === 'string' ? req.body.folder.trim() : null, isolation: req.body?.isolation ?? null }));
   });
   app.post('/api/team-tasks', once, (req, res) => {
     // `check`: the folder's check command (remembered for it); absent runs the one saved for the folder, if any.
     const check = typeof req.body?.check === 'string' ? req.body.check : undefined;
-    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check });
+    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check, isolation: req.body?.isolation ?? null, includeChanges: req.body?.include_changes !== false });
     res.status(201).json({ id: t.id, status: t.status, lineup: t.lineup, mode: t.mode });
+  });
+  // ── Separate copies and their review (workspaces.js, workspace-review.js) ──
+  /** How a task may work in a folder, which ways are possible there, and what isn't committed. */
+  app.post('/api/workspaces/options', async (req, res) => {
+    const dir = cleanFolder(req.body?.folder);
+    if (!dir) throw new HttpError(400, 'Choose a folder first.');
+    res.json(await describeOptions(dir, { team: req.body?.team === true }));
+  });
+  app.get('/api/workspaces', (req, res) => res.json(listReviews()));
+  app.get('/api/workspaces/:id', async (req, res) => res.json(await getReview(req.params.id)));
+  app.get('/api/workspaces/:id/file', async (req, res) => res.json(await reviewFile(req.params.id, req.query.path, req.query.side ?? null)));
+  app.post('/api/workspaces/:id/decide', async (req, res) => res.json(await decide(req.params.id, req.body ?? {})));
+  app.post('/api/workspaces/:id/decide-all', async (req, res) => res.json(await decideAll(req.params.id, req.body ?? {})));
+  app.post('/api/workspaces/:id/branch', async (req, res) => res.json(await keepAsBranch(req.params.id)));
+  app.get('/api/workspaces/:id/patch', async (req, res) => {
+    const p = await reviewPatch(req.params.id);
+    res.setHeader('Content-Type', 'text/x-patch; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${p.name}"`);
+    res.send(p.text);
+  });
+  app.post('/api/workspaces/:id/discard', async (req, res) => res.json(await discard(req.params.id, { confirm: req.body?.confirm === true })));
+  app.post('/api/workspaces/:id/finish', async (req, res) => res.json(await finish(req.params.id, { confirm: req.body?.confirm === true })));
+  app.post('/api/workspaces/:id/open-folder', async (req, res) => {
+    if (typeof globalThis.accOpenFolder !== 'function') throw new HttpError(501, 'Open the folder from your file manager.');
+    const { copy } = await getReview(req.params.id);
+    if (!copy) throw new HttpError(404, 'The separate copy isn’t there any more.');
+    try {
+      await globalThis.accOpenFolder(copy);
+    } catch (err) {
+      throw new HttpError(400, err.message);
+    }
+    res.json({ ok: true });
   });
   /** The check command remembered for a folder, to fill in the AI team form. */
   app.get('/api/check', (req, res) => {
@@ -703,7 +738,7 @@ export function apiRoutes(app) {
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give the task a name of 1–80 characters.');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 2000) throw new HttpError(400, 'Write the instructions, up to 2,000 characters.');
-    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined });
+    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined, isolation: req.body?.isolation ?? null, includeChanges: req.body?.include_changes !== false });
     res.status(201).json({ id: t.id, status: t.status, runner: t.runner });
   });
 
