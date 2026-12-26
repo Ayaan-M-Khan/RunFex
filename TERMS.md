@@ -1,7 +1,7 @@
 # RunFex usage notes and terms
 
 > **Draft, pending review by the owner and a lawyer.** Written on 26 December
-> 2026 for RunFex 1.34.0. This isn't legal advice.
+> 2026 for RunFex 1.35.0. This isn't legal advice.
 
 ## The MIT License comes first
 
@@ -76,7 +76,8 @@ changes older than 30 days.
 
 ## Backups and cloud sync
 
-Keep your own backups and check that they restore. A backup file isn't encrypted
+Keep your own backups and check that they restore. Backups and recovery points in
+RunFex's own folder don't help if that disk fails or is lost. A backup file isn't encrypted
 and leaves out keys. Cloud sync depends on your own Google account, project and
 Cloud Runner. You're responsible for its settings, any Google charges and the
 passphrase.
@@ -101,7 +102,9 @@ You can stop using RunFex at any time. Before you uninstall:
 
 1. Save a backup if you want one.
 2. If you use the Cloud Runner, delete its copies and turn off usage stats.
-3. Use Privacy & data → Delete everything, then uninstall.
+3. Use Privacy & data → Delete everything, then uninstall. It also deletes the
+   backups and recovery points in RunFex's folder, but not files you saved
+   elsewhere.
 4. Delete `%APPDATA%\RunFex` to remove what is left.
 5. Revoke keys, and sign out of the AI apps if you no longer want them.
 
@@ -112,12 +115,3 @@ Copies you already received stay under the MIT License.
 Changes appear in the repository's history. Ask on the
 [GitHub issues page](https://github.com/Ayaan-M-Khan/RunFex/issues), which is
 **public**, so don't post private information.
-
-## For the owner to decide, with a lawyer
-
-- Whether to keep this as notes, or have terms people must accept. Terms for the
-  software itself could conflict with keeping it simply MIT.
-- Who the responsible person or organization is, and a contact.
-- Whether to name a governing law or a place for disputes. None is named here.
-- Whether consumer law where users live needs different wording.
-- Whether to set a minimum age.

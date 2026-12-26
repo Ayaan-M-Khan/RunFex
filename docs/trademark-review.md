@@ -1,13 +1,13 @@
 # Name, logo and provider branding
 
-A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0. It is an engineering review, not legal advice and not a trademark clearance search. **Nothing here means that the name RunFex is free to use or can be registered.** The official databases could not be read (see [What could not be checked](#what-could-not-be-checked)), so conflicts may exist that this page misses.
+A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0, with the corrections made since marked. It is an engineering review, not legal advice and not a trademark clearance search. **Nothing here means that the name RunFex is free to use or can be registered.** The official databases could not be read (see [What could not be checked](#what-could-not-be-checked)), so conflicts may exist that this page misses.
 
 ## In short
 
 - No other product, package or trademark called RunFex, Run Fex or Run-Fex turned up in the places that could be searched.
 - Two similar names deserve a lawyer's attention: **runx**, an open-source runtime for AI agents that also runs on Windows, and **RUNFLEX**, a live US registration for treadmills.
 - The logo didn't closely resemble any of 7,303 pictures of known brands and symbols it was compared with.
-- Product names are used to identify services, with initials instead of logos. A few places need correcting, mostly around Google's "G".
+- Product names are used to identify services, with initials instead of logos. A few places needed correcting, mostly around Google's "G"; that is done.
 
 ## How names are compared
 
@@ -120,9 +120,9 @@ The rules come from the provider reviews made for this audit on the same date. M
 | --- | --- | --- | --- |
 | Anthropic: Claude, Claude Code | You may say a product runs Claude Code. Not in your own product name, and nothing that suggests endorsement. The [Trademark Guidelines](https://www.anthropic.com/legal/trademark-guidelines) (1 August 2024) ask for approval before any use of its marks | Plain names. Initials "CC" and "An" | Fits plain identification. How that sits with the approval rule is an open question |
 | OpenAI: ChatGPT, Codex | [Not in your name, logo or slogan](https://openai.com/brand/). No suggestion of sponsorship. Factual descriptions are fine | Plain names. "Cx" and "OA" | Fits |
-| Google: Gemini, Antigravity, Google sign-in | Approved [button wordings](https://developers.google.com/identity/branding-guidelines). The "G" keeps its colours and shape | Plain names, "Ge" and "Ag". The "G" on four buttons and one card | **Needs correcting** |
+| Google: Gemini, Antigravity, Google sign-in | Approved [button wordings](https://developers.google.com/identity/branding-guidelines). The "G" keeps its colours and shape | Plain names, "Ge" and "Ag". 1.34.0 had the "G" on four buttons and one card. Now it is only on the two "Continue with Google" buttons | Corrected |
 | GitHub: Copilot | Don't suggest affiliation or endorsement | Plain names. "GH". No Octocat or mark | Fits |
-| Cursor | Renamed Grok Build on 30 November 2026 | "Cursor", "Cu" | Fits. The name is out of date |
+| Cursor | Renamed Grok Build on 30 November 2026 | "Cursor", "Cu"; the README and About page give the new name | Fits |
 | Perplexity | Name and logo are its trademarks | Plain name | Fits |
 
 ### Item by item
@@ -134,7 +134,7 @@ The rules come from the provider reviews made for this audit on the same date. M
 | Initials | Two-letter labels made for RunFex. The app and README say they aren't logos |
 | Four-pointed spark | RunFex's icon for its own Automatic mode and daily summary. It resembles Google's Gemini star (0.92 in the icon comparison), as many AI apps' icons do. Don't use it to mean Gemini |
 | "G" icon | See the corrections |
-| README | Names are used to say what connects. Its badges are RunFex's own. The not-affiliated note is near the end; one sentence near the provider table would help |
+| README | Names are used to say what connects. Its badges are RunFex's own. The not-affiliated note is near the end, and one sentence now stands by the provider table |
 | Screenshots | Four of nine opened. Names and initials only, demo data, no provider logos |
 | Installer | `productName`, shortcut and file name say RunFex. No provider names in the settings. `Meridian.exe` stays for compatibility |
 | Repository description and topics | The description names no provider. Topics such as `claude-code` and `gemini` describe what it works with |
@@ -142,13 +142,13 @@ The rules come from the provider reviews made for this audit on the same date. M
 
 ### The overall look
 
-`docs/design.md` says RunFex should have "the quiet focus of the Claude terminal". Since 1.33.3 the app has warm paper and charcoal colours, serif headings and serif replies. One background, `#faf9f5`, equals the light colour in Anthropic's published brand guidelines. Anthropic's trademark page doesn't mention look and feel.
+`docs/design.md` used to say RunFex should have "the quiet focus of the Claude terminal"; it now describes the look in RunFex's own terms. Since 1.33.3 the app has warm paper and charcoal colours, serif headings and serif replies. One background, `#faf9f5`, equals the light colour in Anthropic's published brand guidelines. Anthropic's trademark page doesn't mention look and feel.
 
-RunFex has its own name, mark, accent colour and layout, and a colour or a serif font alone is rarely anyone's property. Still, a look close to a provider's own app, in a product that works with that provider, could add to an impression that the two are linked. **Potential, low to medium, and a design choice for the owner.** Easy steps: change that one colour, and describe the design in RunFex's own terms.
+RunFex has its own name, mark, accent colour and layout, and a colour or a serif font alone is rarely anyone's property. Still, a look close to a provider's own app, in a product that works with that provider, could add to an impression that the two are linked. **Potential, low to medium, and a design choice for the owner.** An easy step left: change that one colour.
 
 ## Corrections suggested
 
-None is applied by this document. G and C numbers refer to the provider reviews made for this audit.
+Numbers 1 to 8 are applied. Number 9 is not: it is the owner's choice. G and C numbers refer to the provider reviews made for this audit.
 
 | # | Where | Change | Why |
 | --- | --- | --- | --- |
@@ -172,8 +172,4 @@ None is applied by this document. G and C numbers refer to the provider reviews 
 
 ## Needs professional legal review
 
-1. A full clearance search for RunFex in classes 9 and 42, before spending on the brand, selling it or applying to register it.
-2. The risk from **runx**, RUNFLEX, Runflow and runfix.
-3. Whether to register the name or logo, where, and in whose name.
-4. Whether plain identification of Claude needs Anthropic's approval under its guidelines.
-5. Whether the look of the app raises a concern.
+See [legal-review-questions.md](legal-review-questions.md), which gathers them from every document.

@@ -55,10 +55,9 @@ Keeping the client yours avoids the third row, and nobody's sign-in depends on o
 
 ## Open questions
 
-- Google's API Services User Data Policy applies whether or not an app is verified. How it works for an app with one user needs clarification.
-- Does Google mind many private clients sharing the name of a public product?
-- Google offers a "Personal" audience for apps only their owner uses. Whether a new project with a desktop client can choose it was not checked.
-- Google's advice on unlinking and revoking was not read.
+See [legal-review-questions.md](legal-review-questions.md), which gathers them from every document.
+
+Google's advice on unlinking and revoking was not read.
 
 ## Sources
 

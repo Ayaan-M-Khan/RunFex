@@ -37,7 +37,7 @@ analytics, offered support that receives user data, or targeted children.
 | --- | --- | --- | --- |
 | Does the GDPR or UK GDPR reach someone outside the EU or UK? | Offering goods or services to people there, paid or not, or monitoring their behaviour there (Article 3(2)) | A public download alone may or may not count as an offer. Needs a lawyer | [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng), [UK GDPR, chapter I](https://www.legislation.gov.uk/eur/2016/679/chapter/I) |
 | The household exemption | Processing by a natural person in a purely personal or household activity is outside the GDPR (Article 2(2)(c), recital 18). The UK text has an equivalent in Article 2(2)(a) | This can cover a person using RunFex for private purposes. It doesn't cover work use, and it exempts that person, not a provider who processes the data | As above |
-| Who is the controller? | Whoever decides, alone or with others, the purposes and means of the processing (Article 4(7)) | For data on a user's computer, the user or their employer looks like the likelier controller, since the project never has the data. Defaults the project picks, such as the daily summary, usage stats and the dictionary download, are a point to raise. Providers may be controllers or processors under their own terms | As above |
+| Who is the controller? | Whoever decides, alone or with others, the purposes and means of the processing (Article 4(7)) | For data on a user's computer, the user or their employer looks like the likelier controller, since the project never has the data. Defaults the project picks are a point to raise: usage stats to the user's own runner, the dictionary download, and the daily summary, which waits until the user presses OK on a notice. Providers may be controllers or processors under their own terms | As above |
 | Issues and other contact on GitHub | Names and messages people post are personal data | The project does see these. Ask whether anything is needed beyond GitHub's own policy | [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) |
 
 A business that uses RunFex for work must look at its own duties, including its
@@ -45,23 +45,7 @@ agreements with each AI provider.
 
 ## Needs professional legal review
 
-1. Does distributing free, open-source software make the owner subject to
-   section 5 of the FTC Act for statements in the README and the app?
-2. Is the owner a controller for anything, given that the project receives no app
-   data but chooses defaults that send data to third parties?
-3. Does offering a download worldwide count as offering a service to people in the
-   EU or UK? If so, what follows, such as naming a representative?
-4. Should usage stats and the AI-written daily summary be off until the user
-   agrees?
-5. Is RunFex an "online service" under COPPA, and is a minimum age useful?
-6. California's Digital Age Assurance Act (AB 1043) is due to take effect on
-   1 January 2027, and is reported to have been amended in 2026. Does it reach an
-   app downloaded from GitHub, and is open-source software excluded? The official
-   text couldn't be read for this review, so this comes from a
-   [secondary source](https://en.wikipedia.org/wiki/California_Digital_Age_Assurance_Act)
-   and must be checked.
-7. Do consumer protection laws where users live limit what the drafts of
-   [PRIVACY.md](../PRIVACY.md) and [TERMS.md](../TERMS.md) can say?
+See [legal-review-questions.md](legal-review-questions.md), which gathers them from every document.
 
 ## How this was checked
 

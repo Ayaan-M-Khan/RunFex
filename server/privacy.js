@@ -17,14 +17,14 @@ export const RETENTION_CHOICES = [0, 30, 90, 180, 365];
 export const DATA_FLOWS = [
   {
     to: 'The AI you use (Anthropic, OpenAI, Google, GitHub or Anysphere)',
-    what: 'Your chat messages and the text files you attach to them, task instructions, automation prompts, your standing instructions, and the dashboard data the AI asks for to answer: tool names, usage, spending, tasks and their results. That can include the names of sessions from your other AI apps, which may be the first message you typed there. With a folder, also the files in it that the AI opens.',
+    what: 'Your chat messages, the earlier ones in the same chat and the text files you attach to them, task instructions, automation prompts, your standing instructions, and the dashboard data the AI asks for to answer: tool names, usage, spending, tasks and their results. That can include the names of sessions from your other AI apps, which may be the first message you typed there. With a folder, also the files in it that the AI opens.',
     when: 'When you chat, start a task, or an automation runs. Ask all sends the same request to every connected AI, up to six, and an AI team shares one job between several. On Automatic, RunFex picks which AI gets a request.',
-    terms: 'Under your own account with that provider, and its terms and privacy policy. With an API key for Claude, the request also says which system and Node.js version sent it. If you allow web search, Anthropic runs the searches.',
+    terms: 'Under your own account with that provider, and its terms and privacy policy. With an API key for Claude, the request also says which system and Node.js version sent it. If you allow web search, Anthropic runs the searches. GitHub Copilot and Cursor pass requests on to the company whose model they use.',
   },
   {
     to: 'The same AI, for the daily summary',
     what: 'Your tools’ names, status, error messages, spending and budgets, and the names of running, upcoming and failed tasks and sessions.',
-    when: 'On its own, every 6 hours unless you change that, while RunFex runs and an AI is ready. It starts once you press OK on the notice about what leaves this computer.',
+    when: 'On its own, every 6 hours unless you change that, while RunFex runs and an AI is ready. It starts once you press OK or Continue on the notice about what leaves this computer.',
     terms: 'Turn off “Write the daily summary with AI” there or in Settings to build it here without an AI.',
   },
   {
@@ -36,13 +36,13 @@ export const DATA_FLOWS = [
   {
     to: 'Usage APIs (Anthropic Admin, OpenAI Admin)',
     what: 'Your API key and the dates to report on, to read your organisation’s usage and costs. Anthropic is also told it’s RunFex asking, and which version.',
-    when: 'On each sync, only for tools you connected with a key.',
+    when: 'On each sync, only for tools you connected with a key, and when you check one in Diagnostics. Checking a Claude API key there asks Anthropic which models it can use, and sends none of your work.',
     terms: 'RunFex only reads from them. Keys are encrypted on this computer.',
   },
   {
     to: 'Your Cloud Runner (your app in Google AI Studio), if you connect it',
     what: 'Its access key (one you created there, or one it made when you signed in to it from RunFex), to read your jobs and their token counts. With cloud sync on, also an encrypted copy of what a backup file holds, which only your passphrase opens. The passphrase never leaves this computer. With usage stats on, a summary of counts for the runner’s Overview page: tokens and requests per AI app, runs and how they went, the kinds of things you asked for, each AI app’s connection status and whether backups are working, under this computer’s name. Never prompts, answers, task, project or folder names, files or keys.',
-    when: 'On each sync of API tools, only if you connected it. With cloud sync on, a couple of minutes after you change something, at most once an hour for anything else, when the app quits or updates if something changed, and when you back up or restore. Usage stats: every 10 minutes when they changed and every 20 minutes otherwise, while the app runs. Signing in sends it this computer’s name, shown on the runner’s Allow page and its key list.',
+    when: 'On each sync of API tools, only if you connected it. With cloud sync on, a couple of minutes after you change something, at most once an hour for anything else, when the app quits or updates if something changed, when you back up or restore, and once a day to check the copy is still there. Usage stats: every 10 minutes when they changed and every 20 minutes otherwise, while the app runs. Signing in sends it this computer’s name, shown on the runner’s Allow page and its key list.',
     terms: 'The key is encrypted on this computer; revoke it in the runner to cut RunFex off. The runner keeps the newest five copies and one a day for the week before in its Google Cloud project, and can’t read them. Usage stats are on once you connect a runner: turning them off in Settings → Cloud sync also takes this computer’s off the runner, and you can remove any computer’s stats on the runner’s Overview page.',
   },
   {
@@ -68,6 +68,12 @@ export const DATA_FLOWS = [
     what: 'Scripts can report tasks and usage to RunFex with an ingest token; nothing is sent to them. A check command you set for a folder, and git work you ask for, can use the network in their own way: a push sends your commits to that repository’s host.',
     when: 'When they call RunFex, or when you run work that uses them.',
     terms: 'Each token works for one tool and can be replaced at any time.',
+  },
+  {
+    to: 'Nowhere by itself: backups, recovery points and the diagnostics report',
+    what: 'Backups and recovery points stay in RunFex’s folder. A recovery point is a copy of the whole database, with your encrypted keys. The diagnostics report has versions, counts, connection states and errors, without your prompts, results, names, accounts, keys or folders.',
+    when: 'Backups when you make or schedule them; recovery points before a restore and before some updates. The report is copied only when you press Copy diagnostics.',
+    terms: 'Deleting work, or keeping it for less time, doesn’t change older copies: delete those in Settings → Backup. Delete everything removes them too. Errors in the report can hold something RunFex didn’t recognise, so read it before you share it.',
   },
 ];
 
@@ -105,7 +111,7 @@ export function dataInventory() {
 
 /**
  * Deletes finished tasks, conversations, alerts, activity and routing notes older than `days`. Usage totals (numbers
- * per day, no content) are kept for the charts. Running, queued and scheduled tasks, and tasks and
+ * per day, no content) are kept for the charts. Backups and recovery points made earlier aren't changed. Running, queued and scheduled tasks, and tasks and
  * conversations you pinned, are never touched.
  */
 export function pruneOldData(days, now = Date.now()) {
