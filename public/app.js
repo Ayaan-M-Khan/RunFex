@@ -4,6 +4,8 @@ import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
 import { createAbout } from './features/about.js';
+import { billing, methodName } from './features/billing.js';
+import { forgetAll, forgetPersonal } from './features/stored.js';
 import { createDisclosure } from './features/disclosure.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
@@ -136,7 +138,7 @@ const NOTIFY_LABELS = {
   digest: ['Your week', 'Monday mornings: how last week went, in figures'],
 };
 const HUE = { Anthropic: 'clay', OpenAI: 'mint', Google: 'blue', GitHub: 'slate', Anysphere: 'slate', 'Perplexity AI': 'teal', 'Your own': 'violet', 'RunFex': 'brand', 'Meridian': 'brand' };
-const KIND_LABEL = { local: 'Your account, no API key', api: 'API key', manual: 'Tracked manually', builtin: 'Built in' };
+const KIND_LABEL = { local: 'App on this computer', api: 'API key', manual: 'Tracked manually', builtin: 'Built in' };
 
 /** Task filters you can land on (taskGroups). */
 const TASK_FILTERS = ['all', 'pinned', 'running', 'upcoming', 'completed', 'failed', 'team', 'sessions', 'torate', 'notgood'];
@@ -836,7 +838,7 @@ function accountLine(t) {
   if (t.kind !== 'local') return null;
   if (t.status === 'missing') return `${t.adapter_name} isn’t installed on this computer`;
   if (!a) return t.status === 'signin' ? `Not signed in to your ${t.account_kind ?? 'account'}` : null;
-  const who = a.email || a.user ? `Signed in as ${a.email ?? a.user}` : `Signed in${a.method ? ` with ${a.method}` : ''}`;
+  const who = a.email || a.user ? `Signed in as ${a.email ?? a.user}` : `Signed in${a.method ? ` with ${methodName(a.method)}` : ''}`;
   return `${who}${a.plan ? ` · ${cap1(a.plan)} plan` : ''}`;
 }
 
@@ -844,7 +846,7 @@ function accountLine(t) {
 function accountWho(t) {
   const a = t.kind === 'local' && t.status !== 'missing' && t.status !== 'signin' ? t.account : null;
   if (!a) return null;
-  return [a.email ?? a.user ?? (a.method && `with ${a.method}`), a.plan && `${cap1(a.plan)} plan`].filter(Boolean).join(' · ') || null;
+  return [a.email ?? a.user ?? (a.method && `with ${methodName(a.method)}`), a.plan && `${cap1(a.plan)} plan`].filter(Boolean).join(' · ') || null;
 }
 
 function capShort(key, level) {
@@ -1037,7 +1039,7 @@ function connectPrompt(d) {
   if (!buttons.length) buttons.push('<button class="btn" data-action="add-tool">Connect an AI app</button>');
   const why = pending.length ? ` ${pending.map((e) => e.reason).join(' ')}` : '';
   return `<div class="hero-connect">
-    <p>Sign in to Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor with your own account to ask questions and run tasks from here. No API key needed.${esc(why)}</p>
+    <p>Connect Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor, already signed in on this computer, to ask questions and run tasks from here.${esc(why)}</p>
     <div class="form-actions">${buttons.join('')}<a class="btn ghost" href="#settings">Use an API key instead</a></div></div>`;
 }
 
@@ -1512,7 +1514,7 @@ const VIEWS = {
           ${pill(st.cls, st.label)}</div>
         <dl class="kv">
           <div><dt>Tokens this month</dt><dd class="${t.tokens_mtd == null ? 'na' : ''}">${or(fmtNum(t.tokens_mtd))}</dd></div>
-          <div><dt>Spend this month</dt><dd class="${t.cost_mtd == null ? 'na' : ''}">${or(fmtUsd(t.cost_mtd), t.kind === 'local' ? 'Included in plan' : 'Not available')}</dd></div>
+          <div><dt>Spend this month</dt><dd class="${t.cost_mtd == null ? 'na' : ''}">${or(fmtUsd(t.cost_mtd), { plan: 'Included in plan', use: 'Billed per use' }[billing(t)] ?? 'Not available')}</dd></div>
         </dl>
         ${t.budget_usd ? `<div class="meter flat"><div class="meter-top"><span class="muted">Monthly budget</span><b>${t.budget_pct == null ? '<span class="faint">No cost data</span>' : `${esc(fmtPct(t.budget_pct))} of ${esc(fmtUsd(t.budget_usd))}`}</b></div>${bar(t.budget_pct ?? 0, barCls(t.budget_pct ?? 0, warnAt))}</div>` : ''}
         ${activity ? `<div class="tool-activity">${activity}</div>` : ''}
@@ -1542,7 +1544,7 @@ const VIEWS = {
 
     const actions = [];
     if (!demo && engine?.ready) actions.push(`<button class="btn primary" data-action="chat-with" data-engine="${engine.id}">${ICON.chat}Chat with ${esc(engine.label)}</button>`);
-    if (!demo && t.kind === 'local' && t.status === 'signin') actions.push(`<button class="btn primary" data-action="local-login" data-id="${esc(t.adapter)}">${ICON.signin}Sign in with your ${esc(t.account_kind ?? 'account')}</button>`);
+    if (!demo && t.kind === 'local' && t.status === 'signin') actions.push(`<button class="btn primary" data-action="local-login" data-id="${esc(t.adapter)}">${ICON.signin}Open ${esc(t.adapter_name)}’s sign-in</button>`);
     if (!demo && t.kind === 'local' && t.status === 'missing') actions.push(`<button class="btn primary" data-action="local-install" data-id="${esc(t.adapter)}">${ICON.download}Install ${esc(t.adapter_name)}</button>`);
     if (!demo && t.kind === 'local') actions.push(`<button class="btn" data-action="local-check" data-id="${esc(t.adapter)}">${ICON.refresh}Check again</button>`);
     if (!demo && t.kind === 'api') actions.push(`<button class="btn" data-action="sync" data-id="${t.id}">${ICON.refresh}Sync now</button>`);
@@ -1553,8 +1555,8 @@ const VIEWS = {
         <ol class="steps">
           <li class="${t.status !== 'missing' ? 'done' : 'now'}"><b>Install ${esc(t.adapter_name)}</b>
             <span>${t.status !== 'missing' ? `Installed${t.version ? ` (version ${esc(t.version)})` : ''}.` : `Run <code>${esc(t.cli?.install)}</code>, or choose Install and the app opens a window that does it.`}</span></li>
-          <li class="${t.status === 'signin' ? 'now' : t.status === 'missing' ? '' : 'done'}"><b>Sign in with your ${esc(t.account_kind ?? 'account')}</b>
-            <span>${esc(t.cli?.login_help ?? '')} No API key is needed.</span></li>
+          <li class="${t.status === 'signin' ? 'now' : t.status === 'missing' ? '' : 'done'}"><b>Sign in to ${esc(t.adapter_name)}</b>
+            <span>${esc(t.cli?.login_help ?? '')}</span></li>
           <li><b>Use it here</b><span>Its usage and sessions appear on this page, and the assistant can run through it.</span></li>
         </ol>
         ${waiting ? `<div class="callout info waiting"><span class="spin"></span>${waiting === 'install' ? 'Waiting for the install to finish. This page updates when it’s done.' : 'Waiting for you to finish signing in. This page updates when you’re signed in.'}</div>` : ''}
@@ -1585,7 +1587,7 @@ const VIEWS = {
         ${tile('Tokens this month', fmtNum(t.tokens_mtd), t.input_tokens_mtd != null ? `${fmtNum(t.input_tokens_mtd)} in · ${fmtNum(t.output_tokens_mtd)} out, plus cache` : 'Input, output and cache', { icon: 'bolt' })}
         ${tile('Tokens today', fmtNum(t.tokens_today), 'UTC day', { trend: series?.tokens.slice(-14) })}
         ${tile('Requests this month', t.requests_mtd?.toLocaleString() ?? null, t.kind === 'local' ? 'Model responses in its logs' : 'Where the tool reports them')}
-        ${tile('Spend this month', fmtUsd(t.cost_mtd), t.budget_usd ? `Budget ${fmtUsd(t.budget_usd)}${t.budget_pct != null ? ` · ${fmtPct(t.budget_pct)} used` : ''}` : t.kind === 'local' ? 'Plan usage isn’t priced per token' : 'No budget set', { na: t.kind === 'local' ? 'Included in plan' : 'Not reported', cls: t.budget_pct == null ? '' : barCls(t.budget_pct, warnAt) })}
+        ${tile('Spend this month', fmtUsd(t.cost_mtd), t.budget_usd ? `Budget ${fmtUsd(t.budget_usd)}${t.budget_pct != null ? ` · ${fmtPct(t.budget_pct)} used` : ''}` : { plan: 'Plan usage isn’t priced per token', use: 'Billed to your API key or cloud account' }[billing(t)] ?? 'No budget set', { na: { plan: 'Included in plan', use: 'Billed per use' }[billing(t)] ?? 'Not reported', cls: t.budget_pct == null ? '' : barCls(t.budget_pct, warnAt) })}
         ${tile(t.kind === 'local' ? 'Live sessions' : 'Running tasks', t.kind === 'local' ? t.sessions_running : tasks.filter((x) => x.status === 'running').length, t.last_activity_at ? `Last active ${rel(t.last_activity_at)}` : 'No activity yet', { icon: 'play' })}
       </div>
 
@@ -1630,7 +1632,7 @@ const VIEWS = {
     const synced = d.tools.filter((t) => t.can_sync && t.enabled);
     const rows = d.tools.filter((t) => t.enabled).map((t) => `<tr>
       <td><a class="cell-tool" href="#tool-${t.id}">${logo(t, 'xs')}<span><b>${esc(t.name)}</b>${t.adapter_name && t.adapter_name !== t.name ? `<span class="faint small block">${esc(t.adapter_name)}</span>` : ''}</span></a></td>
-      <td class="r ${t.cost_mtd == null ? 'na' : ''}">${or(fmtUsd(t.cost_mtd), t.kind === 'local' ? 'In plan' : '—')}</td>
+      <td class="r ${t.cost_mtd == null ? 'na' : ''}">${or(fmtUsd(t.cost_mtd), { plan: 'In plan', use: 'Per use' }[billing(t)] ?? '—')}</td>
       <td class="r ${t.tokens_mtd == null ? 'na' : ''}">${or(fmtNum(t.tokens_mtd), '—')}</td>
       <td class="r ${t.input_tokens_mtd == null ? 'na' : ''}">${or(fmtNum(t.input_tokens_mtd), '—')}</td>
       <td class="r ${t.output_tokens_mtd == null ? 'na' : ''}">${or(fmtNum(t.output_tokens_mtd), '—')}</td>
@@ -1655,11 +1657,11 @@ const VIEWS = {
         <section class="card"><div class="card-head"><h3>Daily tokens</h3><span class="aside">Last 30 days</span></div>
           ${hasSeries ? '<div class="chart"><canvas id="ch-tokens" aria-label="Daily tokens by tool"></canvas></div><div class="legend" id="lg-tokens"></div>' : emptyBlock('No usage data yet', 'Token counts appear for tools that report them.')}</section>
         <section class="card"><div class="card-head"><h3>Daily spend</h3><span class="aside">Last 30 days</span></div>
-          ${hasCost ? '<div class="chart"><canvas id="ch-cost" aria-label="Daily spend by tool"></canvas></div><div class="legend" id="lg-cost"></div>' : emptyBlock('No cost data yet', 'Spend appears for API tools and tools you log costs for. Apps signed in with your account are included in your plan.')}</section>
+          ${hasCost ? '<div class="chart"><canvas id="ch-cost" aria-label="Daily spend by tool"></canvas></div><div class="legend" id="lg-cost"></div>' : emptyBlock('No cost data yet', 'Spend appears for API tools and tools you log costs for. AI apps on this computer don’t report theirs.')}</section>
       </div>
       <section class="card"><div class="card-head"><h3>By tool</h3><span class="aside">This month</span></div>
         ${rows ? `<div class="table-wrap"><table><thead><tr><th>Tool</th><th class="r">Spend</th><th class="r">Tokens</th><th class="r">Input</th><th class="r">Output</th><th class="r">Requests</th><th>Budget</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table></div>` : emptyBlock('No tools yet', 'Add a tool to see its usage.')}
-        <p class="fine">A dash means the tool does not report that figure. It is not zero. “In plan” means usage counts toward your subscription instead of being billed per token.</p></section>
+        <p class="fine">A dash means the tool does not report that figure. It is not zero. “In plan” means usage counts toward your subscription instead of being billed per token. “Per use” means that app is signed in with an API key or cloud account, which bills you for it.</p></section>
       <section class="card"><div class="card-head"><h3>By model</h3><span class="aside">This month</span></div>
         ${models ? `<div class="table-wrap"><table><thead><tr><th>Model</th><th class="r">Tokens</th><th class="r">Spend</th><th class="r">Requests</th></tr></thead><tbody>${models}</tbody></table></div>` : emptyBlock('No model data', 'Per-model figures come from API tools and AI apps on this computer.')}
         <p class="fine">OpenAI reports cost per day without a model split, so its models show tokens but no spend.</p></section>
@@ -1959,9 +1961,9 @@ const VIEWS = {
       google = `<p class="muted small">Your Google client is set up (${esc(g.client_id.slice(0, 14))}…). Now link the Google account you’ll sign in with. Google’s page opens in your browser.</p>
         ${S.secLinking ? '<div class="si-wait"><span class="spin"></span><span>Waiting for Google in your browser…</span><button class="btn small ghost" data-action="sec-link-cancel">Cancel</button></div>'
           : S.secForm === 'link' ? `<form class="form sec-inline" data-form="google-link"><div class="form-row">${pwField('gl-pass', 'password', 'Your password', 'current-password')}</div>
-          <div class="form-actions"><button class="btn google-btn" type="submit">${GOOGLE_G}<span>Continue to Google</span></button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div>
+          <div class="form-actions"><button class="btn google-btn" type="submit">${GOOGLE_G}<span>Continue with Google</span></button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div>
           <p class="faint small">A linked Google account can sign you in and set a new password, so linking one needs your password.</p><div class="error-text" data-error></div></form>`
-          : `<div class="form-actions"><button class="btn google-btn" data-action="sec-form" data-form-name="link">${GOOGLE_G}<span>Link a Google account</span></button><button class="btn ghost" data-action="sec-form" data-form-name="remove-client">Remove client</button></div>`}
+          : `<div class="form-actions"><button class="btn" data-action="sec-form" data-form-name="link">Link a Google account</button><button class="btn ghost" data-action="sec-form" data-form-name="remove-client">Remove client</button></div>`}
         ${S.secForm === 'remove-client' && !S.secLinking ? `<form class="form sec-inline" data-form="google-remove-client"><div class="form-row">${pwField('grc-pass', 'password', 'Your password', 'current-password')}</div>
           <div class="form-actions"><button class="btn danger" type="submit">Remove client</button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div><div class="error-text" data-error></div></form>` : ''}`;
     } else {
@@ -1970,7 +1972,7 @@ const VIEWS = {
           <div class="form-actions"><button class="btn danger" type="submit">Unlink</button><button class="btn ghost" type="button" data-action="sec-form" data-form-name="">Cancel</button></div><div class="error-text" data-error></div></form>`
           : '<div class="form-actions"><button class="btn" data-action="sec-form" data-form-name="unlink">Unlink</button></div>'}`;
     }
-    const googleCard = `<section class="card sec-card"><div class="card-head"><span class="sec-g">${GOOGLE_G}</span><h3>Sign in with Google</h3>${status(g.linked, 'Linked', g.configured ? 'Not linked' : 'Not set up')}</div>${google}</section>`;
+    const googleCard = `<section class="card sec-card"><div class="card-head"><h3>Sign in with Google</h3>${status(g.linked, 'Linked', g.configured ? 'Not linked' : 'Not set up')}</div>${google}</section>`;
 
     // Sessions
     const others = x.sessions.filter((t) => !t.current).length;
@@ -2071,7 +2073,7 @@ const VIEWS = {
       ${d.demo ? '<div class="callout warn">Settings are read-only while demo data is showing.</div>' : ''}
       <div class="grid-2">
         <section class="card span-2" id="set-assistant" tabindex="-1"><div class="card-head">${ICON.chat}<h3>Assistant</h3></div>
-          <p class="muted small">The chat, background tasks and the daily summary run through one AI. Apps signed in with your own account need no API key; their usage counts toward your plan.</p>
+          <p class="muted small">The chat, background tasks and the daily summary run through one AI. Apps on this computer use the sign-in you set up in them. On a plan, their usage counts toward it.</p>
           <div class="engine-list" role="radiogroup" aria-label="Which AI the assistant uses">
             <label class="engine-opt ${st.assistant_engine === 'auto' ? 'on' : ''}"><input type="radio" name="engine" value="auto" data-action-change="set-engine" ${st.assistant_engine === 'auto' ? 'checked' : ''} ${dis}>
               <span class="logo sm hue-brand">${ICON.spark}</span><span class="min0"><b>Automatic</b><span class="faint small block">Each request goes to the AI best suited to it, using your plans first. Details in Smart routing below.</span></span></label>
@@ -2648,7 +2650,7 @@ function runnerLinkBlock(c, d, { again = false } = {}) {
   }
   return `<form class="cloud-form" data-form="runner-link">
     <div class="field"><label for="rl-addr">Your runner’s address</label><input class="input" id="rl-addr" name="runner" value="${esc(c.runner_address ?? '')}" placeholder="your-runner.ai.studio" maxlength="300" required spellcheck="false" autocomplete="off"></div>
-    <div class="form-actions"><button class="btn google-btn" type="submit" ${dis}>${GOOGLE_G}<span>${again ? 'Sign in with Google again' : 'Sign in with Google'}</span></button>${again ? '' : `<button class="btn ghost" type="button" data-action="add-tool" ${dis}>Use an access key instead</button>`}</div>
+    <div class="form-actions"><button class="btn primary" type="submit" ${dis}>${again ? 'Sign in to your runner again' : 'Sign in to your runner'}</button>${again ? '' : `<button class="btn ghost" type="button" data-action="add-tool" ${dis}>Use an access key instead</button>`}</div>
     <p class="fine">Your browser opens your runner. Sign in with Google there and allow RunFex on this computer, and RunFex connects by itself: there’s no key to copy. The address is the one your browser shows on the runner’s page.</p>
     ${S.runnerLinkError ? `<div class="error-text">${esc(S.runnerLinkError)}</div>` : ''}<div class="error-text" data-error></div>
   </form>`;
@@ -4602,7 +4604,7 @@ function renderAdd() {
       return `<div class="cat-item local">${logo({ ...c, adapter: c.id })}<div class="min0"><div class="cat-top"><b>${esc(c.name)}</b> <span class="faint small">${esc(c.account)}</span>${state}</div><p>${esc(c.description.replace(' No API key.', ''))}</p></div>${action}</div>`;
     };
     openPanel('Connect a tool', `
-      <div class="section"><h4>${ICON.signin} Sign in with your account · no API key</h4><div class="catalog">${S.catalog ? S.catalog.filter((c) => c.kind === 'local').map(localItem).join('') : '<div class="faint small"><span class="spin"></span> Loading…</div>'}</div>
+      <div class="section"><h4>${ICON.signin} Use an AI app on this computer</h4><div class="catalog">${S.catalog ? S.catalog.filter((c) => c.kind === 'local').map(localItem).join('') : '<div class="faint small"><span class="spin"></span> Loading…</div>'}</div>
         <p class="fine">These use the app on this computer and the account it’s signed in with. If one isn’t installed or signed in yet, connect it anyway and its page walks you through it.</p></div>
       ${S.catalog ? `<div class="section"><h4>${ICON.key} Connect with an API key</h4><div class="catalog">${S.catalog.filter((c) => c.kind === 'api').map(item).join('')}</div></div>
       <div class="section"><h4>${ICON.pencil} Track without a connection</h4><div class="catalog">${S.catalog.filter((c) => c.kind === 'manual').map(item).join('')}</div></div>` : ''}`, { center: true, wide: true });
@@ -4827,7 +4829,7 @@ const FORMS = {
     clearTimeout(S.timer);
     S.user = null;
     S.data = null;
-    writeStore(LAST_USER, null); // the account is gone, so the sign-in page doesn't greet it
+    forgetAll(); // the account is gone, and so is what this window remembered: who signed in, open projects, what you typed
     location.replace(r.setup_code ? `/?setup=${encodeURIComponent(r.setup_code)}` : '/');
   },
   async 'follow-up'(fd, form) {
@@ -6141,9 +6143,7 @@ const ACTIONS = {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
     S.user = null;
     S.data = null;
-    // Which projects were open names your folders: the next person to sign in here starts fresh.
-    writeStore('acc-proj-open', null);
-    writeStore('acc-prompts', null); // and what you typed in the command bar
+    forgetPersonal(); // which projects were open and what you typed in the command bar
     S.prompts = null;
     S.projectOpen = null;
     S.projects = null;

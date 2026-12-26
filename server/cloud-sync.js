@@ -156,7 +156,7 @@ async function call(conn, method, path = '', body) {
   } catch {
     throw passing(new HttpError(424, `Couldn’t reach the runner at ${conn.host}. Check that it’s published, then try again.`));
   }
-  if (res.status === 401 || res.status === 403) throw new HttpError(424, 'The runner refused the access key. Sign in to it again with Google here, or add a new key on the Cloud Runner tool’s page.');
+  if (res.status === 401 || res.status === 403) throw new HttpError(424, 'The runner refused the access key. Sign in to your runner again here, or add a new key on the Cloud Runner tool’s page.');
   if (res.status === 404) throw path ? new HttpError(404, 'That backup is no longer in the cloud.') : new HttpError(424, REPUBLISH);
   if (res.status === 413) throw new HttpError(424, 'Your data is too large for the runner to keep (over 16 MB once compressed).');
   if (res.status === 429) throw passing(new HttpError(424, 'The runner is limiting requests right now. RunFex tries again shortly.'));

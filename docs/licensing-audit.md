@@ -12,7 +12,7 @@ RunFex itself is under the [MIT License](../LICENSE).
 - What electron-builder adds to the Windows installer: NSIS, its plug-ins, the installer script and `elevate.exe`.
 - Code copied inside packages, and `vendor/temp`.
 
-Not covered: the programs RunFex starts but does not ship (Claude Code, Codex, Antigravity and others), online services, trademarks, and the RunFex icon and name.
+Not covered: the programs RunFex starts but does not ship (Claude Code, Codex, Antigravity and others), online services, trademarks, and the RunFex icon and name. The providers' own terms are in [provider-compliance.md](provider-compliance.md), and Sign in with Google in [google-oauth.md](google-oauth.md).
 
 ## How it was done
 
