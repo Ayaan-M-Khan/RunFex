@@ -1,6 +1,6 @@
 # RunFex design: Graphite & Apricot
 
-RunFex should feel like a calm, native desktop app: the restraint of macOS apps and the quiet focus of the Claude terminal. It should not look like a template dashboard.
+RunFex should feel like a calm, native desktop app, restrained and quiet, with its own look. Don't copy another product's branding. It should not look like a template dashboard.
 
 ## Files
 
