@@ -677,3 +677,16 @@ test('backups bring reviews back to look at only, and leave open copies alone', 
   await R.discard(ws, { confirm: true });
   await connect();
 });
+
+test('the forms and the panel offer exactly the ways the server knows, and say what waits', async () => {
+  const { WAYS, reviewNote, reviewSig, wayText } = await import('../public/features/review.js');
+  const plural = (n, s) => `${n} ${s}${n === 1 ? '' : 's'}`;
+  assert.deepEqual(Object.keys(WAYS).sort(), ['direct', ...Object.keys(W.ISOLATION)].sort());
+  for (const [id, name] of Object.entries(W.ISOLATION)) assert.equal(WAYS[id][0], name);
+  assert.equal(wayText(null), null, 'a task that changes the folder directly keeps its own wording');
+  assert.match(wayText('branch', true), /team works in a separate copy on its own Git branch/);
+  assert.equal(reviewNote({ review: null }, { plural }), '');
+  assert.equal(reviewNote({ review: { id: null, state: 'open', pending: 3 } }, { plural }), '', 'one from a backup never asks for a decision');
+  assert.match(reviewNote({ review: { id: 'abc', state: 'open', pending: 1 } }, { plural }), /1 change to review/);
+  assert.notEqual(reviewSig({ review: { id: 'a', state: 'open', pending: 2 } }), reviewSig({ review: { id: 'a', state: 'open', pending: 1 } }));
+});

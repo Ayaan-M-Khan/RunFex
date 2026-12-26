@@ -48,7 +48,7 @@ export function createReview(h) {
   const callout = (kind, html) => `<div class="callout ${kind}">${kind === 'info' ? ICON.info : ICON.warn}<div class="min0">${html}</div></div>`;
 
   // ── One file ──
-  const mark = (end) => (end === '\r\n' ? 'CRLF' : end === '\n' ? 'LF' : end === '' ? 'no line end' : 'CR');
+  const mark = (end) => (end === 'crlf' ? 'CRLF' : end === 'lf' ? 'LF' : 'no line break');
   function lines(hunk) {
     const mixed = new Set(hunk.lines.map((l) => l[2])).size > 1; // say it only where line ends are part of the change
     return hunk.lines.map(([op, text, end]) => `<span class="${op === '+' ? 'da' : op === '-' ? 'dd' : ''}">${esc(op + text)}${mixed ? `<i class="rv-end"> ${mark(end)}</i>` : ''}</span>`).join('')
@@ -156,6 +156,7 @@ export function createReview(h) {
     const who = d.task ? `${esc(d.task.by)} made these changes${cur.taskId ? '' : ` in “${esc(d.task.name)}”`}` : `An AI made these changes in “${esc(d.name ?? 'a task that’s no longer here')}”`;
     const notes = [
       d.blocked ? callout('warn', `<b>These can’t be applied.</b> ${esc(d.blocked)}`) : '',
+      d.commit ? callout('info', `<b>Kept on <code>${esc(d.branch)}</code></b> (${esc(d.commit.slice(0, 8))}). Nothing was pushed or merged.${files.length ? ' What’s still listed here isn’t on it.' : ''}`) : '',
       d.task?.status === 'failed' ? callout('warn', 'The task didn’t finish, so these changes may be incomplete.') : '',
       d.partial ? callout('warn', 'Part of the separate copy couldn’t be read, so this list may be incomplete.') : '',
       d.plain_why ? callout('info', `This is a plain copy, not a Git one. ${esc(d.plain_why)}`) : '',
@@ -172,12 +173,12 @@ export function createReview(h) {
       ? `<div class="callout err inline rv-ask" role="group" aria-label="Discard"><span class="grow">${files.length ? `Throw away the changes to ${plural(files.length, 'file')} and delete the separate copy?` : 'Delete the separate copy?'} It can’t be undone.</span><button class="btn small danger" data-action="rv-discard">Discard</button><button class="btn small ghost" data-action="rv-cancel">Keep</button></div>`
       : ask === 'finish' ? `<div class="callout err inline rv-ask" role="group" aria-label="Finish the review"><span class="grow">The copy still holds files that weren’t part of the review. Delete them with it?</span><button class="btn small danger" data-action="rv-finish" data-sure="1">Delete and finish</button><button class="btn small ghost" data-action="rv-cancel">Keep</button></div>`
         : `<div class="form-actions rv-ways">${!files.length ? `<button class="btn small primary" data-action="rv-finish">Finish review</button>` : ''}
-          ${git ? `<button class="btn small ghost" data-action="rv-branch" title="Commits the changes to ${esc(d.branch)}. Your own branch isn’t touched.">Keep as a branch</button>` : ''}
+          ${git && !(d.commit && files.every((f) => f.secret)) ? `<button class="btn small ghost" data-action="rv-branch" title="Commits the changes to ${esc(d.branch)}. Your own branch isn’t touched.">Keep as a branch</button>` : ''}
           ${files.length ? `<button class="btn small ghost" data-action="rv-patch">${ICON.download}Save as patch</button>` : ''}
           ${S.data.desktop_app && d.copy ? `<button class="btn small ghost" data-action="rv-open">${ICON.folder}Open the separate folder</button>` : ''}
           <button class="btn small ghost" data-action="rv-ask" data-what="discard">${ICON.trash}Discard…</button></div>`;
     return wrap('Review the changes', files.length ? `${plural(files.length, 'file')} waiting` : 'All decided', `
-      <p class="chg-sum">${files.length ? `<b>${plural(files.length, 'file')} · ${counts(added, removed)}</b> ` : ''}<span class="muted small">${files.length ? `${who} in a separate copy. Nothing is in <code>${esc(d.folder)}</code> until you accept it.` : d.decided.length ? 'Every file is decided. Finishing removes the separate copy; until then you can undo what you rejected.' : 'There are no changes to files here.'}</span></p>
+      <p class="chg-sum">${files.length ? `<b>${plural(files.length, 'file')}${files.some((f) => f.added != null) ? ` · ${counts(added, removed)}` : ''}</b> ` : ''}<span class="muted small">${files.length ? `${who} in a separate copy. Nothing is in <code>${esc(d.folder)}</code> until you accept it.` : d.decided.length ? 'Every file is decided. Finishing removes the separate copy; until then you can undo what you rejected.' : 'There are no changes to files here.'}</span></p>
       ${git ? `<p class="faint small rv-branch">Branch <code>${esc(d.branch)}</code>, from ${d.detached ? 'the commit you had checked out' : `<code>${esc(d.from_branch)}</code>`}${d.included ? `, with ${plural(d.included, 'file')} you hadn’t committed` : ''}.</p>` : ''}
       ${notes}${bulk}${toolbar(files)}
       ${files.length ? `<ul class="chg-list">${files.map(row).join('')}</ul><p class="faint small rv-none" hidden>No file matches.</p>` : ''}
@@ -286,7 +287,12 @@ export function createReview(h) {
   }
 
   /** In a task's panel. What was read before shows at once, then what the server says now. */
-  const section = (t) => (t.review && !S.data.demo ? show(t.review.id, t.id) : '');
+  function section(t) {
+    if (S.data.demo) return '';
+    if (t.review) return show(t.review.id, t.id);
+    if (!['review', 'branch'].includes(t.isolation) || !['queued', 'running'].includes(t.status)) return '';
+    return `<div class="section changes review"><div class="chg-head"><h4>Separate copy</h4></div><p class="muted small">${t.status === 'queued' ? 'The AI will work' : 'The AI works'} in a separate copy${t.isolation === 'branch' ? ' on its own Git branch' : ''}. Your folder isn’t changed. When it’s done, you review its changes here.</p></div>`;
+  }
 
   /** A review whose task is gone opens by itself. */
   function openAlone(id) {
