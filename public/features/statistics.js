@@ -74,6 +74,8 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
   const table = (label, heads, rows) => `<div class="table-wrap" tabindex="0" role="region" aria-label="${esc(label)}"><table class="table-compact"><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table></div>`;
   const nameCell = (name, sub, icon = '') => `<td><span class="cell-tool">${icon}<span class="min0"><b class="ellipsis block">${esc(name)}</b>${sub ? `<span class="faint small ellipsis block" title="${esc(sub)}">${esc(sub)}</span>` : ''}</span></span></td>`;
 
+  const was = (d) => (d.comparable ? '<th class="r" title="The period before this one">Before</th>' : '');
+
   const TABLES = {
     ais: (d) => (d.ais.length
       ? table('By AI', `<th>AI</th>${WORK_HEADS}<th class="r">You rated</th>`, d.ais.map((a) => `<tr>${nameCell(a.name, a.vendor, engineById(a.id, a.name))}${workCells(a)}${rated(a)}</tr>`).join(''))
@@ -96,8 +98,8 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
         : emptyBlock('No routing choices in this period', 'With the assistant on Automatic, each request goes to the best AI for its kind, and the choice is counted here.')),
     tools: (d) => (d.project ? emptyBlock('Usage isn’t split by project', 'Providers report tokens and spend for a whole account. Choose all projects to see them.')
       : d.tools.length
-        ? table('By tool', '<th>Tool</th><th class="r">Tokens</th><th class="r">Before</th><th class="r">Requests</th><th class="r">Spend</th><th class="r">Before</th>', d.tools.map((t) => `<tr>${nameCell(t.name, [t.origin.map((o) => ORIGIN[o]).filter(Boolean).join('; '), t.counted_elsewhere ? 'also in the Claude API’s figures, counted once in the totals' : ''].filter(Boolean).join(', '), logo(t, 'xs'))}
-            ${cell(fmtNum(t.tokens))}${cell(d.comparable ? fmtNum(t.before.tokens) : null)}${cell(num(t.requests))}${cell(fmtUsd(t.cost_usd), t.in_plan ? 'In plan' : '—')}${cell(d.comparable ? fmtUsd(t.before.cost_usd) : null)}</tr>`).join(''))
+        ? table('By tool', '<th>Tool</th><th class="r">Tokens</th>' + was(d) + '<th class="r">Requests</th><th class="r">Spend</th>' + was(d), d.tools.map((t) => `<tr>${nameCell(t.name, [t.origin.map((o) => ORIGIN[o]).filter(Boolean).join('; '), t.counted_elsewhere ? 'also in the Claude API’s figures, counted once in the totals' : ''].filter(Boolean).join(', '), logo(t, 'xs'))}
+            ${cell(fmtNum(t.tokens))}${d.comparable ? cell(fmtNum(t.before.tokens)) : ''}${cell(num(t.requests))}${cell(fmtUsd(t.cost_usd), t.in_plan ? 'In plan' : '—')}${d.comparable ? cell(fmtUsd(t.before.cost_usd)) : ''}</tr>`).join(''))
           + '<p class="fine">Under each tool is who counted its figures. A dash means a figure wasn’t reported. It is not zero.</p>'
         : emptyBlock('No usage reported in this period', 'Connect a tool that reports usage on AI Tools.')),
     months: (d) => table('Month by month', `<th>Month (UTC)</th>${WORK_HEADS}<th class="r">Runs vs month before</th>${d.project ? '' : '<th class="r">Tokens</th><th class="r">Spend</th>'}`, d.months.map((m) => `<tr>${nameCell(longMonth(m.month), m.current ? 'So far' : '')}${workCells(m)}${cell(m.current || m.runs_change == null ? null : m.runs_change === 0 ? 'Same' : `${num(Math.abs(m.runs_change))} ${m.runs_change > 0 ? 'more' : 'fewer'}`)}${d.project ? '' : `${cell(fmtNum(m.tokens))}${cell(fmtUsd(m.cost_usd))}`}</tr>`).join(''))
@@ -120,7 +122,7 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
     const csv = P.view === 'months' ? d.months.length : d[P.view].length;
     return `${controls}${failed}
       ${nothing ? emptyBlock(d.project ? 'Nothing here for this project' : 'Nothing in this period yet', 'Figures appear once work finishes here or a tool reports usage. Try a longer period.')
-        : `<p class="muted small st-note">${esc(`${shortDay(d.from)} to ${shortDay(d.to)}. Days here start at midnight UTC, as in providers’ reports, not in your time zone. ${against}`)}</p>${figures(d)}${trend(d)}`}
+        : `<p class="muted small st-note">${esc(`${shortDay(d.from)}${d.from.slice(0, 4) === d.to.slice(0, 4) ? '' : `, ${d.from.slice(0, 4)}`} to ${shortDay(d.to)}, ${d.to.slice(0, 4)}. Days here start at midnight UTC, as in providers’ reports, not in your time zone. ${against}`)}</p>${figures(d)}${trend(d)}`}
       <div class="st-split">${seg('Split by', 'st-view', VIEWS, P.view)}
         ${csv ? `<button type="button" class="btn small ghost" data-action="st-csv" title="This table, as a spreadsheet file">${ICON.download}Table as CSV</button>` : ''}</div>
       <div class="st-table">${TABLES[P.view](d)}</div>
