@@ -20,6 +20,7 @@ import { cancelTeamTask, cleanFolder, previousAgain, previousContext, retryTeamT
 import { forgetChanges, recordChanges, trackChanges } from './changes.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
+import { LOCAL_ONLY_STOPPED, STAYED, mayMove, movedNote, sameCompanyOnly } from './sending.js';
 import { HttpError, nowIso } from './util.js';
 
 const MAX_PARALLEL = 2;
@@ -80,7 +81,7 @@ function setStatus(id, status, fields = {}) {
   if (!t) return null; // the tool was removed while the task ran
   // Tasks you started get their own "finished" or "failed" alert instead of the general task alerts.
   announce({ id: t.integration_id, name: t.tool_name }, id, t, { quiet: true });
-  if (fields.error !== CANCELLED) notifyMine(id, t, 'Task');
+  if (fields.error !== CANCELLED && fields.error !== LOCAL_ONLY_STOPPED) notifyMine(id, t, 'Task');
   evaluateAlerts();
   return t;
 }
@@ -94,7 +95,7 @@ export function startClaudeTask({ name, instructions, engine: engineId, previous
   const dir = cleanFolder(folder);
   const git = Boolean(dir) && classify(`${name}\n${instructions}`).category === 'git';
   // On Automatic, the task goes to the best AI for it. Fails early, with a readable message, when nothing is ready.
-  const engine = chooseEngine(engineId, { text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git });
+  const engine = chooseEngine(engineId, { text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git, folder: dir });
   if (dir && engine.kind !== 'cli') throw new HttpError(400, 'Working in a folder needs an AI app on this computer, not the Claude API.');
   if (git && !engine.git) throw new HttpError(400, `${engine.label} can’t be limited to git commands. Use Automatic, GitHub Copilot or Claude Code for git work.`);
   const access = !dir ? 'none' : git ? 'git' : 'edit';
@@ -175,7 +176,7 @@ async function execute(id) {
       const hasTools = engineHasTools(task.runner);
       const out = await runCliEngine(task.runner, {
         system: `${system}\n\n${work.folder ? FOLDER_NOTE(work.access, work.folder) : hasTools ? CLI_NOTE : 'You can’t call this app’s functions here; a snapshot of the dashboard comes with the task. Don’t run commands or touch files.'}\n\nThe current time is ${nowIso().slice(0, 16)} UTC.`,
-        prompt: hasTools ? brief : `Dashboard snapshot (read-only):\n${dashboardSnapshot()}\n\n---\n\n${brief}`,
+        prompt: hasTools ? brief : `Dashboard snapshot (read-only):\n${dashboardSnapshot(task.runner)}\n\n---\n\n${brief}`,
         tools,
         signal: ctrl.signal,
         timeoutMs: CLI_TIMEOUT_MS,
@@ -187,7 +188,9 @@ async function execute(id) {
       await recordChanges(id);
       setStatus(id, 'completed', { progress: 100, step: null, result: finalText.slice(0, 100_000), finished_at: nowIso(), error: null });
     } catch (err) {
-      const next = !isAbort(err) && err.unusable ? handOver(task, work, err.message) : null;
+      const moved = !isAbort(err) && err.unusable ? handOver(task, work, err.message) : null;
+      if (moved?.stayed) err.message += STAYED;
+      const next = moved?.engine ? moved : null;
       if (next) {
         // The AI Automatic chose couldn't take the task at all (nothing ran): the next best one gets it.
         forgetChanges(id);
@@ -228,7 +231,7 @@ async function execute(id) {
       if (!uses.length) break;
       if (msg.stop_reason === 'max_tokens') throw new Error('The response was cut off before a tool call finished.');
       const results = [];
-      for (const u of uses) results.push((await runTool(tools, u)).result);
+      for (const u of uses) results.push((await runTool(tools, u, { engine: 'claude-api' })).result);
       messages.push({ role: 'user', content: results });
       if (turn === MAX_TURNS - 1) throw new Error(`Stopped after ${MAX_TURNS} steps without finishing.`);
     }
@@ -320,16 +323,18 @@ const save = (id, cols) => db.prepare(`UPDATE tasks SET ${Object.keys(cols).map(
 
 /**
  * When the AI that Automatic picked for a task can't take it at all (not installed, or its account can't use it),
- * the next best ready AI for the same work gets it, at most twice. A task you sent to a specific AI isn't moved.
+ * the next best ready AI for the same work gets it, at most twice. { stayed } when only another company's could, and you chose against that. A task you sent to a specific AI isn't moved.
  */
 function handOver(task, work, message) {
   if (!work.routed) return null;
   const tried = [...(work.tried ?? []), task.runner];
   if (tried.length > 2) return null;
-  const r = routeTask(`${task.name}\n${task.description}`, { needsTools: true, needsFiles: Boolean(work.folder), needsGit: work.access === 'git', exclude: tried });
-  if (!r) return null;
+  const ask = (exclude) => routeTask(`${task.name}\n${task.description}`, { needsTools: true, needsFiles: Boolean(work.folder), needsGit: work.access === 'git', exclude, folder: work.folder });
+  // With "Stay with the same company" on, only that company's other AIs may take it (disclosure.js).
+  const r = ask([...tried, ...(sameCompanyOnly() ? listEngines().filter((e) => !mayMove(task.runner, e.id)).map((e) => e.id) : [])]);
+  if (!r) return sameCompanyOnly() && ask(tried) ? { stayed: true } : null;
   const was = listEngines().find((e) => e.id === task.runner)?.label ?? task.runner;
-  const note = `${work.handoff ? `${work.handoff} ` : ''}${was} couldn’t take it (${String(message).slice(0, 160)}), so ${r.engine.label} took over.`;
+  const note = `${work.handoff ? `${work.handoff} ` : ''}${was} couldn’t take it (${String(message).slice(0, 160)}), so ${r.engine.label} took over.${movedNote(task.runner, r.engine.id)}`;
   // Statistics count where work went: the hand-over is a routing decision of its own.
   logRoute('task', { engine: r.engine, category: r.category, why: note }, task.name);
   const { folder, access, ...rest } = work;
@@ -371,7 +376,7 @@ export function followUpTask(id, text, { engine = null } = {}) {
   // chat; a new kind of work ("now commit it") is routed afresh.
   const kind = classify(text).category;
   const same = !team && t.status === 'completed' && (getSettings().assistant_engine ?? 'auto') === 'auto' && (kind === 'quick' || kind === 'general')
-    && listEngines().some((e) => e.id === t.runner && e.ready) ? t.runner : undefined;
+    && listEngines({ folder: readWork(t).folder }).some((e) => e.id === t.runner && e.ready) ? t.runner : undefined;
   if (engine && team && detail.mode === 'compare') {
     // Going on with one AI from Ask all: its own answer is what it builds on.
     const own = detail.stages?.find((s) => s.key === `answer-${engine}` && s.status === 'done' && s.output);

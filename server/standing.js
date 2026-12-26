@@ -9,12 +9,13 @@
  *
  * What applied is copied onto the task when it runs (tasks.standing), so its panel can say why an AI behaved as it did.
  */
-import fs from 'node:fs';
-import path from 'node:path';
 import { getRaw, setRaw } from './db.js';
 import { IS_WIN } from './local/cli.js';
+import { folderKey, nearestProject, realFolder } from './folders.js';
 import { cleanFolder } from './team.js';
 import { HttpError, isNetworkPath } from './util.js';
+
+export { nearestProject };
 
 export const STANDING_MAX = 2000;
 const MAX_PROJECTS = 200;
@@ -36,34 +37,6 @@ function read() {
   return { general: raw?.general ?? null, projects: Array.isArray(raw?.projects) ? raw.projects : [] };
 }
 
-// ── Folders ──
-/** The folder as cleanFolder (team.js) writes it, also for one that has since been deleted. */
-function realFolder(folder) {
-  try {
-    return fs.realpathSync.native(folder);
-  } catch {
-    return path.resolve(folder);
-  }
-}
-/** Folders compare the way the system does: case doesn't matter on Windows. */
-const keyOf = (folder, win) => (win ? path.win32.resolve(folder).toLowerCase() : path.posix.resolve(folder));
-
-/** The entry for this folder or the nearest one that contains it, or null. */
-export function nearestProject(folder, projects, win = IS_WIN) {
-  if (!folder) return null;
-  const p = win ? path.win32 : path.posix;
-  const at = keyOf(folder, win);
-  let best = null;
-  let bestKey = '';
-  for (const e of projects) {
-    const key = keyOf(e.folder, win);
-    const rel = p.relative(key, at);
-    const holds = rel === '' || (rel !== '..' && !rel.startsWith(`..${p.sep}`) && !p.isAbsolute(rel));
-    if (holds && key.length > bestKey.length) [best, bestKey] = [e, key];
-  }
-  return best;
-}
-
 // ── Reading and saving ──
 /** For Settings: the general text, and the folders that have their own (some may no longer show on Projects). */
 export function standingView() {
@@ -81,9 +54,9 @@ export function saveProject(folder, text) {
   const clean = cleanText(text);
   // Removing works for a folder that's gone; setting takes only a folder a task could work in.
   const dir = clean ? cleanFolder(folder) : realFolder(folder);
-  const key = keyOf(dir, IS_WIN);
+  const key = folderKey(dir, IS_WIN);
   const s = read();
-  const projects = s.projects.filter((p) => keyOf(p.folder, IS_WIN) !== key);
+  const projects = s.projects.filter((p) => folderKey(p.folder, IS_WIN) !== key);
   if (clean) {
     if (projects.length >= MAX_PROJECTS) throw new HttpError(400, `Up to ${MAX_PROJECTS} projects can have instructions. Remove some you no longer need first.`);
     projects.push({ folder: dir, text: clean });
@@ -105,7 +78,7 @@ export function projectStanding(folder, exists) {
   }
   const real = realFolder(folder);
   const hit = nearestProject(real, read().projects);
-  return { can_work: canWork, standing: hit ? { ...hit, own: keyOf(hit.folder, IS_WIN) === keyOf(real, IS_WIN) } : null };
+  return { can_work: canWork, standing: hit ? { ...hit, own: folderKey(hit.folder, IS_WIN) === folderKey(real, IS_WIN) } : null };
 }
 
 // ── What a run gets ──

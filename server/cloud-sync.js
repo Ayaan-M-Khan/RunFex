@@ -30,6 +30,7 @@ import { encrypt, decrypt, sha256 } from './crypto.js';
 import { parseConnection } from './adapters/cloud-runner.js';
 import { makeBackup, restoreBackup } from './backup.js';
 import { APP_VERSION } from './version.js';
+import { checkCloud, localOnly, withCut } from './sending.js';
 import { AdapterError, HttpError, nowIso, utcDay } from './util.js';
 import { readLimitedText, ResponseTooLargeError } from './http-limits.js';
 
@@ -118,6 +119,7 @@ export function runnerRow() {
  * connection.
  */
 export function runnerEndpoint(name) {
+  checkCloud(); // local-only mode: every request to the runner's storage and stats gets its address and key here
   const row = runnerRow();
   if (!row) throw new HttpError(409, 'Connect your Cloud Runner first: Connect a tool, then Cloud Runner (AI Studio).');
   let conn;
@@ -149,7 +151,7 @@ async function call(conn, method, path = '', body) {
       headers: { Authorization: `Bearer ${conn.key}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       redirect: 'error', // the key only ever goes to the address you gave
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: withCut(AbortSignal.timeout(TIMEOUT_MS)),
     });
   } catch {
     throw passing(new HttpError(424, `Couldn’t reach the runner at ${conn.host}. Check that it’s published, then try again.`));
@@ -253,6 +255,7 @@ async function run({ force }) {
     if (started.last_error && started.alerted) addEvent(null, 'connection', 'Cloud sync is backing up again');
     return out;
   } catch (err) {
+    if (localOnly()) throw err; // stopped by local-only mode, which isn't a problem to record or alert about
     const message = err instanceof HttpError ? err.message : `Cloud sync failed: ${err.message}`;
     if (!(err instanceof HttpError)) console.error('[acc] cloud sync:', err);
     const failingSince = started.last_error ? started.failing_since ?? started.last_attempt_at ?? at : at;
@@ -288,7 +291,7 @@ function nextCheckAt(cfg) {
  */
 export function maybeCloudSync(now = Date.now()) {
   const cfg = config();
-  if (inFlight || !isOn(cfg)) return null;
+  if (inFlight || !isOn(cfg) || localOnly()) return null;
   if (now < nextCheckAt(cfg)) return null;
   lastCheck = now;
   return backUpNow().catch(() => null);
@@ -302,7 +305,7 @@ export async function backUpBeforeExit({ ms = 6000 } = {}) {
   let timer;
   try {
     const cfg = config();
-    if (!isOn(cfg)) return 'off';
+    if (!isOn(cfg) || localOnly()) return 'off';
     // An upload already in progress captured its snapshot before Quit. Wait for it,
     // then check for edits made since. Both waits share the original exit deadline.
     const timeout = new Promise((resolve) => {

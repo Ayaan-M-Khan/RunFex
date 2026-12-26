@@ -1,0 +1,26 @@
+/* RunFex feature styles: what leaves this computer. Uses the tokens in design/foundation.css; loads after the page files. */
+
+.send-list { margin-top: 18px; }
+.send-list .rows { margin: 6px 0; }
+.send-ais { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 20px; margin: 8px 0; }
+.send-ai { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; cursor: pointer; }
+.send-ai input { flex: none; width: 15px; height: 15px; margin: 2px 0 0; accent-color: var(--accent); }
+.send-ai.off { cursor: default; color: var(--text-3); }
+.send-more { margin: 4px 0 0; font-size: 12.5px; color: var(--text-2); }
+.send-more summary { width: fit-content; cursor: pointer; }
+.send-more ul { margin: 6px 0 0; padding-left: 18px; }
+.send-more li { margin: 3px 0; }
+
+.send-note { margin: 8px 0 0; overflow-wrap: anywhere; }
+.chat-foot.send-note { margin: 0 0 4px; }
+.send-blocked { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.send-blocked > svg { flex: none; width: 16px; height: 16px; }
+.send-blocked .grow { flex: 1 1 240px; }
+
+.send-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 20px 22px 22px; border: 0; border-radius: var(--r-panel); overflow-y: auto; background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop); font: 13px/1.55 var(--font); }
+.send-dialog::backdrop { background: rgba(10, 10, 12, 0.36); }
+.send-dialog h2 { margin: 0 0 10px; font: 500 20px/1.3 var(--serif); letter-spacing: -0.005em; }
+.send-dialog p { margin: 0 0 10px; }
+.send-dialog ul { margin: 0 0 10px; padding-left: 18px; }
+.send-dialog b { font-weight: 600; }
+.send-dialog .form-actions { margin-top: 16px; }

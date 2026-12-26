@@ -15,6 +15,8 @@ import { adapters } from './adapters/index.js';
 import { openConsole, IS_WIN } from './local/cli.js';
 import { HttpError } from './util.js';
 import { finishedRate } from './automations.js';
+import { projectEngines } from './disclosure.js';
+import { checkSend } from './sending.js';
 import { projectStanding } from './standing.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,6 +79,7 @@ export function resumeSession(taskId) {
   const r = resumeInfo(t, t.adapter);
   if (!r.ok) throw new HttpError(400, r.reason);
   if (!isDir(r.folder)) throw new HttpError(400, `Its folder, ${r.folder}, no longer exists.`);
+  checkSend(t.adapter, r.folder); // the app picks the session up with its company: the same rules as any run (disclosure.js)
   const a = adapters[t.adapter];
   const cli = a.resolve();
   if (!cli) throw new HttpError(400, `${a.name} isn’t installed on this computer, so the session can’t be resumed here.`);
@@ -173,6 +176,7 @@ export function listProjects() {
       name: g.folder ? path.basename(path.resolve(g.folder)) || g.folder : 'Folder not recorded',
       folder: g.folder,
       exists,
+      engines: g.folder ? projectEngines(g.folder) : null, // which AIs may work there, when it or a folder around it has a list
       ...projectStanding(g.folder, exists), // whether a task can work there, and the standing instructions that apply
       sessions: items.filter((i) => i.kind === 'session').length,
       tasks: items.filter((i) => i.kind === 'task').length,

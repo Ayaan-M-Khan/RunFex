@@ -14,6 +14,7 @@ import { promisify } from 'node:util';
 import { db, notify } from './db.js';
 import { sha256, randomToken, safeEqual, encrypt, decrypt } from './crypto.js';
 import { HttpError, nowIso } from './util.js';
+import { noteNewInstall } from './disclosure.js';
 import { APP_VERSION } from './version.js';
 import { findRecovery, newRecoveryCodes, newSecret, otpauthUri, qrSvg, verifyCode } from './totp.js';
 import {
@@ -293,6 +294,7 @@ export function authRoutes(app) {
     if (userCount() > 0 || !setupCode) throw new HttpError(409, 'An account already exists. Sign in instead.');
     const { lastInsertRowid } = db.prepare('INSERT INTO users(username, pass_hash, created_at, password_changed_at) VALUES(?, ?, ?, ?)').run(username.trim(), passHash, nowIso(), nowIso());
     setupCode = null;
+    noteNewInstall(); // nothing goes to an AI by itself before you've seen what's sent
     startSession(req, res, Number(lastInsertRowid), { remember: Boolean(remember) });
     res.json({ ok: true });
   });

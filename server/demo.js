@@ -133,7 +133,7 @@ export function demoProjects(now = new Date()) {
       tokens: tokens.length ? tokens.reduce((x, y) => x + y, 0) : null, running: items.some((i) => i.status === 'running'), ratings: projectRatings(items),
       last_at: items[0].last_at, first_at: items.map((i) => i.started_at).sort()[0],
       apps: [...apps.values()].sort((x, y) => y.sessions - x.sessions || y.last_at.localeCompare(x.last_at)),
-      items, more: 0, open_task_id: items[0].task_id, can_work: false,
+      items, more: 0, open_task_id: items[0].task_id, can_work: false, engines: null,
       standing: name === 'website' ? { folder, text: DEMO_STANDING.project, own: true } : null,
     };
   };

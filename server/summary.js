@@ -3,6 +3,7 @@ import { buildState } from './state.js';
 import { claudeClient, claudeErrorMessage, recordUsage, MODEL, CLAUDE_KEY_AAD as SUMMARY_KEY_AAD } from './claude.js';
 import { currentEngine } from './engine-list.js';
 import { runCliEngine } from './engines.js';
+import { mayAct, visibleTo } from './disclosure.js';
 import { nowIso } from './util.js';
 
 /** The facts a summary may mention. Nulls mean "not available", and the summary must say so rather than guess. */
@@ -87,21 +88,25 @@ async function aiSummary(facts, engine) {
   return text;
 }
 
-/** The AI that writes the summary, or null to build it from rules (switched off in Settings, or nothing ready). */
-const summaryEngine = () => (getSettings().summary_mode === 'rules' ? null : currentEngine());
+/**
+ * The AI that writes the summary, or null to build it from rules (switched off in Settings, local-only
+ * mode, before you've seen what's sent, or nothing ready).
+ */
+const summaryEngine = () => (getSettings().summary_mode === 'rules' || !mayAct() ? null : currentEngine());
 
 let refreshing = null;
 
 /** Rebuilds the summary: written by the assistant's AI when one is ready, otherwise from fixed rules. */
 export function refreshSummary() {
   refreshing ??= (async () => {
-    const facts = buildFacts(buildState());
+    const state = buildState();
+    const facts = buildFacts(state);
     const engine = summaryEngine();
     let result;
     if (engine && facts.tools.length) {
       setRaw('summary_ai_attempt', { at: nowIso(), engine: engine.id });
       try {
-        result = { text: await aiSummary(facts, engine), source: 'ai', by: engine.label, generated_at: nowIso() };
+        result = { text: await aiSummary(buildFacts(visibleTo(engine.id, state)), engine), source: 'ai', by: engine.label, generated_at: nowIso() };
       } catch (err) {
         result = { text: ruleSummary(facts), source: 'rules', generated_at: nowIso(), error: `AI summary unavailable: ${claudeErrorMessage(err)}` };
       }

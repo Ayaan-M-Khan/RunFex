@@ -60,3 +60,32 @@ export function releaseFolder(hold) {
 
 /** A queue's start function, called when a folder frees up. */
 export const onFolderFree = (fn) => wakers.add(fn);
+
+// ── Projects: a setting kept per folder (standing.js, sending.js) ──
+const IS_WIN = process.platform === 'win32';
+/** The folder as cleanFolder (team.js) writes it, also for one that has since been deleted. */
+export function realFolder(folder) {
+  try {
+    return fs.realpathSync.native(folder);
+  } catch {
+    return path.resolve(folder);
+  }
+}
+/** Folders compare the way the system does: case doesn't matter on Windows. */
+export const folderKey = (folder, win) => (win ? path.win32.resolve(folder).toLowerCase() : path.posix.resolve(folder));
+
+/** The entry for this folder or the nearest one that contains it, or null. */
+export function nearestProject(folder, projects, win = IS_WIN) {
+  if (!folder) return null;
+  const p = win ? path.win32 : path.posix;
+  const at = folderKey(folder, win);
+  let best = null;
+  let bestKey = '';
+  for (const e of projects) {
+    const key = folderKey(e.folder, win);
+    const rel = p.relative(key, at);
+    const holds = rel === '' || (rel !== '..' && !rel.startsWith(`..${p.sep}`) && !p.isAbsolute(rel));
+    if (holds && key.length > bestKey.length) [best, bestKey] = [e, key];
+  }
+  return best;
+}
