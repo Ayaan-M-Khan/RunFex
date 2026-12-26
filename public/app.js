@@ -3,6 +3,7 @@ import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedu
 import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
+import { createAbout } from './features/about.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -347,7 +348,7 @@ function renderAuth() {
       ${remember}
       <button class="si-btn primary" type="submit">Create account</button>
       ${errorBox}
-      <p class="si-fine">Your account and everything the app keeps stay on this computer. There’s no analytics or tracking. Data goes to an AI company only when you use that AI, under your own account with it. You can see, export or delete all of it under Privacy &amp; data.</p>
+      <p class="si-fine">RunFex keeps its database on the computer it runs on, and has no analytics or advertising of its own. What you ask an AI goes to its provider, under your own account and its policies. Once an AI is connected, it also writes a daily summary from your dashboard data, unless you turn that off in Settings. Privacy &amp; data lists what’s sent and where.</p>
       <details class="si-more"><summary>Moving from another computer?</summary><p>Create your account here first, then bring your data over from your Cloud Runner. RunFex shows you how once you’re in.</p></details>
     </form>`;
   } else if (a.view === 'verify') {
@@ -389,7 +390,7 @@ function renderAuth() {
       <button class="si-btn primary" type="submit">Sign in</button>
       ${errorBox}
       ${a.google ? `<div class="si-or" role="separator"><span>or</span></div><button type="button" class="si-btn google" data-action="google-signin">${GOOGLE_G}<span>Continue with Google</span></button>` : ''}
-      <p class="si-fine">Forgot your password? ${a.google ? 'Continue with Google, then set a new one in Sign-in &amp; security.' : 'There’s no email reset, because nothing leaves this computer. Once signed in, link a Google account in Sign-in &amp; security, and you can use it to set a new password if you forget this one.'}</p>
+      <p class="si-fine">Forgot your password? ${a.google ? 'Continue with Google, then set a new one in Sign-in &amp; security.' : 'There’s no email reset, because your account exists only in this copy of RunFex. Once signed in, link a Google account in Sign-in &amp; security, and you can use it to set a new password if you forget this one.'}</p>
     </form>`;
   }
   $('#root').innerHTML = `<div class="si">
@@ -397,6 +398,7 @@ function renderAuth() {
       <div class="si-brand"><div class="si-mark" aria-hidden="true">${ICON.brand}</div><div class="si-name">RunFex</div></div>
       <main class="si-main">${main}</main>
       <p class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</p>
+      ${about.signInLinks()}
     </div></div>`;
   const first = a.view === 'login' && $('#f-user')?.hidden ? $('#f-pass') : $('#f-user') ?? $('#f-code2') ?? $('.si-main button');
   first?.focus();
@@ -1994,8 +1996,8 @@ const VIEWS = {
     return `${head}
       ${d.demo ? '<div class="callout warn">You’re looking at demo data elsewhere in the app. This page always describes your real data, and its controls are off while the demo is showing.</div>' : ''}
       <section class="card pv-hero">
-        <div class="min0"><h3>Your data stays on this computer</h3>
-          <p>Everything the app keeps is in one folder on this computer. There’s no analytics, tracking or advertising, and nothing is sent to the makers of this app. Data leaves this computer only to the services you connect, and only when you use them.</p>
+        <div class="min0"><h3>Stored on this computer, sent where you connect it</h3>
+          <p>RunFex keeps its database in one folder on the computer it runs on. What you ask an AI goes to that AI’s provider, and cloud features you connect send what their settings say, some of it on a schedule. RunFex has no analytics, advertising or crash reporting of its own, and its developer doesn’t receive your data. The AI apps and services you connect have their own policies. “Where data goes” lists it all.</p>
           <div class="pv-path"><code title="${esc(p.folder)}">${esc(p.folder)}</code>${p.desktop_app ? `<button class="btn small" data-action="open-data-folder">${ICON.folder}Open folder</button>` : ''}</div></div>
       </section>
       <div class="pv-grid">
@@ -2037,14 +2039,7 @@ const VIEWS = {
           <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
           <div class="error-text" data-error></div></form>` : ''}
       </section>
-      <section class="card pv-about"><div class="card-head">${ICON.info}<h3>About</h3><span class="aside">Version ${esc(d.update?.current ?? '')}</span></div>
-        <p><b>AI-generated content.</b> Chat replies, task results, AI team work, merged answers and the daily summary are written by AI models from other companies, and each is labelled with the AI that wrote it. They can be wrong or out of date, so check anything important before relying on it.</p>
-        <p><b>Your accounts.</b> Work you run here counts toward your plans and follows each provider’s terms and privacy policy. Only connect accounts you’re allowed to use, and only give an AI team folders you’re allowed to change.</p>
-        <p><b>Not affiliated.</b> RunFex isn’t made, endorsed or sponsored by Anthropic, OpenAI, Google, GitHub, Microsoft, Anysphere or Perplexity. Their product names are trademarks of their owners and appear only to identify the tools you connect. The coloured initials aren’t their logos.</p>
-        <details class="pv-licenses"><summary>Open-source software in this app</summary>
-          <ul>${[['Electron', 'MIT'], ['Express', 'MIT'], ['Chart.js', 'MIT'], ['Anthropic SDK for TypeScript', 'MIT'], ['Inter typeface', 'SIL Open Font License 1.1'], ['Node.js', 'MIT and others']].map(([n, l]) => `<li>${esc(n)} <span class="faint">· ${esc(l)}</span></li>`).join('')}</ul>
-          <p class="fine">Each package’s licence ships with it in the app’s files.</p></details>
-      </section>`;
+      ${about.section(d)}`;
   },
 
   settings() {
@@ -2588,7 +2583,7 @@ function cloudStatsBlock(c, d) {
       ? 'Sending…'
       : s.state && s.state !== 'ok' && s.last_error
         ? esc(s.last_error)
-        : `${s.last_sent_at ? `Updated ${esc(rel(s.last_sent_at))}. ` : 'Goes up within 10 minutes. '}Counts only: tokens, runs and how each AI app is doing, never prompts, answers, names or keys.`;
+        : `${s.last_sent_at ? `Updated ${esc(rel(s.last_sent_at))}. ` : 'Goes up within 10 minutes. '}Counts only: tokens, runs and how each AI app is doing, under this computer’s name. Never prompts, answers, task, project or folder names, or keys.`;
   return `<div class="cloud-stats">
     <div class="cloud-list-head"><b class="small">On your runner’s Overview page</b>${addr ? `<a class="small" href="${esc(addr)}" target="_blank" rel="noopener">Open your runner ${ICON.external}</a>` : ''}</div>
     <label class="switch"><span><span class="switch-label">Show this computer’s usage stats there</span><span class="faint small">${line}</span></span><input type="checkbox" data-action-change="cloud-stats" ${s.enabled ? 'checked' : ''} ${d.demo ? 'disabled' : ''}></label>
@@ -2855,6 +2850,7 @@ function paletteItems() {
     updateTabs();
   }, { icon: ICON.close, hint: 'Tabs' });
   if (S.closedTabs?.length) cmd('Open the last closed tab again', () => reopenTab(), { icon: ICON.refresh, hint: 'Tabs', keys: 'Ctrl Shift T' });
+  about.commands(cmd);
   cmd('Keyboard shortcuts', () => openShortcuts(), { icon: ICON.grid, keys: '?' });
   // Each Settings section, so "backup" or "budgets" finds it.
   for (const [id, label] of SETTINGS_JUMPS) {
@@ -6260,6 +6256,10 @@ const ACTIONS = {
 const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
 Object.assign(ACTIONS, standing.actions);
 Object.assign(FORMS, standing.forms);
+
+// About RunFex, the policies and the open-source licenses (features/about.js).
+const about = createAbout({ S, esc, ICON, md, api, toast, openPanel });
+Object.assign(ACTIONS, about.actions);
 
 async function onClick(e) {
   const pal = e.target.closest('[data-pal]');

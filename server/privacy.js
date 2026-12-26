@@ -1,9 +1,9 @@
 /**
  * Your data: what the app keeps, where it goes, how long it stays, and erasing all of it.
  *
- * Everything the app stores is in one folder on this computer (DATA_DIR). Nothing is sent to the app's makers: there
- * is no analytics, tracking or advertising. Data leaves this computer only to the services you connect, when you use
- * them (see DATA_FLOWS), and to GitHub for the update check.
+ * RunFex's own database is in one folder on the computer it runs on (DATA_DIR). RunFex has no analytics, advertising
+ * or crash reporting of its own, and nothing is sent to its developer. Data goes to the services you connect, some of
+ * it on a schedule; DATA_FLOWS is the full list of what goes over the network, so a new request belongs there too.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,15 +17,27 @@ export const RETENTION_CHOICES = [0, 30, 90, 180, 365];
 export const DATA_FLOWS = [
   {
     to: 'The AI you use (Anthropic, OpenAI, Google, GitHub or Anysphere)',
-    what: 'Your chat messages and the text files you attach to them, task instructions, automation prompts, your standing instructions, and the dashboard data the AI asks for to answer (tool names, usage, tasks and their results). With a folder, an AI team reads and changes files in that folder only.',
-    when: 'Only when you chat, start a task, an automation runs, or the daily summary is written by AI. Ask all sends the same request to every connected AI, up to six.',
-    terms: 'Under your own account with that provider, and its terms and privacy policy.',
+    what: 'Your chat messages and the text files you attach to them, task instructions, automation prompts, your standing instructions, and the dashboard data the AI asks for to answer: tool names, usage, spending, tasks and their results. That can include the names of sessions from your other AI apps, which may be the first message you typed there. With a folder, also the files in it that the AI opens.',
+    when: 'When you chat, start a task, or an automation runs. Ask all sends the same request to every connected AI, up to six, and an AI team shares one job between several. On Automatic, RunFex picks which AI gets a request.',
+    terms: 'Under your own account with that provider, and its terms and privacy policy. With an API key for Claude, the request also says which system and Node.js version sent it. If you allow web search, Anthropic runs the searches.',
+  },
+  {
+    to: 'The same AI, for the daily summary',
+    what: 'Your tools’ names, status, error messages, spending and budgets, and the names of running, upcoming and failed tasks and sessions.',
+    when: 'On its own, every 6 hours unless you change that, while RunFex runs and an AI is ready. This is on to start with.',
+    terms: 'Turn off “Write the daily summary with AI” in Settings to build it here without an AI.',
+  },
+  {
+    to: 'The AI apps on this computer and their makers',
+    what: 'RunFex starts Claude Code, Codex, Gemini CLI, Antigravity, GitHub Copilot and Cursor to see their version and whether you’re signed in, and to run your work. They are separate programs: they can contact their maker themselves, and may send usage statistics or crash reports. RunFex doesn’t change those settings.',
+    when: 'Sign-in checks run every few minutes for connected apps, and when RunFex looks for apps you could connect.',
+    terms: 'Each app’s own settings and privacy policy apply. If you press Install, the app is downloaded from its maker or the npm registry.',
   },
   {
     to: 'Usage APIs (Anthropic Admin, OpenAI Admin)',
-    what: 'Your API key, to read your organisation’s usage and costs.',
+    what: 'Your API key and the dates to report on, to read your organisation’s usage and costs.',
     when: 'On each sync, only for tools you connected with a key.',
-    terms: 'Read only. Keys are encrypted on this computer.',
+    terms: 'RunFex only reads from them. Keys are encrypted on this computer.',
   },
   {
     to: 'Your Cloud Runner (your app in Google AI Studio), if you connect it',
@@ -35,20 +47,26 @@ export const DATA_FLOWS = [
   },
   {
     to: 'Google, if you sign in with Google',
-    what: 'Sign-in happens on Google’s own page in your browser. The app receives your Google account’s ID and email, to match it to your account here, and nothing else from Google.',
+    what: 'Sign-in happens on Google’s own page in your browser. RunFex sends Google your OAuth client’s ID and secret with a one-time code, and asks only for your Google account’s ID and email, to match it to your account here.',
     when: 'Only when you link a Google account or choose Continue with Google.',
     terms: 'Uses the OAuth client you registered in your own Google Cloud account. Your client secret is encrypted on this computer.',
   },
   {
     to: 'GitHub',
-    what: 'A request for the latest release of RunFex. Nothing about you or your data.',
+    what: 'A request for the latest release of RunFex, and the installer if you choose to install it. Nothing from your data is included. Like any website, GitHub sees your IP address. It also shows how often each installer was downloaded.',
     when: 'Every few hours in the desktop app, or when you press Check now. You can turn it off.',
-    terms: 'While the releases are private, it goes through your GitHub CLI sign-in.',
+    terms: 'If GitHub doesn’t show the releases publicly, the request goes through your GitHub CLI sign-in, if you have one.',
   },
   {
-    to: 'Your own scripts',
-    what: 'Nothing is sent to them. They can report tasks and usage to this app with an ingest token.',
-    when: 'When they call the app.',
+    to: 'Google, for the spelling dictionary',
+    what: 'A download of the dictionary for your language, by the browser engine inside the Windows and Linux app. What you type isn’t sent: spelling is checked on this computer. Google sees your IP address and which dictionary was asked for.',
+    when: 'The first time the desktop app needs the dictionary for a language, and when it has to fetch it again.',
+    terms: 'If you use RunFex in a browser, that browser’s own spelling settings apply.',
+  },
+  {
+    to: 'Your own scripts, checks and folders',
+    what: 'Scripts can report tasks and usage to RunFex with an ingest token; nothing is sent to them. A check command you set for a folder, and git work you ask for, can use the network in their own way: a push sends your commits to that repository’s host.',
+    when: 'When they call RunFex, or when you run work that uses them.',
     terms: 'Each token works for one tool and can be replaced at any time.',
   },
 ];

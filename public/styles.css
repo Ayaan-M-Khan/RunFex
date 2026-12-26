@@ -926,10 +926,6 @@ th { color: var(--text-3); }
 .pv-select { width: auto; min-width: 190px; flex-shrink: 0; }
 .pv-erase { margin-top: 12px; padding: 14px; border-radius: var(--r-sm); border: 1px solid color-mix(in srgb, var(--err) 45%, var(--border)); background: color-mix(in srgb, var(--err) 7%, transparent); display: flex; flex-direction: column; gap: 10px; }
 .pv-erase p { margin: 0; font-size: 13px; line-height: 1.55; }
-.pv-about p { font-size: 13px; line-height: 1.6; color: var(--text-2); margin: 0 0 10px; max-width: 80ch; }
-.pv-about p b { color: var(--text); }
-.pv-licenses summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
-.pv-licenses ul { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.7; }
 .tag.ai-tag { background: color-mix(in srgb, var(--accent-2, var(--accent)) 16%, transparent); color: var(--text-2); font-weight: 500; margin-left: 6px; }
 
 @media (max-width: 640px) { .pv-hero { flex-direction: column; } .pv-select { min-width: 0; width: 100%; } }

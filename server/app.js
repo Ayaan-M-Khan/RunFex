@@ -9,6 +9,7 @@ import { recoverRuns } from './runner.js';
 import { bridgeHandler, setBridgeBase } from './engines.js';
 import { runnerLinkCallback } from './cloud-link.js';
 import { noteChange } from './cloud-sync.js';
+import { legalRoutes } from './legal.js';
 import { HttpError } from './util.js';
 
 /** Requests that change nothing a backup holds: signing in, cloud sync itself, and waiting on a sign-in. */
@@ -69,6 +70,7 @@ export function createApp({ loopbackOnly = true } = {}) {
     if (typeof globalThis.accSetTitleBar === 'function') globalThis.accSetTitleBar(theme);
     res.json({ ok: true });
   });
+  legalRoutes(app); // the privacy policy, terms and license, readable before signing in too
   app.post('/api/ingest/:id', ingestHandler);
   app.post('/api/bridge/:run', bridgeHandler);
   // Your runner sends the browser back here after you allow Meridian (cloud-link.js); the one-time state is the check.

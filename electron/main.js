@@ -378,6 +378,13 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       const err = await shell.openPath(process.env.ACC_DATA_DIR);
       if (err) throw new Error(err);
     };
+    /** Opens Chromium's own notices, which come beside the program file. Always this one file. */
+    globalThis.accOpenChromiumLicenses = async () => {
+      const file = path.join(path.dirname(process.execPath), 'LICENSES.chromium.html');
+      if (!fs.existsSync(file)) throw new Error('LICENSES.chromium.html is missing from the folder RunFex is installed in.');
+      const err = await shell.openPath(file);
+      if (err) throw new Error(err);
+    };
     /** Opens a folder a task worked in, in File Explorer. Only ever a folder: a file would be opened or run instead. */
     globalThis.accOpenFolder = async (dir) => {
       const p = path.resolve(String(dir));
