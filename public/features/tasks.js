@@ -30,7 +30,7 @@ export function endNote(t, { esc }) {
   if (!t.error) return '';
   const folder = t.folder && t.access !== 'read';
   if (t.outcome === 'cancelled') {
-    return `<div class="callout">You cancelled this task.${!t.started_at ? ' It hadn’t started.' : t.changes?.files ? ' What it had already changed is listed below.' : ''}</div>`;
+    return `<div class="callout info">You cancelled this task.${!t.started_at ? ' It hadn’t started.' : t.changes?.files ? ' What it had already changed is listed below.' : ''}</div>`;
   }
   if (t.outcome === 'interrupted') {
     const files = !t.started_at || !folder ? '' : t.access === 'git'
@@ -105,7 +105,7 @@ const RATED = { '': 'Any rating', good: 'Rated Good', poor: 'Rated Not good', no
 export function createTasks({ S, api, esc, ICON, plural, redraw }) {
   const older = new Map(); // every task a page or a panel has loaded, by id
   const matches = new Map(); // where each one matched the search shown
-  let list = { key: null, ids: [], next: null, total: null, terms: [], error: null };
+  let list = { key: null, ids: [], rows: 0, next: null, total: null, terms: [], error: null };
   let about = null; // { counts, choices }
   let seq = 0;
   let busy = false;
@@ -171,7 +171,7 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
       const params = new URLSearchParams(key);
       // The same list again keeps as many as you had loaded.
       let left = Math.max(50, asked);
-      const got = { key, ids: [], next: null, total: null, terms: [], error: null };
+      const got = { key, ids: [], rows: 0, next: null, total: null, terms: [], error: null };
       const found = [];
       do {
         params.set('limit', String(Math.min(200, left)));
@@ -184,6 +184,7 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
         if (!got.next) Object.assign(got, { total: r.total, terms: r.terms });
         found.push(...r.pinned, ...r.tasks);
         got.next = r.next;
+        got.rows += r.tasks.length; // pinned ones come besides
         left -= r.tasks.length;
       } while (got.next && left > 0);
       if (key !== list.key) matches.clear();
@@ -195,7 +196,7 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
       from = data;
     } catch (err) {
       if (mine !== seq) return;
-      list = key === list.key ? { ...list, error: err.message } : { key, ids: [], next: null, total: null, terms: [], error: err.message };
+      list = key === list.key ? { ...list, error: err.message } : { key, ids: [], rows: 0, next: null, total: null, terms: [], error: err.message };
       from = data;
     }
     busy = false;
@@ -213,7 +214,7 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
     const key = query().toString();
     if (busy ? key === wanted : key === list.key && from === S.data) return;
     wanted = key;
-    read(key, { asked: key === list.key ? list.ids.length : 0 });
+    read(key, { asked: key === list.key ? list.rows : 0 });
   }
 
   async function showMore() {
@@ -227,7 +228,7 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
       const r = await api(`/api/tasks?${params}`);
       if (list.key !== key || list.next !== next) return; // the list was read again meanwhile
       for (const t of r.tasks) take(t);
-      list = { ...list, ids: [...new Set([...list.ids, ...r.tasks.map((t) => t.id)])], next: r.next, error: null };
+      list = { ...list, ids: [...new Set([...list.ids, ...r.tasks.map((t) => t.id)])], rows: list.rows + r.tasks.length, next: r.next, error: null };
     } catch (err) {
       if (list.key === key) list = { ...list, error: err.message };
     } finally {
@@ -262,7 +263,7 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
       matches.clear();
       about = null;
       from = null;
-      list = { key: null, ids: [], next: null, total: null, terms: [], error: null };
+      list = { key: null, ids: [], rows: 0, next: null, total: null, terms: [], error: null };
     },
     tasks: () => list.ids.map(known).filter(Boolean),
     counts: () => about?.counts ?? null,

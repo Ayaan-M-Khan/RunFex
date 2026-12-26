@@ -24,3 +24,5 @@
 .recover-ask p { margin: 0 0 10px; }
 
 .pal-how { margin-left: auto; font-size: inherit; }
+
+.overlay.still, .overlay.still .panel { animation: none; }

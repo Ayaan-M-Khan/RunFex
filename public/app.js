@@ -3765,8 +3765,10 @@ const AFTER = {
 
 // ── Modals ───────────────────────────────────────────────────────────────
 function openPanel(title, body, { center = false, wide = false, focus = true } = {}) {
-  if (!$('#modal-root .panel')) S.returnFocus = document.activeElement;
-  $('#modal-root').innerHTML = `<div class="overlay ${center ? 'center' : ''}" data-action="overlay">
+  // One that's already open is redrawn in place, without sliding in again.
+  const open = Boolean($('#modal-root .panel'));
+  if (!open) S.returnFocus = document.activeElement;
+  $('#modal-root').innerHTML = `<div class="overlay ${center ? 'center' : ''} ${open ? 'still' : ''}" data-action="overlay">
     <div class="panel ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
       <div class="panel-head"><h2>${esc(title)}</h2><button class="btn icon-btn ghost" data-action="close" aria-label="Close">${ICON.close}</button></div>
       <div class="panel-body">${body}</div></div></div>`;
