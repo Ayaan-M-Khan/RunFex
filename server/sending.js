@@ -19,7 +19,8 @@ const KEY = 'disclosure'; // its own settings row, so a restore can only go thro
 
 /**
  * Which company gets what you send to each AI. `also`: where that company passes it on, as its own documentation says
- * (checked 2026-12-26). The one place these names come from.
+ * (checked 2026-12-26). `owner`: who it belongs to now, when that isn't plain from the name (cursor.com/blog/joining-spacex
+ * and the rename announced on 2026-11-30). The one place these names come from.
  */
 export const COMPANIES = {
   'claude-code': { label: 'Claude Code', company: 'Anthropic', also: null },
@@ -27,8 +28,8 @@ export const COMPANIES = {
   codex: { label: 'Codex', company: 'OpenAI', also: null },
   'gemini-cli': { label: 'Gemini CLI', company: 'Google', also: null },
   'antigravity-cli': { label: 'Gemini (Antigravity)', company: 'Google', also: null },
-  'copilot-cli': { label: 'GitHub Copilot', company: 'GitHub (Microsoft)', also: 'the company that hosts the model it uses' },
-  'cursor-cli': { label: 'Cursor', company: 'Anysphere', also: 'the company whose model it uses' },
+  'copilot-cli': { label: 'GitHub Copilot', company: 'GitHub', owner: 'owned by Microsoft', also: 'the company that hosts the model it uses' },
+  'cursor-cli': { label: 'Cursor', company: 'Anysphere', owner: 'now part of SpaceX’s Grok Build', also: 'the company whose model it uses' },
 };
 export const ENGINE_IDS = Object.keys(COMPANIES);
 
@@ -53,12 +54,15 @@ export class DisclosureError extends HttpError {
   }
 }
 
-export const localOnly = () => getRaw(KEY)?.local_only === true;
+export const localOnly = () => Boolean(getRaw(KEY)?.local_only);
 
 /** Throws in local-only mode. Called before anything goes to, or comes from, your Cloud Runner. */
 export function checkCloud() {
   if (localOnly()) throw new DisclosureError(LOCAL_ONLY_CLOUD);
 }
+
+/** Whether an error only says that local-only mode stopped or refused the work: you did that, so there's no alert about it. */
+export const stoppedLocally = (error) => /Cancelled because local-only mode was turned on|Local-only mode is on, so/.test(String(error ?? ''));
 
 /** Whether a failed run failed because of these settings rather than anything the AI or your prompt did. */
 export const stoppedByYou = (error) => /Cancelled because local-only mode|Local-only mode is on|isn’t on your list of allowed AIs|This project doesn’t allow /.test(String(error ?? ''));
@@ -70,16 +74,19 @@ export const cleanList = (v) => {
   return ids.length === ENGINE_IDS.length ? null : ids;
 };
 
+/** A damaged value never lets more out: a list that can't be read allows nobody, and a switch that isn't plainly off is on. */
 export function read() {
-  const raw = getRaw(KEY);
+  const saved = getRaw(KEY);
+  const raw = saved && typeof saved === 'object' ? saved : null;
+  const list = (v) => (Array.isArray(v) ? ENGINE_IDS.filter((id) => v.includes(id)) : []);
   return {
-    allowed: Array.isArray(raw?.allowed) ? raw.allowed : null,
-    projects: Array.isArray(raw?.projects) ? raw.projects : [], // [{ folder, engines }]
-    local_only: raw?.local_only === true,
-    confirm_many: raw?.confirm_many === true, // ask before one request goes to several AIs
-    same_company: raw?.same_company === true, // never hand work to another company's AI by itself
+    allowed: raw?.allowed == null ? null : list(raw.allowed),
+    projects: (Array.isArray(raw?.projects) ? raw.projects : []).filter((p) => typeof p?.folder === 'string' && p.folder).map((p) => ({ folder: p.folder, engines: list(p.engines) })), // [{ folder, engines }]
+    local_only: Boolean(raw?.local_only),
+    confirm_many: Boolean(raw?.confirm_many), // ask before one request goes to several AIs
+    same_company: Boolean(raw?.same_company), // never hand work to another company's AI by itself
     seen_at: typeof raw?.seen_at === 'string' ? raw.seen_at : null, // when you saw the notice about what's sent
-    new_install: raw?.new_install === true, // nothing goes out by itself until you've seen it
+    new_install: raw?.new_install === true, // the notice waits for your first request instead of showing when you open the app
   };
 }
 export const write = (patch) => setRaw(KEY, { ...read(), ...patch });

@@ -24,8 +24,8 @@ export const DATA_FLOWS = [
   {
     to: 'The same AI, for the daily summary',
     what: 'Your tools’ names, status, error messages, spending and budgets, and the names of running, upcoming and failed tasks and sessions.',
-    when: 'On its own, every 6 hours unless you change that, while RunFex runs and an AI is ready. This is on to start with.',
-    terms: 'Turn off “Write the daily summary with AI” in Settings to build it here without an AI.',
+    when: 'On its own, every 6 hours unless you change that, while RunFex runs and an AI is ready. It starts once you press OK on the notice about what leaves this computer.',
+    terms: 'Turn off “Write the daily summary with AI” there or in Settings to build it here without an AI.',
   },
   {
     to: 'The AI apps on this computer and their makers',

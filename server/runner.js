@@ -20,7 +20,7 @@ import { cancelTeamTask, cleanFolder, previousAgain, previousContext, retryTeamT
 import { forgetChanges, recordChanges, trackChanges } from './changes.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
-import { LOCAL_ONLY_STOPPED, STAYED, mayMove, movedNote, sameCompanyOnly } from './sending.js';
+import { DisclosureError, STAYED, companyOf, mayMove, stoppedLocally, movedNote, sameCompanyOnly } from './sending.js';
 import { HttpError, nowIso } from './util.js';
 
 const MAX_PARALLEL = 2;
@@ -81,21 +81,38 @@ function setStatus(id, status, fields = {}) {
   if (!t) return null; // the tool was removed while the task ran
   // Tasks you started get their own "finished" or "failed" alert instead of the general task alerts.
   announce({ id: t.integration_id, name: t.tool_name }, id, t, { quiet: true });
-  if (fields.error !== CANCELLED && fields.error !== LOCAL_ONLY_STOPPED) notifyMine(id, t, 'Task');
+  if (fields.error !== CANCELLED && !stoppedLocally(fields.error)) notifyMine(id, t, 'Task');
   evaluateAlerts();
   return t;
 }
 
 const CANCELLED = 'Cancelled from RunFex.';
 
-/** Creates the task and starts it, or queues it when two are already running. */
-export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null }) {
+/**
+ * With "Stay with the same company" on: the AIs Automatic must leave out of work that carries on from the AI `from`.
+ * Throws when none of that company's can take it but another's could.
+ */
+function otherCompanies(from, { folder, git }) {
+  if (!from || !sameCompanyOnly()) return [];
+  const can = listEngines({ folder }).filter((e) => e.ready && (!folder || e.kind === 'cli') && (!git || e.git));
+  if (can.length && !can.some((e) => mayMove(from, e.id))) {
+    throw new DisclosureError(`This work has gone to ${companyOf(from)}, and none of its AIs can take it now. You chose not to move work to another company by itself: choose an AI for it, or start a new task.`);
+  }
+  return listEngines().filter((e) => !mayMove(from, e.id)).map((e) => e.id);
+}
+
+/**
+ * Creates the task and starts it, or queues it when two are already running. `from`: the AI whose work it carries on,
+ * or that asked for it.
+ */
+export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null, from = null }) {
   assertTaskStartAllowed();
   // With a folder, git requests may run git there (GitHub Copilot or Claude Code), and other work may change files.
   const dir = cleanFolder(folder);
   const git = Boolean(dir) && classify(`${name}\n${instructions}`).category === 'git';
   // On Automatic, the task goes to the best AI for it. Fails early, with a readable message, when nothing is ready.
-  const engine = chooseEngine(engineId, { text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git, folder: dir });
+  const auto = (engineId ?? getSettings().assistant_engine ?? 'auto') === 'auto';
+  const engine = chooseEngine(engineId, { exclude: auto ? otherCompanies(from, { folder: dir, git }) : [], text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git, folder: dir });
   if (dir && engine.kind !== 'cli') throw new HttpError(400, 'Working in a folder needs an AI app on this computer, not the Claude API.');
   if (git && !engine.git) throw new HttpError(400, `${engine.label} can’t be limited to git commands. Use Automatic, GitHub Copilot or Claude Code for git work.`);
   const access = !dir ? 'none' : git ? 'git' : 'edit';
@@ -288,7 +305,7 @@ export function retryClaudeTask(id, { engine, resume = false } = {}) {
   if (t.status === 'running' || t.status === 'queued') throw new ToolInputError(`“${t.name}” is still ${t.status}.`);
   let next;
   try {
-    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined });
+    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined, from: t.runner });
   } catch (err) {
     throw new ToolInputError(err.message);
   }
@@ -323,7 +340,8 @@ const save = (id, cols) => db.prepare(`UPDATE tasks SET ${Object.keys(cols).map(
 
 /**
  * When the AI that Automatic picked for a task can't take it at all (not installed, or its account can't use it),
- * the next best ready AI for the same work gets it, at most twice. { stayed } when only another company's could, and you chose against that. A task you sent to a specific AI isn't moved.
+ * the next best ready AI for the same work gets it, at most twice. { stayed } when only
+ * another company's could, and you chose against that. A task you sent to a specific AI isn't moved.
  */
 function handOver(task, work, message) {
   if (!work.routed) return null;
@@ -387,7 +405,7 @@ export function followUpTask(id, text, { engine = null } = {}) {
   }
   const next = team
     ? startTeamTask({ goal: text.trim(), folder: detail.folder ?? null, mode: detail.mode ?? 'team', name, previous })
-    : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same });
+    : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same, from: t.runner });
   return { ok: true, task_id: next.id, status: next.status, kind: team ? 'team' : 'task' };
 }
 

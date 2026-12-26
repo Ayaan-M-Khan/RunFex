@@ -53,9 +53,17 @@ folder, the AI can read files there and send their contents to its provider.
 **Ask all** and **AI team** send your request to several providers. On
 **Automatic**, RunFex chooses which connected provider gets it.
 
-**The daily summary** is written by a connected AI every few hours by default.
+RunFex shows a notice about this once, before your first request, or when you
+open it if you used an earlier version. In **Settings → What leaves this
+computer** you can choose which AIs may be used, for everything or for one
+project; be asked before a request goes to several AIs; stop work from moving to
+another company by itself; or turn on **local-only mode**, which sends nothing
+to an AI or your Cloud Runner. What was already sent can't be called back.
+
+**The daily summary** is written by a connected AI every few hours by default,
+once you have pressed OK on that notice. Until then it is built on your computer.
 It sends tool names, task names, errors and spending. You can switch it to fixed
-rules in Settings → Assistant, and then nothing is sent for it.
+rules in the notice or in Settings → Assistant, and then nothing is sent for it.
 
 **To usage services.** If you add an Anthropic or OpenAI Admin key, RunFex uses
 it to read your organization's usage and costs.
@@ -110,6 +118,10 @@ their own policies say.
 
 ## Your choices
 
+- **Limit what is sent:** Settings → What leaves this computer. Local-only mode
+  doesn't stop update checks, usage figures from accounts you connected with a
+  key, spelling dictionaries, the AI apps' own sign-in checks, or anything you
+  do in those apps outside RunFex.
 - **See it:** Privacy & data shows counts of what is stored and opens the folder.
 - **Take a copy:** download a JSON backup. It leaves out your password and keys,
   but **the file isn't encrypted** and holds your prompts, results and file

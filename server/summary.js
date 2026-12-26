@@ -4,6 +4,7 @@ import { claudeClient, claudeErrorMessage, recordUsage, MODEL, CLAUDE_KEY_AAD as
 import { currentEngine } from './engine-list.js';
 import { runCliEngine } from './engines.js';
 import { mayAct, visibleTo } from './disclosure.js';
+import { stoppedByYou } from './sending.js';
 import { nowIso } from './util.js';
 
 /** The facts a summary may mention. Nulls mean "not available", and the summary must say so rather than guess. */
@@ -108,7 +109,7 @@ export function refreshSummary() {
       try {
         result = { text: await aiSummary(buildFacts(visibleTo(engine.id, state)), engine), source: 'ai', by: engine.label, generated_at: nowIso() };
       } catch (err) {
-        result = { text: ruleSummary(facts), source: 'rules', generated_at: nowIso(), error: `AI summary unavailable: ${claudeErrorMessage(err)}` };
+        result = { text: ruleSummary(facts), source: 'rules', generated_at: nowIso(), ...(stoppedByYou(err.message) ? {} : { error: `AI summary unavailable: ${claudeErrorMessage(err)}` }) };
       }
     } else {
       result = { text: ruleSummary(facts), source: 'rules', generated_at: nowIso() };

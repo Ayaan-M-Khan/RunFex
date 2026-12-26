@@ -374,7 +374,9 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
     if (!listEngines().some((e) => e.ready && !tried.includes(e.id) && !others.includes(e.id)) && listEngines().some((e) => e.ready && others.includes(e.id))) {
       throw new DisclosureError(`This conversation has gone to ${companyOf(was)}, and none of its AIs is ready. You chose not to move work to another company by itself: pick an AI above the chat to go on with it, or start a new chat.`);
     }
-    skip = [...new Set([...skip, ...others])];
+    // An AI that may be too small for the files still comes before another company's.
+    const left = (out) => listEngines().some((e) => e.ready && !out.includes(e.id));
+    skip = left([...skip, ...others]) ? [...skip, ...others] : [...tried, ...others];
   }
   const current = auto && messages.length && row.engine ? listEngines().find((e) => e.id === row.engine && e.ready && !skip.includes(e.id)) ?? null : null;
   let engine = null;

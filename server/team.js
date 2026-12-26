@@ -32,7 +32,7 @@ import { changedSoFar, forgetChanges, recordChanges, trackChanges } from './chan
 import { checkFor, definesCheck, parseCommand, runCheck, saveCheck } from './checks.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
-import { STAYED, checkSend, mayMove, movedNote, whyNone, DisclosureError } from './sending.js';
+import { STAYED, checkSend, stoppedByYou, stoppedLocally, mayMove, movedNote, whyNone, DisclosureError } from './sending.js';
 import { HttpError, nowIso } from './util.js';
 
 export const ROLES = {
@@ -283,7 +283,7 @@ function setStatus(id, status, fields = {}) {
   const t = taskRow(id);
   if (!t) return null;
   announce({ id: t.integration_id, name: t.tool_name }, id, t, { quiet: true });
-  if (fields.error !== CANCELLED && !/Cancelled because local-only mode/.test(fields.error ?? '')) notifyMine(id, t, 'AI team');
+  if (fields.error !== CANCELLED && !stoppedLocally(fields.error)) notifyMine(id, t, 'AI team');
   evaluateAlerts();
   return t;
 }
@@ -512,7 +512,7 @@ async function execute(id) {
       } catch (err) {
         tried.push(s.engine);
         // If an AI can't do its part (signed out, blocked, timed out), the next one suited to the role takes over.
-        const next = isAbort(err) || tried.length > MAX_HANDOFFS ? null : fallbackFor(def.role, tried, d.folder, err);
+        const next = isAbort(err) || stoppedLocally(err.message) || tried.length > MAX_HANDOFFS ? null : fallbackFor(def.role, tried, d.folder, err);
         const message = isAbort(err) ? 'Cancelled.' : claudeErrorMessage(err);
         if (!next) {
           Object.assign(s, { status: 'failed', finished_at: nowIso(), error: message });
@@ -692,6 +692,8 @@ async function executeCompare(id, d, ctrl, standing) {
     clearTimeout(cutoff);
     if (ctrl.signal.aborted) throw Object.assign(new Error('Stopped.'), { name: 'AbortError' });
     const ok = answers.filter((s) => s.status === 'done');
+    // When your own settings held every one back, that's the reason to give (and it isn't a failure of an automation).
+    if (!ok.length && answers.every((s) => stoppedByYou(s.error))) throw new Error(answers[0].error);
     if (!ok.length) throw new Error('None of the AIs could answer. See each one’s error on the task.');
     if (ok.length === 1) {
       Object.assign(merge, { status: 'skipped', note: 'Only one AI answered, so there was nothing to combine.' });
@@ -712,7 +714,7 @@ async function executeCompare(id, d, ctrl, standing) {
           if (isAbort(err)) throw err;
           tried.push(merge.engine);
           // Like a team stage, the next AI suited to it combines the answers.
-          const next = tried.length > MAX_HANDOFFS ? null : fallbackFor('builder', tried, null, err);
+          const next = stoppedLocally(err.message) || tried.length > MAX_HANDOFFS ? null : fallbackFor('builder', tried, null, err);
           const message = claudeErrorMessage(err);
           if (!next) {
             // The separate answers are still worth having.

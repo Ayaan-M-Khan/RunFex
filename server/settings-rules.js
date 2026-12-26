@@ -122,6 +122,8 @@ export function restoredSettings(current, saved) {
       for (const [id, x] of Object.entries(v)) tryApply({ [k]: { [id]: x } });
     } else if (['desktop', 'privacy', 'notify'].includes(k) && isObj(v)) {
       for (const [id, x] of Object.entries(v)) tryApply({ [k]: { [id]: x } });
+    } else if (k === 'summary_mode' && s.summary_mode === 'rules') {
+      // The summary goes to an AI by itself, so a file can turn that off but not on.
     } else if (k !== 'automations_paused') {
       tryApply({ [k]: v });
     }

@@ -15,7 +15,8 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
   checks go to GitHub.
 - Your content leaves the computer when an AI you connected works on it. That
   includes the daily summary, which an AI writes by itself every few hours
-  unless you switch it to fixed rules.
+  unless you switch it to fixed rules, and only once you have pressed OK on the
+  notice about what is sent.
 - The **Cloud Runner** is an optional app in your own Google AI Studio account.
   Once connected, usage stats (counts) are on by default; cloud sync (encrypted
   copies) is off until you turn it on.
@@ -117,18 +118,37 @@ Requests use HTTPS, except to your own computer.
 | `api.github.com` (latest release) | `latestRelease` in `server/updates.js` | A request for this repository's latest release, with the user agent `RunFex-updater`. GitHub sees the IP address, that user agent and the time. No account name, version number or device ID is sent | Desktop app: at start if six hours have passed, then about every six hours. Also when you press Check now | Settings → Desktop app, turn off the automatic check |
 | `github.com`, then a `*.githubusercontent.com` download host | `downloadInstaller` in `server/updates.js` | A request for the installer | When you choose to install an update | Don't install from the app |
 | GitHub through your GitHub CLI | `runGh` in `server/updates.js` | The same requests, under your GitHub CLI sign-in | Only when the direct check gets "not found" (a private repository) | As above |
-| `api.anthropic.com` (Claude API) | `server/claude.js`, used by `assistant.js`, `runner.js`, `team.js`, `summary.js` | Your Claude API key, the prompt, conversation, attachments, standing instructions, dashboard data the AI looks up, and results so far. Anthropic's library adds its version, your operating system, processor type and Node.js version | When the Claude API does the work, including the daily summary | Remove the key |
+| `api.anthropic.com` (Claude API) | `server/claude.js`, used by `assistant.js`, `runner.js`, `team.js`, `summary.js` | Your Claude API key, the prompt, conversation, attachments, standing instructions, dashboard data the AI looks up, and results so far. Anthropic's library adds its version, your operating system, processor type and Node.js version | When the Claude API does the work, including the daily summary | Settings → What leaves this computer: untick Claude API or turn on local-only mode. Or remove the key |
 | Web search by Anthropic | `web_search` in `assistant.js` and `runner.js` | Search terms Claude chooses, handled by Anthropic | Only with an API key and web search on (off by default) | Settings → Assistant |
 | `api.anthropic.com` (usage and cost) | `server/adapters/anthropic.js` | Your Admin key and a date range | At each sync, every 30 minutes by default | Turn off or remove the tool |
 | `api.openai.com` (usage and cost) | `server/adapters/openai.js` | Your Admin key and a date range | As above | As above |
 | `accounts.google.com` | `startGoogleFlow` in `server/google-auth.js`; opened in your browser | Your OAuth client ID, a local return address and one-time values; asks for `openid email` | When you link or sign in with Google | Don't use it, or remove the client |
 | `oauth2.googleapis.com`, `www.googleapis.com` | `finishGoogleFlow`, `googleKeys` | The one-time code, your client ID and secret; then a request for Google's public keys | At the end of that sign-in | As above |
-| Your Cloud Runner: `/connect` and token | `server/cloud-link.js` | Computer name, a local return address and one-time values | When you sign in to the runner | Don't connect it |
-| Your Cloud Runner: feed | `server/adapters/cloud-runner.js` | The access key. Jobs, results and token counts come back | At each sync | Turn off or remove the tool |
-| Your Cloud Runner: `/stats` | `server/cloud-stats.js` | Computer name and ID, app version, and a summary: tokens, requests, runs and success rates, kinds of request, ratings, app names and status, numbers of projects, sessions, automations and unread alerts, next automation time, cloud sync status and last error. No prompts, answers, task, project or folder names, or files | Checked every 10 minutes, sent on change and at least about every 20 minutes. **On by default once a runner is connected** | Settings → Cloud sync, turn off usage stats; this also asks the runner to remove them |
-| Your Cloud Runner: `/backups` | `server/cloud-sync.js` | The access key, an encrypted copy, computer name, app version, time and checksum | Only with cloud sync on: soon after a change, at most hourly otherwise, and when quitting | Settings → Cloud sync, turn it off |
+| Your Cloud Runner: `/connect` and token | `server/cloud-link.js` | Computer name, a local return address and one-time values | When you sign in to the runner | Don't connect it. Refused in local-only mode |
+| Your Cloud Runner: feed | `server/adapters/cloud-runner.js` | The access key. Jobs, results and token counts come back | At each sync | Turn off or remove the tool, or turn on local-only mode |
+| Your Cloud Runner: `/stats` | `server/cloud-stats.js` | Computer name and ID, app version, and a summary: tokens, requests, runs and success rates, kinds of request, ratings, app names and status, numbers of projects, sessions, automations and unread alerts, next automation time, cloud sync status and last error. No prompts, answers, task, project or folder names, or files | Checked every 10 minutes, sent on change and at least about every 20 minutes. **On by default once a runner is connected** | Settings → Cloud sync, turn off usage stats; this also asks the runner to remove them. Local-only mode pauses them without removing any |
+| Your Cloud Runner: `/backups` | `server/cloud-sync.js` | The access key, an encrypted copy, computer name, app version, time and checksum | Only with cloud sync on: soon after a change, at most hourly otherwise, and when quitting | Settings → Cloud sync, turn it off. Local-only mode pauses it |
 | Links you click | `electron/navigation.js` | Your browser opens the page | When you click | Don't click |
 | `127.0.0.1` | `server/app.js`, `server/local/mcp-bridge.cjs` | Traffic between the window, the AI apps' bridge and RunFex | Always | Stays on this computer |
+
+### Settings that stop sending
+
+Settings → What leaves this computer (`server/sending.js`, `server/disclosure.js`):
+
+| Setting | What it does | Where it is checked |
+| --- | --- | --- |
+| Allowed AIs | An AI that isn't ticked gets nothing. A project folder can have its own, narrower list; the nearest folder with one counts | `runCliEngine` in `server/engines.js` for every AI app, `claudeClient` in `server/claude.js` for every Claude API request, and `resumeSession` in `server/projects.js` |
+| Local-only mode | Nothing goes to an AI or the Cloud Runner, and requests under way are stopped. Scheduled automations are skipped, not failed | The same places, and `runnerEndpoint`, `readFeed` and the runner sign-in |
+| Ask before sending to several AIs | Names the companies and waits for your OK. Scheduled runs don't ask, and an AI in the chat can't start such a run | The page (`public/features/disclosure.js`) and `server/assistant-tools.js` |
+| Stay with the same company | Automatic doesn't move work, a chat, a retry or a follow-up to another company's AI | `runner.js`, `team.js`, `assistant.js` |
+
+A step an AI is already working on when you untick it finishes; local-only mode
+stops it. What was already sent can't be called back. A task in a folder can read
+the folders inside it, whatever list those have. If a chat already holds details
+of a project, they go along when another AI answers in that chat. Local-only mode
+doesn't cover update checks, the Admin-key usage requests, Google sign-in,
+Electron's dictionaries, or the AI apps' version and sign-in checks. Restoring a
+backup can make these settings stricter, never wider.
 
 If you run RunFex as a server with `HOST=0.0.0.0`, other devices on your network
 can reach it. The desktop app always listens only on `127.0.0.1`.
@@ -159,7 +179,9 @@ snapshot of it instead.
 The daily summary sends tool names, status, errors and budgets, the names of
 running, upcoming and failed tasks, and spending (`buildFacts` in
 `server/summary.js`). By default an AI writes it every six hours while the app
-runs. Settings → Assistant can build it from fixed rules, which sends nothing.
+runs, but not before you have pressed OK on the notice about what is sent
+(`mayAct` in `server/disclosure.js`). Automations don't wait for that notice.
+Settings → Assistant can build it from fixed rules, which sends nothing.
 
 ## Electron and Chromium
 
