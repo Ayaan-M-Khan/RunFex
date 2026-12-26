@@ -302,6 +302,60 @@ td { border-color: var(--border-sub); }
 .tag { background: var(--select); box-shadow: none; border-radius: 999px; padding: 1px 8px; }
 .tag.accent { background: color-mix(in srgb, currentColor 12%, transparent); box-shadow: none; }
 
+/* ── One quiet frame (1.34) ── Tabs, search and the chat button share a single row, level with the window's own buttons.
+   The page is one rounded sheet set into the frame, so nothing needs a second bar or a border line. */
+.nav-dot.pulse { animation: none; box-shadow: 0 0 0 3px var(--select); }
+.nav-dot.pulse.d-ok { box-shadow: 0 0 0 3px var(--ok-dim); }
+.btn:disabled { opacity: 1; background: var(--select); color: var(--text-3); box-shadow: none; }
+.btn.ghost:disabled { background: transparent; }
+.btn.primary:disabled, .btn.primary:disabled:hover { background: var(--select); color: var(--text-3); opacity: 1; }
+.dot-badge, .wb-act .dot-badge { top: -1px; right: -2px; min-width: 15px; height: 15px; padding: 0 4px; font-size: 9.5px; line-height: 15px; font-variant-numeric: tabular-nums; }
+.wb-bar .icon-btn { position: relative; }
+.wb-bar .dot-badge { top: -2px; right: -3px; box-shadow: 0 0 0 2px var(--canvas); }
+
+/* Explorer rows share one grid: an 18 px mark, the name, then a figure or a status dot. */
+.wb-tree a.nav-tool, .wb-tree .wb-item, .wb-tree a.wb-item { height: 28px; padding: 0 10px 0 12px; gap: 9px; border-radius: var(--r-xs); }
+.wb-tree a.wb-item:hover { background: var(--select); }
+.wb-tree .wb-item > svg { width: 14px; height: 14px; margin: 0 2px; }
+.wb-tree .wb-item > .nav-dot { margin: 0 5.5px; }
+.wb-empty { padding-left: 12px; }
+.wb-tree .nav-empty { margin-left: 4px; margin-right: 4px; }
+
+@media (min-width: 761px) {
+  .wb-main.main { display: grid; grid-template: 40px auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .wb-main > .wb-tabs { grid-area: 1 / 1; }
+  .wb-main > .wb-bar.topbar { grid-area: 1 / 2; min-height: 40px; padding: 0 8px 0 6px; background: transparent; border-bottom: 0; }
+  .wb-main > .demo-banner { grid-area: 2 / 1 / 3 / -1; }
+  .wb-main > .wb-body { grid-area: 3 / 1 / 4 / -1; margin-right: 8px; border-radius: var(--r); background: var(--canvas); box-shadow: var(--hairline); overflow: hidden; }
+  /* The tab and the page's own heading already name the page; the bar's heading stays for screen readers. */
+  .wb-crumbs.topbar-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wb-bar a[href="#notifications"] { display: none; } /* Alerts and its count are in the left bar. */
+  .demo-banner { background: transparent; border-bottom: 0; padding: 0 8px 6px 12px; }
+  .demo-banner .btn:not(.primary):not(.ghost):not(.danger) { background: transparent; box-shadow: none; color: var(--accent-ink); }
+  .demo-banner .btn:not(.primary):not(.ghost):not(.danger):hover { background: var(--select); }
+  .wb-search { width: 232px; height: 28px; margin: 0 4px 0 0; background: var(--select); box-shadow: none; }
+  .wb-search:hover { background: var(--chrome-on); box-shadow: none; }
+
+  /* Tabs shrink to fit, down to their icon, instead of scrolling out of sight. */
+  .wb-tabs { gap: 2px; padding: 0 8px 0 0; }
+  .wb-tab { flex: 0 1 auto; min-width: 34px; }
+  .wb-tab.on { flex-shrink: 0; background: var(--chrome-on); box-shadow: none; }
+  .wb-tab a { width: 100%; padding: 0 10px; overflow: hidden; }
+  .wb-tab a span { text-overflow: clip; }
+  .wb-tab.on a { padding-right: 28px; }
+  .wb-tab-x { position: absolute; right: 4px; top: 4px; margin: 0; }
+  .wb-tab:not(.on):hover .wb-tab-x, .wb-tab:not(.on) .wb-tab-x:focus-visible { background: var(--surface-3); color: var(--text); }
+  .wb-tab.on .wb-tab-x:hover { background: var(--select); }
+
+  /* In the desktop app the row ends where Windows draws its own buttons. */
+  html.wco .wb-tabs { padding-right: 8px; }
+  html.wco .wb-bar.topbar { padding-right: calc(8px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .wb-search { width: 30px; padding: 0; justify-content: center; background: transparent; }
+  .wb-search span, .wb-search kbd { display: none; }
+}
+
 /* ── Motion: off when the system asks for less. ── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
