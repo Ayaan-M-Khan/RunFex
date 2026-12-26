@@ -3,6 +3,7 @@ import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedu
 import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
 import { chatExtras } from './features/chat.js';
+import { createChanges } from './features/changes.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -3728,10 +3729,8 @@ function closeModal() {
   if (hadPanel && back?.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
   S.add = null;
   S.openTask = null;
-  S.openChanges = null;
+  changes.reset();
   S.confirmTaskDelete = null;
-  S.confirmPutBack = null;
-  S.putBackReport = null;
   // A rating changed in the panel: the list behind it shows it (To rate, the thumb in the row), focus back on the row.
   if (S.tasksStale) {
     S.tasksStale = false;
@@ -3848,9 +3847,9 @@ async function openTask(id, { refresh = false } = {}) {
     if (body && refresh) body.scrollTop = scroll;
   };
   // The demo can't read a folder, so its sample task brings its changes with it.
-  if (S.data.demo && t.demo_changes) $('#task-detail')?.insertAdjacentHTML('beforebegin', changesSection(t.demo_changes, t));
+  if (S.data.demo && t.demo_changes) $('#task-detail')?.insertAdjacentHTML('beforebegin', changes.section(t.demo_changes, t));
   if (S.data.demo && t.demo_standing) $('#task-detail')?.insertAdjacentHTML('afterend', standing.taskSection(t.standing, t.demo_standing));
-  if (S.data.demo || (!t.has_result && !t.team && !t.changes && !t.standing)) return restore();
+  if (S.data.demo || (!t.has_result && !t.team && !t.changes && !t.standing && !(mine && t.folder))) return restore();
   try {
     const detail = await api(`/api/tasks/${t.id}`);
     if (S.openTask?.id !== t.id) return;
@@ -3886,7 +3885,8 @@ async function openTask(id, { refresh = false } = {}) {
           return who ? rateRow(t.id, part, who, S.data.engines.find((e) => e.id === who)?.label ?? t.runner_label ?? who, detail.ratings?.[`${part}:${who}`]) : '';
         })()}${nextToRateBtn(t.id)}</div>`);
     }
-    if (box && detail.changes) box.insertAdjacentHTML('beforebegin', changesSection(detail.changes, t));
+    if (box && detail.changes) box.insertAdjacentHTML('beforebegin', changes.section(detail.changes, t));
+    else if (box && mine && t.folder && t.started_at && (t.status === 'failed' || t.status === 'completed')) box.insertAdjacentHTML('beforebegin', changes.missing());
     if (box) box.insertAdjacentHTML('afterend', standing.taskSection(t.standing, detail.standing));
     restore();
   } catch (err) {
@@ -3913,70 +3913,6 @@ function followUpForm(t) {
     <span class="help">Starts ${answered.length ? 'an Ask all task, or a task with the AI you pick,' : how} that builds on this ${t.status === 'failed' ? 'attempt' : 'result'}.</span>
     <div class="error-text" data-error></div>
   </form>`;
-}
-
-const CHANGE_LABEL = { added: 'Added', changed: 'Changed', deleted: 'Deleted' };
-const lineCounts = (added, removed) => `<span class="chg-add">+${fmtNum(added)}</span> <span class="chg-del">−${fmtNum(removed)}</span>`;
-
-/**
- * What a task changed in its folder: each file with its lines added and removed. A file's diff is drawn when you open
- * it, so a long list stays quick.
- */
-function changesSection(c, t) {
-  S.openChanges = c.list ?? [];
-  S.openChangesBlocked = Boolean(c.put_back_blocked);
-  const files = S.openChanges;
-  const demo = S.data.demo;
-  const head = c.files ? `${plural(c.files, 'file')} changed · ${lineCounts(c.added, c.removed)}` : c.partial ? 'No changes found in the files checked' : 'No files changed';
-  // Put back: one button for the whole task, after a plain-words confirmation; each file has its own inside its row.
-  const asking = S.confirmPutBack === t?.id;
-  const back = files.filter((f) => f.restored_at).length;
-  const button = !t || !files.length || asking ? ''
-    : demo ? `<button class="btn small" disabled title="Demo data is read-only">${ICON.undo}Put back</button>`
-      : c.put_back_ready ? `<button class="btn small" data-action="put-back" data-id="${t.id}" title="Undo this task’s changes in the folder">${ICON.undo}Put back</button>` : '';
-  const confirm = asking ? `<div class="callout warn inline pb-confirm"><span class="grow"><b>Put back what this task changed?</b> Changed files get their earlier contents, files it added are deleted, and files it deleted come back. Any file that has changed since the task ended is left as it is.</span>
-      <button class="btn small primary" data-action="confirm-put-back" data-id="${t.id}">${ICON.undo}Put back</button><button class="btn small ghost" data-action="cancel-put-back">Cancel</button></div>` : '';
-  const report = S.putBackReport?.id === t?.id && S.putBackReport.skipped.length
-    ? `<div class="callout warn pb-report"><b>Left as ${S.putBackReport.skipped.length === 1 ? 'it is' : 'they are'}:</b><ul>${S.putBackReport.skipped.map((s) => `<li><code>${esc(s.path)}</code> · ${esc(s.why)}</li>`).join('')}</ul></div>` : '';
-  return `<div class="section changes"><div class="chg-head"><h4>What changed</h4>${back ? `<span class="tag">${plural(back, 'file')} put back</span>` : ''}${button}</div>
-    <p class="chg-sum"><b>${head}</b> <span class="faint small">in <code>${esc(c.folder)}</code>, ${esc(when(c.from))} to ${esc(when(c.to))}</span></p>
-    ${confirm}${report}
-    ${files.length ? `<ul class="chg-list">${files.map((f, i) => `<li><details class="chg ${f.restored_at ? 'restored' : ''}" data-chg="${i}"><summary>
-        <span class="chg-kind k-${esc(f.change)}">${esc(CHANGE_LABEL[f.change] ?? f.change)}</span>
-        <code class="chg-path" title="${esc(f.path)}">${esc(f.path)}</code>
-        <span class="chg-n">${f.restored_at ? '<span class="faint">Put back</span>' : f.added != null ? lineCounts(f.added, f.removed) : `<span class="faint">${f.binary ? 'Binary' : 'Not compared'}</span>`}</span></summary>
-        <div class="chg-body"></div></details></li>`).join('')}</ul>` : ''}
-    ${!demo && c.put_back_blocked && files.some((f) => f.can_put_back) ? `<p class="fine">${esc(c.put_back_blocked)}</p>` : ''}
-    ${c.more ? `<p class="fine">${plural(c.more, 'more file')} changed too; the first ${files.length} are listed.</p>` : ''}
-    ${c.partial ? '<p class="fine">RunFex couldn’t scan every file. Some paths were unreadable or the folder exceeded the scan limit.</p>' : ''}
-    <p class="fine">${t?.status === 'running' ? 'Listed when the task ends. ' : ''}RunFex read the folder when the task started and again when it ended, without running anything in it. Changes you or other programs made there in that time are included. Earlier copies for putting files back are kept for 30 days.</p></div>`;
-}
-
-/** After putting files back: says how it went, keeps what was left alone (and why) in the panel, and redraws it. */
-async function putBackDone(id, r) {
-  const n = r.put_back?.length ?? 0;
-  const left = r.skipped?.length ?? 0;
-  S.putBackReport = { id, skipped: r.skipped ?? [] };
-  toast(n ? `Put back ${plural(n, 'file')}${left ? `; ${left} left as ${left === 1 ? 'it is' : 'they are'}` : ''}` : 'Nothing was put back. The panel says why.', !n);
-  await load({ force: true });
-  openTask(id, { refresh: true });
-}
-
-/** A changed file's own Put back, or why it can't be put back, above its diff. */
-function fileTools(f, i) {
-  if (f.restored_at) return `<p class="faint small chg-note">Put back ${esc(rel(f.restored_at))}. ${f.diff ? 'The diff shows what the task had changed.' : ''}</p>`;
-  if (S.data.demo || S.openChangesBlocked) return '';
-  if (!f.can_put_back) return f.put_back_note ? `<p class="faint small chg-note">Can’t be put back: ${esc(f.put_back_note)}.</p>` : '';
-  const verb = f.change === 'added' ? 'Delete this file' : f.change === 'deleted' ? 'Bring this file back' : 'Put back this file';
-  return `<div class="chg-tools"><button class="btn small ghost" data-action="put-back-file" data-i="${i}">${ICON.undo}${verb}</button></div>`;
-}
-
-/** One file's diff: hunk headers, then lines kept, removed and added. */
-function diffHtml(f) {
-  if (!f.diff) return `<p class="faint small chg-note">${esc(f.note ?? (f.binary ? 'Binary file: no line-by-line view.' : 'No line changes to show.'))}</p>`;
-  const cls = (l) => (l.startsWith('@@') ? 'dh' : l.startsWith('… ') ? 'dm' : l[0] === '+' ? 'da' : l[0] === '-' ? 'dd' : '');
-  // The lines sit in one box as wide as the longest line, so every line's tint reaches across when scrolled sideways.
-  return `${f.note ? `<p class="faint small chg-note">${esc(f.note)}</p>` : ''}<pre class="diff" tabindex="0" aria-label="${esc(`Changes to ${f.path}`)}"><code>${f.diff.split('\n').map((l) => `<span class="${cls(l)}">${esc(l) || ' '}</span>`).join('')}</code></pre>`;
 }
 
 // Why a piece of work wasn't good: the same list as server/ratings.js. Optional, and one at most.
@@ -6053,47 +5989,6 @@ const ACTIONS = {
   async 'open-task-folder'(el) {
     await api(`/api/tasks/${el.dataset.id}/open-folder`, { method: 'POST' });
   },
-  // Put back a task's changes: all of them after a confirmation in the panel, or one file from its row.
-  'put-back'(el) {
-    S.confirmPutBack = Number(el.dataset.id);
-    S.putBackReport = null;
-    openTask(el.dataset.id, { refresh: true });
-  },
-  'cancel-put-back'() {
-    const id = S.confirmPutBack;
-    S.confirmPutBack = null;
-    if (id) openTask(id, { refresh: true });
-  },
-  async 'confirm-put-back'(el) {
-    el.disabled = true;
-    const id = Number(el.dataset.id);
-    S.confirmPutBack = null;
-    try {
-      await putBackDone(id, await api(`/api/tasks/${id}/put-back`, { method: 'POST', body: {} }));
-    } catch (err) {
-      openTask(id, { refresh: true });
-      throw err;
-    }
-  },
-  'put-back-file'(el) {
-    const f = S.openChanges?.[Number(el.dataset.i)];
-    if (!f) return;
-    const q = f.change === 'added' ? `Delete ${f.path}, which the task added?` : f.change === 'deleted' ? `Bring back ${f.path}, which the task deleted?` : `Put back ${f.path} as it was before the task?`;
-    el.closest('.chg-tools').innerHTML = `<span class="small grow">${esc(q)}</span>
-      <button class="btn small primary" data-action="confirm-put-back-file" data-i="${el.dataset.i}">${f.change === 'added' ? 'Delete' : 'Put back'}</button><button class="btn small ghost" data-action="cancel-put-back-file" data-i="${el.dataset.i}">Cancel</button>`;
-    el.closest('.chg-tools')?.querySelector('.btn.primary')?.focus();
-  },
-  'cancel-put-back-file'(el) {
-    const i = Number(el.dataset.i);
-    el.closest('.chg-tools').outerHTML = fileTools(S.openChanges[i], i);
-  },
-  async 'confirm-put-back-file'(el) {
-    const f = S.openChanges?.[Number(el.dataset.i)];
-    const id = S.openTask?.id;
-    if (!f || !id) return;
-    el.disabled = true;
-    await putBackDone(id, await api(`/api/tasks/${id}/put-back`, { method: 'POST', body: { paths: [f.path] } }));
-  },
   /** A recent folder under a folder box: fills it in. */
   'use-folder'(el) {
     const input = document.getElementById(el.dataset.target);
@@ -6260,6 +6155,10 @@ const ACTIONS = {
 const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
 Object.assign(ACTIONS, standing.actions);
 Object.assign(FORMS, standing.forms);
+
+// What a task changed in its folder, and Put back (features/changes.js).
+const changes = createChanges({ S, esc, ICON, api, toast, load, plural, fmtNum, rel, when, openTask });
+Object.assign(ACTIONS, changes.actions);
 
 async function onClick(e) {
   const pal = e.target.closest('[data-pal]');
@@ -6543,14 +6442,6 @@ async function boot() {
         if (Number.isFinite(ms)) el.textContent = dur(ms);
       }
     }, 5_000);
-    // A changed file's diff is drawn when its row is opened (toggle doesn't bubble, so this listens while capturing).
-    document.addEventListener('toggle', (e) => {
-      const box = e.target;
-      if (!box.matches?.('details.chg') || !box.open) return;
-      const body = box.querySelector('.chg-body');
-      const f = S.openChanges?.[Number(box.dataset.chg)];
-      if (body && f && !body.childElementCount) body.innerHTML = fileTools(f, Number(box.dataset.chg)) + diffHtml(f);
-    }, true);
     document.addEventListener('input', (e) => {
       if (e.target.closest?.('form[data-form="setup"], form[data-form="change-password"]') && ['f-pass', 'f-user', 'cp-next'].includes(e.target.id)) updatePasswordRules(e.target.form);
       if (e.target.id === 'pal-q' && S.pal) {
