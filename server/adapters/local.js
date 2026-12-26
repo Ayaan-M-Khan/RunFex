@@ -448,6 +448,7 @@ export const antigravityCli = local({
   },
   engine: {
     label: 'Gemini (Antigravity)',
+    argPrompt: true, // the prompt is an argument, so its length is limited (ARG_LIMIT)
     via: 'your Google account',
     modelArgs: (m) => ['--model', m],
     modelHint: 'a model from agy models',
@@ -479,24 +480,36 @@ export const antigravityCli = local({
 
 // ── Shared by the CLIs that take the prompt as an argument (Copilot, Cursor) ─
 // Windows limits a command line to 32,767 characters, so long prompts keep their start and end.
-const ARG_LIMIT = 26_000;
-function clip(text, limit) {
-  if (text.length <= limit) return text;
-  const keep = Math.floor(limit / 2) - 40;
-  return `${text.slice(0, keep)}\n\n[… ${text.length - 2 * keep} characters left out to fit …]\n\n${text.slice(-keep)}`;
+export const ARG_LIMIT = 26_000;
+const ARG_LIMIT_QUOTED = 30_000; // as Windows gets it, leaving room for the run's other arguments
+
+/** An argument's length on a Windows command line: every quote gets a backslash, and backslashes before one double. */
+export function argLength(text) {
+  let extra = 2;
+  let slashes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 92) slashes++;
+    else {
+      if (c === 34) extra += slashes + 1;
+      slashes = 0;
+    }
+  }
+  return text.length + extra + slashes;
 }
+
 /**
- * The system prompt and the prompt as one argument. Only the prompt is shortened: the app's rules, and your standing
- * instructions among them, are always whole. Windows also escapes quotes and backslashes, which counts toward its limit.
+ * The system prompt and the prompt as one argument. Only the prompt is shortened, keeping its start and end: the app's
+ * rules, and your standing instructions among them, are always whole.
  */
 function fitArg(system, prompt) {
   const head = `${system}\n\n---\n\n`;
-  const escaped = (t) => t.length + (t.match(/["\\]/g)?.length ?? 0);
-  let limit = ARG_LIMIT - head.length;
-  let out = head + clip(prompt, limit);
-  while (escaped(out) > 29_000 && limit > 2000) {
-    limit -= 1000;
-    out = head + clip(prompt, limit);
+  const fits = (t) => t.length <= ARG_LIMIT && argLength(t) <= ARG_LIMIT_QUOTED;
+  let out = head + prompt;
+  let keep = Math.min(Math.floor(prompt.length / 2) - 1, Math.floor((ARG_LIMIT - head.length) / 2) - 40);
+  while (!fits(out) && keep > 200) {
+    out = `${head}${prompt.slice(0, keep)}\n\n[… ${prompt.length - 2 * keep} characters left out to fit …]\n\n${prompt.slice(-keep)}`;
+    keep = Math.floor(keep * 0.9);
   }
   return out;
 }
@@ -599,6 +612,7 @@ export const copilotCli = local({
   readLogs: readCopilot,
   engine: {
     label: 'GitHub Copilot',
+    argPrompt: true,
     via: 'your GitHub account',
     modelArgs: (m) => [`--model=${m}`],
     modelHint: 'a model your Copilot plan offers',
@@ -663,6 +677,7 @@ export const cursorCli = local({
   },
   engine: {
     label: 'Cursor',
+    argPrompt: true,
     via: 'your Cursor account',
     modelArgs: (m) => ['--model', m],
     modelHint: 'a model from agent models',

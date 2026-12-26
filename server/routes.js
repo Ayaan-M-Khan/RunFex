@@ -12,10 +12,11 @@ import { AdapterError, HttpError, NOTE_MAX, cleanTags, nowIso } from './util.js'
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
 import { putBack, taskChanges } from './changes.js';
 import { ToolInputError } from './assistant-tools.js';
+import { cleanFiles } from './attachments.js';
 import { chooseEngine, listEngines } from './engine-list.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { openConsole, forgetResolved } from './local/cli.js';
-import { createThread, deleteThread, listThreads, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
+import { checkAgain, createThread, deleteThread, listThreads, pinThread, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
 import { answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
 import { saveGeneral, saveProject, standingView, taskStanding } from './standing.js';
@@ -631,7 +632,10 @@ export function apiRoutes(app) {
   app.get('/api/assistant/threads', (req, res) => res.json(listThreads()));
   app.post('/api/assistant/threads', (req, res) => res.status(201).json(createThread()));
   app.get('/api/assistant/threads/:id', (req, res) => res.json(threadView(req.params.id)));
-  app.patch('/api/assistant/threads/:id', (req, res) => res.json(renameThread(req.params.id, req.body?.title)));
+  app.patch('/api/assistant/threads/:id', (req, res) => {
+    if (req.body?.pinned !== undefined) return res.json(pinThread(req.params.id, req.body.pinned));
+    res.json(renameThread(req.params.id, req.body?.title));
+  });
   app.delete('/api/assistant/threads/:id', (req, res) => {
     deleteThread(req.params.id);
     res.json({ ok: true });
@@ -646,13 +650,17 @@ export function apiRoutes(app) {
     const turn = typeof b.turn === 'number' ? b.turn : typeof b.turn === 'string' && /^\d{1,6}$/.test(b.turn) ? Number(b.turn) : NaN;
     res.json(rateReply(req.params.id, { turn, value: Number(b.value), reason: b.reason ?? null }));
   });
+  /** A message with any text files attached to it, or `again`: your last message once more, to the other AI in `engine`. */
   app.post('/api/assistant/threads/:id/messages', async (req, res) => {
-    const text = req.body?.text;
-    if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'Type a message first.');
+    const again = req.body?.again === true;
+    const text = again ? '' : req.body?.text;
+    if (!again && (typeof text !== 'string' || !text.trim())) throw new HttpError(400, 'Type a message first.');
     if (text.length > 8000) throw new HttpError(400, 'Keep messages under 8,000 characters.');
+    const files = again ? [] : cleanFiles(req.body?.files);
     threadView(req.params.id); // 404 before streaming starts
     const engine = req.body?.engine;
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed assistants.');
+    if (again) checkAgain(req.params.id, engine);
     chooseEngine(engine ?? undefined); // a readable error before streaming starts when nothing is ready
     res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
@@ -660,9 +668,9 @@ export function apiRoutes(app) {
       if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(ev)}\n`);
     };
     try {
-      await sendMessage(req.params.id, text.trim(), emit, { engine: engine ?? undefined });
+      await sendMessage(req.params.id, text.trim(), emit, { engine: engine ?? undefined, files, again });
     } catch (err) {
-      emit({ type: 'error', message: err instanceof HttpError ? err.message : 'Something went wrong on the server.', unsent: text });
+      emit({ type: 'error', message: err instanceof HttpError ? err.message : 'Something went wrong on the server.', unsent: again ? undefined : text });
       if (!(err instanceof HttpError)) console.error('[acc] assistant:', err);
     }
     res.end();

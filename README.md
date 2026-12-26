@@ -158,7 +158,11 @@ The **Assistant** page, the command bar on the overview, and **Ask** on each too
 
 **Folders.** Wherever you give a task a folder, the folders you used last are offered underneath, so one click fills it in.
 
-**Conversations** can be renamed (the pencil above the chat) and saved as a Markdown file, with each reply labelled with the AI that wrote it. Ctrl+P finds them by name.
+**Conversations** can be renamed (the pencil above the chat) and saved as a Markdown file, with each reply labelled with the AI that wrote it. Ctrl+P finds them by name. **Pin** one (the pin above the chat) and it's listed first and never cleaned up; of the others, RunFex keeps the 50 you used last.
+
+**Files.** Attach text files to a message with the paperclip, by dropping them on the chat, or by pasting them: code, Markdown, CSV, JSON or logs, up to 4 files, 40 KB each and 100 KB together. The AI gets each one marked as material you attached, not as instructions. Files that aren't text, and files that often hold passwords or keys (`.env`, private keys, credential files), are refused. Files from earlier messages go along with later ones, newest first, up to 100 KB; the AI is told by name about any left out. GitHub Copilot, Cursor and Gemini (Antigravity) take their prompt on the command line, which Windows keeps short, so they can take roughly 20 KB: with more, Automatic picks another AI, or the chat says so.
+
+**Ask another AI**, under the latest reply, has another connected AI answer the same message afresh, without seeing the first answer. Both stay, labelled with who wrote them, and you can rate each; the conversation goes on from the newest. If the first answer already changed something, such as a budget, the second one only looks things up.
 
 **How it runs.** When it runs through a command-line app, the app's functions are offered to it as an MCP server (`server/local/mcp-bridge.cjs`). That server only relays calls back to this app, with a token that works for that one run. The CLI's own tools are switched off or limited: no shell commands except git in a git task's folder, and no file changes outside tasks given a folder. It runs in its own folder inside the app's data folder, so its sessions stay apart from yours (a task given one of your folders runs there instead, and the app notes when and where so that run isn't listed again among your sessions), and its usage is counted under that tool from its logs. Runs the app starts also turn off the CLI's auto-update for that run, so a run never stops to update.
 
@@ -458,7 +462,7 @@ RunFex keeps everything in one folder on your computer. There's no analytics, tr
   - To GitHub for the update check.
   - Nowhere else.
 - **Controls:**
-  - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, tasks you pinned, automations, tools and the daily usage numbers stay.
+  - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, tasks and conversations you pinned, automations, tools and the daily usage numbers stay.
   - **Sessions from AI apps** can be hidden, or listed without what you first typed in them.
   - **Ratings** are deleted with the task or conversation they rate. **Remove** on a rating in Statistics → See all deletes that one (**Undo** puts it back for 10 minutes, from memory only), **Clear all ratings** deletes them all, and **Let my ratings steer Automatic** in Settings turns off their effect.
 - **Your copy:** download everything as a readable JSON file, without your password or keys. It asks for your password first.
@@ -587,6 +591,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/local/mcp-bridge.cjs`: the MCP server a CLI starts to reach the app's functions during a run.
 - `server/engine-list.js`, `server/engines.js`: which AI the assistant uses, and running a prompt through a CLI with the bridge.
 - `server/assistant.js`: the chat. It runs the tool-use loop (API key) or a CLI run, and streams replies to the browser as newline-delimited JSON.
+- `server/attachments.js`: text files attached to chat messages: what's accepted, how an AI gets them, and how long they carry on in a conversation. `public/features/chat.js` is its side of the chat, with Ask another AI.
 - `server/assistant-tools.js`: the app functions the assistant can call. Read-only tools are available everywhere; actions are available only in the chat.
 - `server/runner.js`: background tasks the assistant carries out, with a queue, cancel/retry and follow-ups.
 - `server/updates.js`: checks GitHub for a newer release, and downloads and verifies the installer for the desktop app to run.

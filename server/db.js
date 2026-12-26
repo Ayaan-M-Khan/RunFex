@@ -185,6 +185,8 @@ function addColumns(table, cols) {
 addColumns('tasks', [['step', 'TEXT'], ['result', 'TEXT'], ['kind', 'TEXT'], ['runner', 'TEXT'], ['detail', 'TEXT'], ['category', 'TEXT'], ['changes', 'TEXT']]);
 addColumns('integrations', [['meta', 'TEXT']]);
 addColumns('assistant_threads', [['engine', 'TEXT'], ['route', 'TEXT']]);
+//   assistant_threads.pinned: 1 for a conversation you pinned (listed first, kept by both clean-ups).
+addColumns('assistant_threads', [['pinned', 'INTEGER']]);
 addColumns('automations', [['folder', 'TEXT']]);
 //   notifications.cleared: 1 once you've cleared it from Alerts (kept, hidden, so it isn't raised again).
 addColumns('notifications', [['cleared', 'INTEGER']]);
