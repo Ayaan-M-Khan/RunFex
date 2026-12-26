@@ -109,6 +109,14 @@ export function applyPolicy(entry, override) {
   const own = (entry.texts || []).filter((t) => t.own && !t.label.includes('/')).flatMap((t) => detect(t.text));
   const ids = expressionIds(parseExpression(entry.license));
   if (own.length && ids.length && !ids.some((id) => own.some((o) => id === o || id.startsWith(`${o}-`)))) push(bad, 'text-differs', `${entry.id} says ${entry.license}, but its licence file looks like ${uniq(own).join(' and ')}.`);
+  // A second file under a licence the metadata leaves out, or a text nobody can place, is for a person to look at first.
+  if (entry.distributed && !override) {
+    const all = (entry.texts || []).filter((t) => t.own);
+    const extra = uniq(all.flatMap((t) => detect(t.text)).filter((o) => /GPL|MPL/.test(o) && !ids.some((id) => id === o || id.startsWith(`${o}-`))));
+    if (extra.length && own.some((o) => ids.some((id) => id === o || id.startsWith(`${o}-`)))) push('violation', 'text-differs', `${entry.id} says ${entry.license}, but it also comes with a text under ${extra.join(' and ')}.`);
+    const odd = all.filter((t) => !NOTICE_FILE.test(t.label) && !detect(t.text).length);
+    if (odd.length) push('violation', 'text-unknown', `${entry.id} says ${entry.license}, but ${odd.map((t) => t.label).join(' and ')} is not a licence text this check knows. Read it and add an entry to scripts/licenses/overrides.json.`);
+  }
   return issues;
 }
 

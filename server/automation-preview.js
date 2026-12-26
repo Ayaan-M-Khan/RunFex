@@ -8,6 +8,7 @@ import { db, getSettings } from './db.js';
 import { chooseEngine, listEngines } from './engine-list.js';
 import { classify } from './router.js';
 import { standingFor } from './standing.js';
+import { whyNone } from './sending.js';
 import { cleanFolder, teamLineup } from './team.js';
 import { isUpdateInstalling } from './update-state.js';
 
@@ -16,19 +17,26 @@ const ALLOWED = { name: 'x', prompt: 'x', mode: 'task', schedule: { every: 'manu
 
 /** Who would take it if it ran now, as startClaudeTask and startTeamTask choose. Throws the reason nobody can. */
 function whoWouldRun(mode, text, folder) {
+  // Your own settings come before "connect an AI", as when it starts.
+  const held = () => {
+    const why = whyNone(listEngines({ folder }).filter((e) => (e.ready || e.held) && (!folder || e.kind === 'cli')).map((e) => e.id), folder);
+    if (why) throw new Error(why);
+  };
   const one = (e, part = null) => ({ id: e.id, label: e.label, part, paid: e.kind === 'api' });
   if (mode === 'compare') {
     const ready = listEngines().filter((e) => e.ready).slice(0, 6);
+    if (!ready.length) held();
     if (!ready.length) throw new Error('Connect at least one AI first: an app signed in with your account, or a Claude API key.');
     return { engines: ready.map((e) => one(e)), why: null, access: 'none' };
   }
   if (mode === 'team') {
-    const l = teamLineup({ folder: Boolean(folder), text });
+    const l = teamLineup({ folder: Boolean(folder), dir: folder, text });
+    if (!l) held();
     if (!l) throw new Error(folder ? 'Working in a folder needs an AI app on this computer, connected and signed in.' : 'Connect at least one AI first: an app signed in with your account, or a Claude API key.');
     return { engines: ['planner', 'builder', 'reviewer', 'debugger'].map((k) => one(l[k], k)), why: null, access: folder ? 'edit' : 'none' };
   }
   const git = Boolean(folder) && classify(text).category === 'git';
-  const e = chooseEngine(undefined, { text, needsTools: true, needsFiles: Boolean(folder), needsGit: git });
+  const e = chooseEngine(undefined, { text, needsTools: true, needsFiles: Boolean(folder), needsGit: git, folder });
   if (folder && e.kind !== 'cli') throw new Error('Working in a folder needs an AI app on this computer, not the Claude API.');
   if (git && !e.git) throw new Error(`${e.label} can’t be limited to git commands. Use Automatic, GitHub Copilot or Claude Code for git work.`);
   return { engines: [one(e)], why: e.route?.why ?? 'Your choice under Settings.', access: !folder ? 'none' : git ? 'git' : 'edit' };

@@ -120,6 +120,14 @@ test('policy lets permissive licences through and stops everything else', () => 
   assert.deepEqual(rules(entry('GPL-3.0-only', { distributed: false })), ['warning:license-copyleft']);
   assert.deepEqual(rules(entry('MIT', { texts: [] })), ['violation:no-text']);
   assert.deepEqual(rules(entry('MIT', { texts: [{ label: 'LICENSE', text: read('public/licenses/texts/ffmpeg--lgpl-2.1.txt'), own: true }] })), ['violation:text-differs']);
+  // MIT beside a second text the metadata doesn't mention, also deeper in the package, or beside one nobody can place.
+  const gpl = 'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n';
+  const own = (...texts) => ({ texts: [{ label: 'LICENSE', text: mit, own: true }, ...texts.map(([label, text]) => ({ label, text, own: true }))] });
+  assert.deepEqual(rules(entry('MIT', own(['COPYING', gpl]))), ['violation:text-differs']);
+  assert.deepEqual(rules(entry('MIT', own(['lib/COPYING', gpl]))), ['violation:text-differs']);
+  assert.deepEqual(rules(entry('(MIT OR GPL-3.0-only)', own(['COPYING', gpl]))), []);
+  assert.deepEqual(rules(entry('MIT', { texts: [{ label: 'LICENSE', text: 'Not for production use.', own: true }] })), ['violation:text-unknown']);
+  assert.deepEqual(rules(entry('MIT', own(['NOTICE', 'Thanks']))), []);
   // An exception needs a reason, a source and the same licence as the one reviewed.
   const review = { license: 'MPL-2.0', source: 'https://example.com', review: { decision: 'accepted', reason: 'unchanged' } };
   assert.deepEqual(rules(entry('MPL-2.0'), review), ['judgement:reviewed-exception']);
@@ -215,6 +223,7 @@ test('the check of a built app catches each way it can go wrong', () => {
     'not-covered': [(a) => { a['node_modules/a/package.json'] = '{"name":"a","version":"1.0.1"}'; }, (a) => { a['node_modules/a/node_modules/b/package.json'] = '{"name":"b","version":"1.0.0"}'; }],
     'package-license': [(a, b, known) => { known.components[0].license_files = []; delete a['public/licenses/index.json']; }],
     'font-license': [(a) => { a['node_modules/f/LICENSE'] = 'x\n'; a['public/licenses/texts/f.txt'] = 'x\n'; }, (a) => { delete a['node_modules/f/package.json']; }],
+    'not-packaged': [(a) => { delete a['node_modules/a/package.json']; }],
     database: [(a) => { a['server/acc.db'] = 'x'; }, (a) => { a['server/acc.db-wal'] = 'x'; }, (a, b) => { b['acc.sqlite'] = 'x'; }],
     secret: [(a) => { a['.env'] = 'x'; }, (a) => { a['server/.env.local'] = 'x'; }, (a) => { a['server/tls.key'] = 'x'; }, (a) => { a['server/x.txt'] = `-----BEGIN PRIVATE ${'KEY'}-----\n${'A'.repeat(64)}\n`; }],
     'test-file': [(a) => { a['test/a.js'] = 'x'; }, (a) => { a['server/a.test.js'] = 'x'; }],

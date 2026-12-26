@@ -209,7 +209,7 @@ test('over HTTP: restoring keeps an exact copy first, asks for your password, an
 
 /** Starts the app's database in a process of its own and prints what `code` returns. */
 const inApp = (dir, code) => JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e',
-  `const log = console.log; console.log = console.error; const { db } = await import(${JSON.stringify(new URL('../server/db.js', import.meta.url).href)}); log(JSON.stringify((() => { ${code} })()));`],
+  `const log = console.log; console.log = console.error; const { db } = await import(${JSON.stringify(new URL('../server/db.js', import.meta.url).href)}); log(JSON.stringify(await (async () => { ${code} })()));`],
 { env: { ...process.env, ACC_DATA_DIR: dir }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
 const files = (dir) => { try { return fs.readdirSync(path.join(dir, 'backups')).filter((f) => f.endsWith('.db')); } catch { return []; } };
 
@@ -254,9 +254,40 @@ test('going back to a recovery point happens at the next start, and can itself b
   assert.equal(read(), '2');
 });
 
+test('going back never loosens what may leave this computer, and keeps the point’s own limits too', () => {
+  const dir = path.join(tmp, 'goback-limits');
+  const set = (key, value) => inApp(dir, `const { setRaw } = await import(${JSON.stringify(new URL('../server/db.js', import.meta.url).href)}); setRaw('${key}', ${JSON.stringify(value)}); return 1;`);
+  const sql = (key, value) => {
+    const d = new DatabaseSync(path.join(dir, 'acc.db'));
+    d.prepare('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)').run(key, JSON.stringify(value));
+    d.exec('PRAGMA user_version = 0'); // so the next start keeps a copy
+    d.close();
+  };
+  set('settings', { summary_mode: 'ai' });
+  sql('disclosure', { local_only: false, same_company: true, allowed: ['claude-code', 'codex'] });
+  inApp(dir, 'return 1;');
+  const [point] = files(dir);
+  set('disclosure', { local_only: true, allowed: ['codex', 'gemini-cli'], seen_at: 'x' });
+  set('settings', { summary_mode: 'rules' });
+  fs.writeFileSync(path.join(dir, 'backups', 'go-back.json'), JSON.stringify({ name: point }));
+  const url = (f) => JSON.stringify(new URL(`../server/${f}`, import.meta.url).href);
+  const after1 = JSON.parse(inApp(dir, `const { localOnly } = await import(${url('sending.js')}); const { finishGoingBack, disclosureView } = await import(${url('disclosure.js')});
+    const { getSettings } = await import(${url('db.js')}); const first = localOnly(); finishGoingBack(); finishGoingBack(); return JSON.stringify({ first, ...disclosureView(), summary: getSettings().summary_mode });`));
+  assert.equal(after1.first, true, 'from the very start');
+  assert.deepEqual([after1.local_only, after1.same_company, after1.allowed, after1.seen, after1.summary], [true, true, ['codex'], true, 'rules']);
+  // Every start runs it, before anything can be sent.
+  assert.match(fs.readFileSync(new URL('../server/app.js', import.meta.url), 'utf8'), /export function startServer\([^\n]*\n\s*finishGoingBack\(\);/);
+});
+
 test('erasing everything also removes the backups on this computer', () => {
   assert.ok(lb.listLocalBackups().length > 0);
   eraseEverything();
   assert.equal(fs.existsSync(DIR), false);
   assert.deepEqual(lb.localBackupsView().backups, []);
+});
+
+test('the schedule’s labels sit above their choices: its rules outrank the settings page’s two columns', () => {
+  const css = (f) => fs.readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
+  assert.match(css('design/system.css'), /\.page-settings section\.card \.field[,\s]/);
+  assert.match(css('features/backups.css'), /\.page-settings section\.card \.bk-schedule \.field \{/);
 });

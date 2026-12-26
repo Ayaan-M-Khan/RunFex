@@ -726,7 +726,9 @@ async function executeCompare(id, d, ctrl, standing) {
     if (ctrl.signal.aborted) throw Object.assign(new Error('Stopped.'), { name: 'AbortError' });
     const ok = answers.filter((s) => s.status === 'done');
     // When your own settings held every one back, that's the reason to give (and it isn't a failure of an automation).
-    if (!ok.length && answers.every((s) => stoppedByYou(s.error))) throw new Error(answers[0].error);
+    // Local-only mode stops them all, so it's the reason even when one had failed before.
+    const yours = answers.find((s) => stoppedLocally(s.error)) ?? (answers.every((s) => stoppedByYou(s.error)) ? answers[0] : null);
+    if (!ok.length && yours) throw new Error(yours.error);
     if (!ok.length) throw new Error('None of the AIs could answer. See each one’s error on the task.');
     if (ok.length === 1) {
       Object.assign(merge, { status: 'skipped', note: 'Only one AI answered, so there was nothing to combine.' });

@@ -30,7 +30,9 @@ export function endNote(t, { esc }) {
   if (!t.error) return '';
   const folder = t.folder && t.access !== 'read';
   if (t.outcome === 'cancelled') {
-    return `<div class="callout">You cancelled this task.${!t.started_at ? ' It hadn’t started.' : t.changes?.files ? ' What it had already changed is listed below.' : ''}</div>`;
+    // Turning on local-only mode also stops work (server/sending.js): then the error says so, and what it had done.
+    const why = /^Cancelled from /.test(t.error) ? 'You cancelled this task.' : esc(t.error);
+    return `<div class="callout">${why}${!t.started_at ? ' It hadn’t started.' : t.changes?.files ? ' What it had already changed is listed below.' : ''}</div>`;
   }
   if (t.outcome === 'interrupted') {
     const files = !t.started_at || !folder ? '' : t.access === 'git'

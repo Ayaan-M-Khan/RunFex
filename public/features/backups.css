@@ -8,8 +8,8 @@
 
 .local-backups { margin-top: 18px; padding-top: 14px; border-top: 0.5px solid var(--border-sub); }
 .bk-schedule { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 10px 0 6px; }
-.page-settings .bk-schedule .field { display: flex; flex: 1 1 170px; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; }
-.page-settings .bk-schedule .field > * { width: 100%; max-width: none; margin: 0; }
+.page-settings section.card .bk-schedule .field { display: flex; flex: 1 1 170px; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; }
+.page-settings section.card .bk-schedule .field > * { width: 100%; max-width: none; margin: 0; }
 .bk-schedule .error-text:empty { display: none; }
 .bk-row { align-items: flex-start; }
 .bk-row .restore-box, .bk-row .callout { margin-top: 10px; }

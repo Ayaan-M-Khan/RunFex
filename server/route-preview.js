@@ -8,6 +8,7 @@ import { getSettings } from './db.js';
 import { adapters } from './adapters/index.js';
 import { listEngines } from './engine-list.js';
 import { classify, rankEngines, routeTask } from './router.js';
+import { whyNone } from './sending.js';
 import { standingFor } from './standing.js';
 import { cleanFolder } from './team.js';
 
@@ -33,6 +34,8 @@ export function previewRoute(text, { engine: picked = null, folder = null } = {}
   const routed = routeTask(text, opts);
   const chosen = want === 'auto' ? routed?.engine ?? null : list.find((e) => e.id === want) ?? null;
   const why = want === 'auto' ? routed?.why ?? null : picked && picked !== 'auto' ? 'You picked it for this request.' : 'Your choice for everything, in Settings.';
+  // Connected, but held back by your own settings: that's the reason to give, as when the task starts.
+  const held = chosen ? null : whyNone(list.filter((e) => (e.ready || e.held) && (!dir || e.kind === 'cli')).map((e) => e.id), dir);
   const notes = new Map(rankEngines(text, opts).ranking.map((r) => [r.engine.id, r.notes]));
   const standing = standingFor(dir);
   return {
@@ -41,7 +44,7 @@ export function previewRoute(text, { engine: picked = null, folder = null } = {}
     why,
     engine: chosen ? { id: chosen.id, label: chosen.label, vendor: chosen.vendor, via: chosen.via } : null,
     // An AI that was picked but can't take it: nothing else is used in its place.
-    problem: chosen ? problem.get(chosen.id) ?? null : dir ? (git ? 'Git work needs GitHub Copilot or Claude Code connected and signed in on this computer.' : 'Working in a folder needs an AI app on this computer that’s signed in.') : 'No AI is ready yet. Connect one on the AI Tools page.',
+    problem: chosen ? problem.get(chosen.id) ?? null : held ?? (dir ? (git ? 'Git work needs GitHub Copilot or Claude Code connected and signed in on this computer.' : 'Working in a folder needs an AI app on this computer that’s signed in.') : 'No AI is ready yet. Connect one on the AI Tools page.'),
     // The one Automatic would use, when you picked another.
     recommended: routed && routed.engine.id !== chosen?.id ? { id: routed.engine.id, label: routed.engine.label } : null,
     others: list.filter((e) => e.id !== chosen?.id).map((e) => ({ id: e.id, label: e.label, vendor: e.vendor, can: !problem.get(e.id), reason: problem.get(e.id) ?? null, notes: problem.get(e.id) ? [] : notes.get(e.id) ?? [] })),

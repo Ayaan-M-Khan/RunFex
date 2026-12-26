@@ -19,6 +19,7 @@ import { forgetResolved } from './local/cli.js';
 import { claudeClient, claudeErrorMessage, hasClaudeApi } from './claude.js';
 import { cloudSyncBrief } from './cloud-sync.js';
 import { planUse, reliabilityByEngine } from './router.js';
+import { COMPANIES, refusal, stoppedByYou } from './sending.js';
 import { syncIntegration } from './sync.js';
 import { updateView } from './updates.js';
 import { APP_VERSION } from './version.js';
@@ -167,7 +168,11 @@ function providers() {
       },
     }));
   }
-  return [...out, apiView(rel)];
+  return [...out, apiView(rel)].map((p) => {
+    // Working, but your own settings keep it from getting anything (sending.js).
+    const why = p.state === 'available' && COMPANIES[p.adapter] ? refusal(p.adapter) : null;
+    return why ? { ...p, label: 'Not allowed', tone: 'idle', usable: false, detail: why } : p;
+  });
 }
 
 // ── Running it ──
@@ -205,6 +210,8 @@ async function checkKey() {
     const page = await claudeClient().models.list({ limit: 100 }, { timeout: 20_000, maxRetries: 1 });
     return { at, state: 'available', detail: null, models: page.data.map((m) => m.id) };
   } catch (err) {
+    // Held back by your own settings: the key wasn't checked, so nothing is said about it.
+    if (stoppedByYou(err.message)) throw new HttpError(403, err.message);
     const state = err?.status === 401 || err?.status === 403 ? 'key' : err?.status === 429 ? 'limited' : err?.status >= 500 || err?.name === 'APIConnectionError' || /reach the Claude API/.test(claudeErrorMessage(err)) ? 'offline' : 'error';
     return { at, state, detail: claudeErrorMessage(err).slice(0, 300), models: null };
   }

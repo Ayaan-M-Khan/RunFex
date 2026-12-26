@@ -18,6 +18,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 export const FOLDER = 'backups';
 const MARKER = 'go-back.json';
+/** The settings row where a recovery point's own limits on what may be sent wait for the start to add them. */
+export const POINT_LIMITS = 'disclosure_of_point';
 export const POINT_NAME = /^recovery-\d{8}-\d{6}-[0-9a-f]{4}\.db$/;
 
 /** The folder, made on first use. Only your own account may look inside. */
@@ -114,6 +116,22 @@ export function goingBackTo(dataDir) {
 }
 
 /**
+ * What may leave this computer stays as you have it now: a point from before you turned on local-only mode, or took an
+ * AI off your list, mustn't undo that. The point's own limits wait in a row of their own, and the start adds them to
+ * yours (finishGoingBack in disclosure.js). The AI summary, if it's off now, stays off too.
+ */
+function keepLimits(live, next) {
+  const get = (db, key) => db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;
+  const put = (key, value) => (value === undefined ? next.prepare('DELETE FROM settings WHERE key = ?').run(key)
+    : next.prepare('INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)').run(key, value));
+  put(POINT_LIMITS, get(next, 'disclosure'));
+  put('disclosure', get(live, 'disclosure'));
+  if (JSON.parse(get(live, 'settings') ?? 'null')?.summary_mode === 'rules') {
+    put('settings', JSON.stringify({ ...JSON.parse(get(next, 'settings') ?? 'null'), summary_mode: 'rules' }));
+  }
+}
+
+/**
  * As the app starts, before its database is opened: puts the chosen recovery point in place. What was there becomes a
  * recovery point itself, so this can be undone the same way. If anything goes wrong, the database stays as it was.
  */
@@ -131,6 +149,12 @@ export function goBackIfAsked(dataDir, dbFile) {
       const live = new DatabaseSync(dbFile);
       try {
         makePoint(live, dataDir, { reason: 'before-go-back' });
+        const copy = new DatabaseSync(next);
+        try {
+          keepLimits(live, copy);
+        } finally {
+          copy.close();
+        }
         live.exec('PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;'); // leaves no -wal for the new file to pick up
       } finally {
         live.close();

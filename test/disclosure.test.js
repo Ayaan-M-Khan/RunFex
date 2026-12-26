@@ -583,3 +583,53 @@ test('Ask all and AI teams stopped by local-only mode say so, aren’t handed on
   }
   assert.equal(alerts(), 0, 'you did it, so there’s no alert');
 });
+
+test('Ask all: local-only mode is the reason even when one AI had already failed', async () => {
+  const ready = (id) => ({ id, label: COMPANIES[id].label, ready: true, kind: 'cli' });
+  setTeamTestHooks({ engines: [ready('claude-code'), ready('codex')], runStage: (engine) => (engine === 'codex' ? Promise.reject(new Error('It broke.'))
+    : new Promise((_, no) => { cutSignal().addEventListener('abort', () => no(new Error(LOCAL_ONLY_STOPPED))); })) });
+  const t = startTeamTask({ goal: 'Mixed', mode: 'compare' });
+  await waitFor(() => JSON.parse(row(t.id).detail).stages.some((s) => s.status === 'failed'));
+  saveDisclosure({ local_only: true });
+  const end = await done(t.id);
+  assert.deepEqual([end.error, end.outcome], [LOCAL_ONLY_STOPPED, 'cancelled']);
+});
+
+test('a task stopped by local-only mode says so in its panel, not that you cancelled it', async () => {
+  const { endNote } = await import('../public/features/tasks.js');
+  const esc = (s) => String(s).replace(/</g, '&lt;');
+  const t = { status: 'failed', outcome: 'cancelled', started_at: now };
+  assert.match(endNote({ ...t, error: LOCAL_ONLY_STOPPED }, { esc }), /because local-only mode was turned on/);
+  assert.match(endNote({ ...t, error: '<b>Local-only mode is on' }, { esc }), /&lt;b>Local-only/);
+  assert.match(endNote({ ...t, error: 'Cancelled from RunFex.' }, { esc }), /You cancelled this task\./);
+});
+
+test('the previews of a request and of an automation follow the same settings as the run', async () => {
+  const { previewRoute } = await import('../server/route-preview.js');
+  const { previewAutomation } = await import('../server/automation-preview.js');
+  const auto = (over = {}) => previewAutomation({ name: 'A', prompt: 'Build a page', mode: 'task', schedule: { every: 'manual' }, ...over });
+  const why = (p) => p.problems.find((x) => x.field === 'ai')?.message;
+  reconnect();
+  saveProjectEngines(site, ['codex']);
+  for (const mode of ['task', 'team']) assert.deepEqual([...new Set(auto({ mode, folder: site }).engines.map((e) => e.id))], ['codex'], mode);
+  assert.equal(previewRoute('Build a page', { folder: site }).engine.id, 'codex');
+  saveProjectEngines(site, []);
+  for (const mode of ['task', 'team']) assert.match(why(auto({ mode, folder: site })), /This project doesn’t allow/, mode);
+  assert.match(previewRoute('Build a page', { folder: site }).problem, /This project doesn’t allow/);
+  saveDisclosure({ local_only: true });
+  for (const mode of ['task', 'team', 'compare']) assert.equal(why(auto({ mode })), LOCAL_ONLY, mode);
+  assert.equal(previewRoute('Build a page').problem, LOCAL_ONLY);
+});
+
+test('diagnostics: an AI your settings hold back isn’t called available, and its key isn’t called refused', async () => {
+  const { diagnostics, runDiagnostics } = await import('../server/diagnostics.js');
+  reconnect();
+  only('codex');
+  const p = (key) => diagnostics().providers.find((x) => x.key === key);
+  assert.deepEqual([p('codex').usable, p('claude-code').usable, p('claude-code').label], [true, false, 'Not allowed']);
+  assert.match(p('claude-code').detail, /isn’t on your list/);
+  await assert.rejects(runDiagnostics('claude-api'), (e) => e.status === 403 && /Claude API isn’t on your list/.test(e.message));
+  saveDisclosure({ local_only: true });
+  await assert.rejects(runDiagnostics('claude-api'), { message: LOCAL_ONLY });
+  assert.equal(p('claude-api').state, 'unknown', 'not “Key not accepted”');
+});

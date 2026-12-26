@@ -2,9 +2,10 @@
  * The settings behind what may leave this computer (sending.js has the rules and where they're enforced): saving them,
  * what the pages show, what an AI may read of your other projects, skipped automations, and backups.
  */
-import { db, addEvent, notify } from './db.js';
+import { db, addEvent, getRaw, notify, setRaw } from './db.js';
 import { IS_WIN } from './local/cli.js';
 import { folderKey, realFolder } from './folders.js';
+import { POINT_LIMITS } from './recovery.js';
 import { cleanFolder } from './team.js';
 import { COMPANIES, ENGINE_IDS, allows, cleanList, cutNow, localOnly, projectFor, read, write } from './sending.js';
 import { HttpError, isNetworkPath, nowIso } from './util.js';
@@ -168,4 +169,12 @@ export function restoreDisclosure(b) {
   }
   write({ ...patch, projects });
   if (b.local_only === true && !was.local_only) turnOn();
+}
+
+/** After going back to a recovery point (recovery.js): its own limits are added to the ones you have now, once. */
+export function finishGoingBack() {
+  const limits = getRaw(POINT_LIMITS);
+  if (limits === undefined) return;
+  restoreDisclosure(limits);
+  setRaw(POINT_LIMITS, undefined);
 }

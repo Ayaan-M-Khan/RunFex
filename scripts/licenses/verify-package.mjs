@@ -67,7 +67,7 @@ export function verifyPackage(appDir, { inventory }) {
     for (const c of inventory.components) {
       if (!c.distributed || !c.path || seen.has(c.id)) continue;
       if (c.kind === 'font') fail('font-license', `${c.id} is not in the app, so its licence is not either.`);
-      else warnings.push({ rule: 'not-packaged', message: `${c.id} is listed, but is not in the app.` });
+      else fail('not-packaged', `${c.id} is listed, but is not in the app. The app was packed without it, or it no longer needs listing.`);
     }
 
     for (const f of files) {

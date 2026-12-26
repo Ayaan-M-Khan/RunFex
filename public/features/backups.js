@@ -59,7 +59,7 @@ export function createBackups(h) {
       return `<form class="callout warn restore-box" data-form="lb-delete" data-id="${esc(b.id)}"><b>Delete this ${b.kind === 'recovery' ? 'recovery point' : 'backup'}?</b> This can’t be undone.${password('lb-pass')}${buttons('Delete it')}</form>`;
     }
     if (open.what === 'back') {
-      return `<form class="callout warn restore-box" data-form="lb-back" data-id="${esc(b.id)}"><b>Go back to how RunFex was ${esc(h.when(b.created_at))}?</b> It happens the next time RunFex starts. Everything returns to that moment, including your sign-in password and keys as they were then. What’s here now is kept as a recovery point too.${password('lb-pass')}${buttons('Go back at the next start')}</form>`;
+      return `<form class="callout warn restore-box" data-form="lb-back" data-id="${esc(b.id)}"><b>Go back to how RunFex was ${esc(h.when(b.created_at))}?</b> It happens the next time RunFex starts. Everything returns to that moment, including your sign-in password and keys as they were then. Only your limits on what leaves this computer stay as strict as they are now. What’s here now is kept as a recovery point too.${password('lb-pass')}${buttons('Go back at the next start')}</form>`;
     }
     return `<form class="callout warn restore-box" data-form="lb-restore" data-id="${esc(b.id)}"><b>Restore this backup?</b> It replaces everything in the app now. Your account and the Claude API key stay as they are.
       ${open.preview ? previewHtml(open.preview) : '<p class="small">Reading it…</p>'}${open.preview?.compatible ? `${password('lb-pass')}${buttons('Replace with this backup')}` : '<div class="form-actions"><button class="btn ghost small" type="button" data-action="lb-close">Close</button></div>'}</form>`;
