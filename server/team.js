@@ -85,8 +85,8 @@ const approvals = new Map(); // task id -> answers its check's "run it?" questio
 const sameFolder = (a, b) => typeof a === 'string' && typeof b === 'string' && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
 /**
- * Files changed in the same folder by the earlier tasks this one carries on from (the attempt it picks up from, the
- * task it continues, and theirs in turn), and not put back since. Their AIs' changes count as this task's for the check.
+ * Files changed in the same folder by the earlier tasks this one carries on from (the attempt it picks up from or runs
+ * again, the task it continues, and theirs in turn), and not put back since. Their AIs' changes count as this task's for the check.
  */
 export function carriedChanges(d) {
   return previousScans(d).paths;
@@ -96,7 +96,7 @@ function previousScans(d) {
   let partial = false;
   const out = new Set();
   const seen = new Set();
-  let next = [d.resumed_from, d.previous?.task_id];
+  let next = [d.resumed_from, d.retry_of, d.previous?.task_id];
   for (let depth = 0; depth < 6 && next.length; depth += 1) {
     const more = [];
     for (const tid of next) {
@@ -104,6 +104,10 @@ function previousScans(d) {
       seen.add(tid);
       let pd = null;
       const task = db.prepare('SELECT detail, changes FROM tasks WHERE id = ?').get(tid);
+      if (!task) {
+        partial = true; // deleted since, and its list of changes with it
+        continue;
+      }
       try {
         pd = JSON.parse(task?.detail ?? 'null');
       } catch {
@@ -117,7 +121,7 @@ function previousScans(d) {
         partial = true;
       }
       for (const r of db.prepare('SELECT path FROM task_changes WHERE task_id = ? AND restored_at IS NULL').all(tid)) out.add(r.path);
-      more.push(pd.resumed_from, pd.previous?.task_id);
+      more.push(pd.resumed_from, pd.retry_of, pd.previous?.task_id);
     }
     next = more;
   }
@@ -293,7 +297,7 @@ const MAX_COMPARE = 6;
  * mode 'team' splits the work by role; mode 'compare' ("Ask all") has every ready AI answer the same request on its
  * own, then the builder combines the answers into one.
  */
-export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, check = undefined }) {
+export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, retryOf = null, check = undefined }) {
   assertTaskStartAllowed();
   if (typeof goal !== 'string' || !goal.trim()) throw new HttpError(400, 'Describe what the team should do.');
   if (goal.length > 4000) throw new HttpError(400, 'Keep the goal under 4,000 characters.');
@@ -347,7 +351,7 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
             ? { key: s.key, label: s.label, role: s.role, engine: k.engine, engine_label: k.engine_label, status: 'done', kept: true, started_at: k.started_at, finished_at: k.finished_at, verdict: k.verdict, output: k.output, note: 'Kept from the earlier attempt.' }
             : { key: s.key, label: s.label, role: s.role, engine: who.id, engine_label: who.label, status: 'pending' };
         }),
-        ...(resumedFrom ? { resumed_from: resumedFrom } : {}),
+        ...(resumedFrom ? { resumed_from: resumedFrom } : retryOf ? { retry_of: retryOf } : {}),
       };
   const now = nowIso();
   const { lastInsertRowid } = db
@@ -540,9 +544,10 @@ async function execute(id) {
       const previous = previousScans(d);
       const changed = new Set([...current.paths, ...previous.paths]);
       const risky = [...changed].filter((p) => definesCheck(p, d.check.args));
-      if (risky.length || current.partial || previous.partial) {
+      const unread = current.unread.filter((p) => definesCheck(p, d.check.args) && !risky.includes(p));
+      if (unread.length || risky.length || current.partial || previous.partial) {
         const files = `${risky.slice(0, 4).join(', ')}${risky.length > 4 ? ` and ${risky.length - 4} more` : ''}`;
-        const reason = risky.length ? `The AI changed ${files}` : 'RunFex couldn’t check every file for changes';
+        const reason = risky.length ? `The AI changed ${files}` : unread.length ? `RunFex couldn’t read ${unread.slice(0, 4).join(', ')}, which decides what the check runs` : 'RunFex couldn’t check every file for changes';
         Object.assign(s, { status: 'waiting', note: risky.length
           ? `The AI changed ${files}, which decides what “${d.check.command}” runs. Run it anyway?`
           : `${reason}. Run “${d.check.command}” anyway?` });
@@ -805,7 +810,7 @@ export function retryTeamTask(id, { resume = false } = {}) {
   if (!d) throw new HttpError(404, 'That team task no longer exists.');
   if (t.status === 'running' || t.status === 'queued') throw new HttpError(400, `“${t.name}” is still ${t.status}.`);
   const keep = resume && (d.mode ?? 'team') === 'team' ? resumableStages(t, d) : [];
-  const next = startTeamTask({ goal: d.goal, folder: d.folder, mode: d.mode ?? 'team', name: t.name, previous: previousAgain(d.previous), keep, resumedFrom: keep.length ? t.id : null });
+  const next = startTeamTask({ goal: d.goal, folder: d.folder, mode: d.mode ?? 'team', name: t.name, previous: previousAgain(d.previous), keep, resumedFrom: keep.length ? t.id : null, retryOf: t.id });
   return { ok: true, task_id: next.id, status: next.status, kept: keep.map((s) => s.label) };
 }
 

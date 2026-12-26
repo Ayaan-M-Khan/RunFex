@@ -1729,6 +1729,51 @@ test('a new attempt asks before the check when the attempt it picks up from chan
   }
 });
 
+test('a check waits for your OK when a team starts over, or when an earlier scan of the folder wasn’t whole', async () => {
+  const { followUpTask, retryClaudeTask } = await import('../server/runner.js');
+  const { answerCheck } = await import('../server/team.js');
+  const { saveCheck } = await import('../server/checks.js');
+  const project = path.join(tmp, 'check-over');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'check.js'), 'console.log("ok")');
+  let writes = true;
+  setTeamTestHooks({
+    async runStage(engine, { system, folder }) {
+      const role = roleOf(system);
+      if (role === 'builder' && writes) fs.writeFileSync(path.join(folder, 'package.json'), '{}');
+      return role === 'reviewer' ? 'VERDICT: APPROVE' : `${role} notes`;
+    },
+  });
+  const asked = async (id) => {
+    await waitFor(() => ['waiting', 'done'].includes(stageOf(id, 'test')?.status));
+    const { status, note } = stageOf(id, 'test');
+    if (status === 'waiting') answerCheck(id, false);
+    await doneOrFailed(id);
+    return status === 'waiting' ? note : null;
+  };
+  try {
+    const first = startTeamTask({ goal: 'Add a manifest', folder: project });
+    assert.equal((await doneOrFailed(first.id)).status, 'completed');
+    writes = false;
+    saveCheck(real(project), 'node check.js');
+    // Run again from the start: the manifest the first attempt wrote is still there.
+    assert.match(await asked(retryClaudeTask(first.id).task_id), /^The AI changed package\.json/);
+    // A follow-up of a task whose own scan was incomplete, and one of a task that's been deleted since.
+    const clean = startTeamTask({ goal: 'Tidy', folder: project, check: null });
+    await doneOrFailed(clean.id);
+    saveCheck(real(project), 'node check.js');
+    assert.equal(await asked(followUpTask(clean.id, 'Tidy again').task_id), null, 'nothing unknown: it runs');
+    const summary = JSON.parse(db.prepare('SELECT changes FROM tasks WHERE id = ?').get(clean.id).changes);
+    db.prepare('UPDATE tasks SET changes = ? WHERE id = ?').run(JSON.stringify({ ...summary, partial: true }), clean.id);
+    const later = followUpTask(clean.id, 'Tidy more').task_id;
+    assert.match(await asked(later), /couldn’t check every file/);
+    db.prepare('DELETE FROM tasks WHERE id = ?').run(clean.id);
+    assert.match(await asked(retryClaudeTask(later).task_id), /couldn’t check every file/);
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
 // ── Ratings (ratings.js) and search inside everything (search.js) ──
 const assistantId = () => db.prepare("SELECT id FROM integrations WHERE adapter = 'claude-assistant'").get().id;
 const addWork = ({ runner, status = 'completed', category = 'writing', name = 'Rated work', result = null, description = null, detail = null }) => {
