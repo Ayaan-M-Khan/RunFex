@@ -6,6 +6,7 @@
 import { db } from './db.js';
 import { adapters } from './adapters/index.js';
 import { REASONS } from './ratings.js';
+import { FAILED } from './outcome.js';
 import { lastNDays } from './util.js';
 
 const ENGINE_LABEL = (id) => (id === 'team' ? 'AI team' : adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id));
@@ -38,7 +39,7 @@ function stretch(days) {
   const end = new Date(Date.parse(`${days.at(-1)}T00:00:00.000Z`) + 86_400_000).toISOString();
   // Work your AIs ran here (the assistant, AI team, Ask all), finished in these days.
   const work = db.prepare(`SELECT runner, status FROM tasks WHERE runner IS NOT NULL AND (kind IS NULL OR kind != 'session')
-    AND status IN ('completed', 'failed') AND finished_at >= ? AND finished_at < ?`).all(from, end);
+    AND (status = 'completed' OR ${FAILED()}) AND finished_at >= ? AND finished_at < ?`).all(from, end);
   const ratings = db.prepare('SELECT value, reason FROM ratings WHERE at >= ? AND at < ?').all(from, end);
   const reasons = new Map();
   for (const r of ratings) if (r.value < 0 && REASONS[r.reason]) reasons.set(r.reason, (reasons.get(r.reason) ?? 0) + 1);
@@ -80,7 +81,7 @@ export function weekReview(now = new Date()) {
 export function activityDays(now = new Date(), weeks = 12) {
   const days = lastNDays(weeks * 7, now);
   const rows = db.prepare(`SELECT substr(finished_at, 1, 10) AS day, SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed
-    FROM tasks WHERE runner IS NOT NULL AND (kind IS NULL OR kind != 'session') AND status IN ('completed', 'failed') AND finished_at >= ?
+    FROM tasks WHERE runner IS NOT NULL AND (kind IS NULL OR kind != 'session') AND (status = 'completed' OR ${FAILED()}) AND finished_at >= ?
     GROUP BY day`).all(`${days[0]}T00:00:00.000Z`);
   const by = new Map(rows.map((r) => [r.day, r]));
   return days.map((day) => ({ day, completed: by.get(day)?.completed ?? 0, failed: by.get(day)?.failed ?? 0 }));
@@ -92,7 +93,7 @@ export function activityDays(now = new Date(), weeks = 12) {
  */
 export function tagStats() {
   const by = new Map();
-  for (const t of db.prepare("SELECT tags, status, updated_at FROM tasks WHERE tags IS NOT NULL AND tags != '[]'").all()) {
+  for (const t of db.prepare("SELECT tags, status, outcome, updated_at FROM tasks WHERE tags IS NOT NULL AND tags != '[]'").all()) {
     let list;
     try {
       list = JSON.parse(t.tags);
@@ -106,7 +107,7 @@ export function tagStats() {
       const e = by.get(key) ?? { tag, tasks: 0, completed: 0, failed: 0, last_at: null };
       e.tasks++;
       if (t.status === 'completed') e.completed++;
-      if (t.status === 'failed') e.failed++;
+      if (t.status === 'failed' && !t.outcome) e.failed++;
       if (!e.last_at || t.updated_at > e.last_at) e.last_at = t.updated_at;
       by.set(key, e);
     }

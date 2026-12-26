@@ -213,7 +213,7 @@ export function buildStats(now = new Date()) {
   const teamDurations = [];
   for (const t of tasks) {
     if (t.status !== 'completed' && t.status !== 'failed') continue;
-    if (/^Cancelled/.test(t.error ?? '')) continue;
+    if (t.outcome) continue; // cancelled, or interrupted when RunFex closed
     if (t.runner !== 'team') {
       const e = entry(t.runner);
       e.runs += 1;
@@ -276,7 +276,7 @@ export function buildStats(now = new Date()) {
   const byCategory = Object.entries(CATEGORIES).map(([k, label]) => ({ category: k, label, count: log.filter((r) => r.category === k).length })).filter((c) => c.count).sort((a, b) => b.count - a.count);
   const byEngine = [...new Set(log.map((r) => r.engine))].map((id) => ({ id, label: ENGINE_LABEL(id), vendor: ENGINE_VENDOR(id), count: log.filter((r) => r.engine === id).length })).sort((a, b) => b.count - a.count);
 
-  const runsThisMonth = tasks.filter((t) => (t.finished_at ?? '') >= monthStart && (t.status === 'completed' || t.status === 'failed'));
+  const runsThisMonth = tasks.filter((t) => (t.finished_at ?? '') >= monthStart && (t.status === 'completed' || (t.status === 'failed' && !t.outcome)));
   const done = runsThisMonth.filter((t) => t.status === 'completed').length;
 
   return {

@@ -295,6 +295,16 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_sync_log_tool ON sync_log(integration_id
 //   AI as part of the task.
 addColumns('tasks', [['standing', 'TEXT']]);
 
+//   tasks.outcome  why a 'failed' task isn't a failure of the AI: 'cancelled' (you stopped it) or 'interrupted' (RunFex
+//   closed while it ran, or before it started). The status stays 'failed', so older versions still read it.
+//   tasks.cancel_requested_at  when you pressed Cancel; it's only cancelled once the AI has stopped.
+if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'outcome')) {
+  addColumns('tasks', [['outcome', 'TEXT'], ['cancel_requested_at', 'TEXT']]);
+  // Earlier versions only said so in the error.
+  db.exec(`UPDATE tasks SET outcome = CASE WHEN error LIKE 'Cancelled from %' THEN 'cancelled' ELSE 'interrupted' END
+    WHERE status = 'failed' AND runner IS NOT NULL AND (error LIKE 'Cancelled from %' OR error LIKE 'Stopped because % was closed while it ran.')`);
+}
+
 export function tx(fn) {
   db.exec('BEGIN');
   try {

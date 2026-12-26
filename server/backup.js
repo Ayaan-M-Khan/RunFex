@@ -17,6 +17,7 @@ import { cleanFolder } from './team.js';
 import { TASK_STATUSES } from './ingest.js';
 import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
 import { restoredThread } from './attachments.js';
+import { restoredOutcome } from './outcome.js';
 import { restoredSettings } from './settings-rules.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
@@ -216,10 +217,10 @@ export function restoreBackup(b, { keep = [] } = {}) {
           });
         }
       } catch { /* malformed history has no filesystem authority */ }
-      return { ...t, status: TASK_STATUSES.includes(t.status) ? t.status : 'failed', detail: restoredDetail(t.detail, typeof t.description === 'string' ? t.description : '', t.kind), changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null, standing: packStanding(taskStanding(t.standing)) };
+      return { ...t, status: TASK_STATUSES.includes(t.status) ? t.status : 'failed', outcome: restoredOutcome(t), cancel_requested_at: null, detail: restoredDetail(t.detail, typeof t.description === 'string' ? t.description : '', t.kind), changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null, standing: packStanding(taskStanding(t.standing)) };
     };
     insertRows('tasks', tasks.map((t) => clean(t.status === 'running' || t.status === 'queued'
-      ? { ...t, status: 'failed', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
+      ? { ...t, status: 'failed', outcome: 'interrupted', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
       : t)));
     const taskIds = new Set(tasks.map((t) => t.id));
     insertRows('task_progress', arr(b.task_progress, 'progress').filter((p) => taskIds.has(p.task_id)));

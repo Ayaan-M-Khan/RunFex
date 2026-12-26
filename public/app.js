@@ -2,6 +2,7 @@ import { mountMap, buildMapModel, mapListHtml } from './map.js';
 import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
 import { createInstructions } from './features/instructions.js';
+import { endNote, reallyFailed, taskStatus } from './features/tasks.js';
 import { chatExtras } from './features/chat.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
@@ -98,14 +99,6 @@ const PAGES = {
   settings: { title: 'Settings', icon: 'gear', short: 'Settings' },
   tool: { title: 'Tool', icon: 'tools', short: 'Tool' },
 };
-const TASK_STATUS = {
-  running: { label: 'Running', icon: 'play', pill: 's-running' },
-  queued: { label: 'Queued', icon: 'clock', pill: 's-queued' },
-  scheduled: { label: 'Scheduled', icon: 'clock', pill: 's-scheduled' },
-  completed: { label: 'Completed', icon: 'check', pill: 's-completed' },
-  failed: { label: 'Failed', icon: 'x', pill: 's-failed' },
-};
-const SESSION_STATUS = { running: { label: 'Active', pill: 's-running' }, completed: { label: 'Idle', pill: 's-queued' } };
 const SEVERITY_ICON = { err: 'x', warn: 'warn', ok: 'check', info: 'info' };
 const CAP_NAME = { usage: 'Usage', cost: 'Cost', limits: 'Limits', tasks: 'Tasks', control: 'Controls' };
 const CAP_SHORT = { api: 'API', local: 'This computer', manual: 'You log it', webhook: 'Your scripts', app: 'This app', none: 'None' };
@@ -137,7 +130,7 @@ const HUE = { Anthropic: 'clay', OpenAI: 'mint', Google: 'blue', GitHub: 'slate'
 const KIND_LABEL = { local: 'Your account, no API key', api: 'API key', manual: 'Tracked manually', builtin: 'Built in' };
 
 /** Task filters you can land on (taskGroups). */
-const TASK_FILTERS = ['all', 'pinned', 'running', 'upcoming', 'completed', 'failed', 'team', 'sessions', 'torate', 'notgood'];
+const TASK_FILTERS = ['all', 'pinned', 'running', 'upcoming', 'completed', 'failed', 'stopped', 'team', 'sessions', 'torate', 'notgood'];
 const S = {
   user: null,
   data: null,
@@ -809,7 +802,7 @@ function renderPage() {
 }
 
 // ── Shared fragments ─────────────────────────────────────────────────────
-const statusIcon = (status) => `<div class="status-ico ${TASK_STATUS[status].pill}">${ICON[TASK_STATUS[status].icon]}</div>`;
+const statusIcon = (t) => `<div class="status-ico ${taskStatus(t).pill}">${ICON[taskStatus(t).icon]}</div>`;
 const pill = (cls, label) => `<span class="pill ${cls}">${esc(label)}</span>`;
 const barCls = (pct, warnAt) => (pct >= 100 ? 'err' : pct >= warnAt ? 'warn' : '');
 const bar = (pct, cls = '', thin = false) => `<div class="bar ${cls} ${thin ? 'thin' : ''}"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></div>`;
@@ -854,7 +847,7 @@ function taskWhen(t) {
   if (t.status === 'scheduled' && t.scheduled_for && Date.parse(t.scheduled_for) < Date.now()) return `Was due ${when(t.scheduled_for)}, no update since`;
   if (t.status === 'scheduled') return t.scheduled_for ? `Scheduled ${when(t.scheduled_for)}` : 'Scheduled';
   if (t.status === 'queued') return `Queued ${rel(t.updated_at)}`;
-  return t.finished_at ? `${TASK_STATUS[t.status].label} ${rel(t.finished_at)}` : TASK_STATUS[t.status].label;
+  return t.finished_at ? `${taskStatus(t).label} ${rel(t.finished_at)}` : taskStatus(t).label;
 }
 
 /** A duration in words: "40 s", "8 min", "2 h 5 min". */
@@ -943,19 +936,19 @@ function md(src) {
 function taskRow(t, { compact = false } = {}) {
   const session = t.kind === 'session';
   const prog = t.status === 'running' && t.progress != null;
-  const st = session ? SESSION_STATUS[t.status] ?? SESSION_STATUS.completed : TASK_STATUS[t.status];
+  const st = taskStatus(t);
   // One status signal per row, at its end: what kind of work it is, its tags and your rating sit in the meta line.
   const kind = session ? 'Session' : t.runner_label ? `${esc(t.runner_label)}${t.follows ? ' · Follow-up' : ''}` : '';
   const tags = compact || !t.tags?.length ? '' : ` · <span class="row-tags">${ICON.tag}${t.tags.map((g) => `<span class="tag-chip sm">${esc(g)}</span>`).join('')}</span>`;
   return `<button class="row task-row${compact ? ' compact' : ''}" data-action="open-task" data-id="${t.id}">
-    ${session ? `<div class="status-ico ${t.status === 'running' ? 's-running' : 's-queued'}">${ICON.terminal}</div>` : statusIcon(t.status)}
+    ${statusIcon(t)}
     <div class="row-main">
       <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)}</div>
       <div class="row-sub">${esc(t.tool_name)}${kind ? ` · ${kind}` : ''} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}${tags}${ratedMark(t.rated)}</div>
       ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span>${compact ? '' : etaLine(t)}</div>` : ''}
       ${compact ? (session ? '' : etaLine(t)) : prog ? '' : etaLine(t)}
       ${t.note && !compact ? `<div class="row-sub row-note">${ICON.note}<span class="ellipsis">${esc(t.note.split('\n')[0])}</span></div>` : ''}
-      ${t.status === 'failed' && t.error && !compact ? `<div class="row-sub err-text">${esc(t.error)}</div>` : ''}
+      ${t.status === 'failed' && t.outcome !== 'cancelled' && t.error && !compact ? `<div class="row-sub${t.outcome ? '' : ' err-text'}">${esc(t.error)}</div>` : ''}
       ${!compact && S.page === 'tasks' && S.taskFilter === 'notgood' && t.rated?.down ? `<div class="row-sub row-why">${ICON.thumb}${t.rated.why?.length ? esc(t.rated.why.map((x) => RATE_REASONS[x] ?? x).join(' · ')) : 'No reason given'}</div>` : ''}
     </div>
     ${compact ? '' : pill(st.pill, st.label)}
@@ -1013,7 +1006,7 @@ function limitMeters(t) {
 function suggestions(d) {
   const out = ['What needs my attention right now?'];
   if (d.tasks.some((t) => t.status === 'running' && t.kind !== 'session')) out.push('When will my running tasks finish?');
-  const failed = d.tasks.find((t) => t.status === 'failed');
+  const failed = d.tasks.find(reallyFailed);
   if (failed) out.push(`Why did “${failed.name}” fail, and what should I do?`);
   if (d.tools.some((t) => t.kind === 'local' && t.tokens_today)) out.push('How much have I used my AI apps today?');
   out.push('How is my spending this month compared to my budgets?');
@@ -2241,16 +2234,17 @@ function taskGroups(d) {
     running: d.tasks.filter((t) => t.status === 'running'),
     upcoming: d.tasks.filter((t) => t.status === 'queued' || t.status === 'scheduled'),
     completed: d.tasks.filter((t) => t.status === 'completed' && t.kind !== 'session'),
-    failed: d.tasks.filter((t) => t.status === 'failed'),
+    failed: d.tasks.filter(reallyFailed),
+    stopped: d.tasks.filter((t) => t.outcome),
     team: d.tasks.filter((t) => t.kind === 'team'),
     sessions: d.tasks.filter((t) => t.kind === 'session'),
     // What you rate here stays in the list until you leave it, so you can change your mind or say why.
     torate: d.tasks.filter((t) => t.to_rate || (S.taskFilter === 'torate' && S.rateKept?.has(String(t.id)))),
     notgood: d.tasks.filter((t) => t.rated?.down > 0),
   };
-  const labels = { all: 'All', pinned: 'Pinned', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', team: 'AI team', sessions: 'Sessions', torate: 'To rate', notgood: 'Rated Not good' };
+  const labels = { all: 'All', pinned: 'Pinned', running: 'Running', upcoming: 'Upcoming', completed: 'Completed', failed: 'Failed', stopped: 'Stopped', team: 'AI team', sessions: 'Sessions', torate: 'To rate', notgood: 'Rated Not good' };
   // Shown only when there's something in it, except the one you're looking at.
-  for (const k of ['pinned', 'team', 'sessions', 'torate', 'notgood']) if (!groups[k].length && S.taskFilter !== k) delete groups[k];
+  for (const k of ['pinned', 'stopped', 'team', 'sessions', 'torate', 'notgood']) if (!groups[k].length && S.taskFilter !== k) delete groups[k];
   return { groups, labels };
 }
 
@@ -2314,7 +2308,7 @@ function projectRatingsText(r) {
 }
 
 function projectItem(i) {
-  const st = i.kind === 'session' ? SESSION_STATUS[i.status] ?? SESSION_STATUS.completed : TASK_STATUS[i.status] ?? TASK_STATUS.completed;
+  const st = taskStatus(i);
   const sub = [i.app.name, i.last_at ? rel(i.last_at) : null, i.tokens != null ? `${fmtNum(i.tokens)} tokens` : null, i.model].filter(Boolean).join(' · ');
   return `<div class="row proj-item">
     ${logo({ adapter: i.app.id, vendor: i.app.vendor, name: i.app.name }, 'xs')}
@@ -2405,7 +2399,7 @@ function selectBar(list) {
  * the failed tasks listed. Errors are matched on their first line with numbers left out, and shown as written.
  */
 function failureInsights(list) {
-  const failed = list.filter((t) => t.status === 'failed');
+  const failed = list.filter(reallyFailed);
   if (failed.length < 2) return '';
   const top = (key) => {
     const m = new Map();
@@ -2799,7 +2793,7 @@ function paletteItems() {
   const cmd = (label, run, { icon = ICON.chevron, hint = 'Command', keys = '' } = {}) => items.push({ kind: 'cmd', label, run, icon, hint, keys });
   for (const [k, pg] of Object.entries(PAGES)) if (k !== 'tool') items.push({ kind: 'page', label: pg.title, hint: 'Page', icon: ICON[pg.icon], run: () => (location.hash = `#${k}`) });
   for (const t of d?.tools ?? []) if (t.kind !== 'builtin') items.push({ kind: 'tool', label: t.name, hint: `${t.vendor} · ${toolStatus(t).label}`, icon: logo(t, 'xs'), run: () => (location.hash = `#tool-${t.id}`) });
-  for (const t of (d?.tasks ?? []).filter((x) => x.kind !== 'session').sort((x, y) => Boolean(y.pinned) - Boolean(x.pinned)).slice(0, 40)) items.push({ kind: 'task', label: t.name, hint: `${t.pinned ? 'Pinned · ' : ''}Task · ${TASK_STATUS[t.status]?.label ?? t.status}`, icon: ICON.tasks, run: () => openTask(t.id) });
+  for (const t of (d?.tasks ?? []).filter((x) => x.kind !== 'session').sort((x, y) => Boolean(y.pinned) - Boolean(x.pinned)).slice(0, 40)) items.push({ kind: 'task', label: t.name, hint: `${t.pinned ? 'Pinned · ' : ''}Task · ${taskStatus(t).label}`, icon: ICON.tasks, run: () => openTask(t.id) });
   const real = d && !d.demo;
   if (real && d.engine) {
     cmd('Open the chat panel', () => toggleDock(true), { icon: ICON.chat, keys: 'Ctrl L' });
@@ -3271,7 +3265,7 @@ function autoCard(a) {
   const d = S.data;
   const dis = d.demo ? 'disabled' : '';
   const last = a.last_task;
-  const lastStatus = last ? TASK_STATUS[last.status] : null;
+  const lastStatus = last ? taskStatus(last) : null;
   const confirm = S.confirmAuto === a.id;
   // A saved prompt runs only when you start it, and a one-time automation that ran is done: neither has an on/off switch.
   const state = a.manual ? '<span class="tag">Saved prompt</span>' : a.done ? '<span class="tag">Ran once</span>'
@@ -3327,7 +3321,7 @@ function openAutomationHistory(id) {
   if (!a) return;
   const byId = new Map(S.data.tasks.map((t) => [t.id, t]));
   const runs = (a.run_ids ?? []).map((i) => byId.get(i)).filter(Boolean);
-  const done = runs.filter((t) => t.status === 'completed' || t.status === 'failed');
+  const done = runs.filter((t) => t.status === 'completed' || reallyFailed(t));
   const ok = done.filter((t) => t.status === 'completed').length;
   const took = done.filter((t) => t.status === 'completed' && t.started_at && t.finished_at).map((t) => Date.parse(t.finished_at) - Date.parse(t.started_at)).sort((x, y) => x - y);
   const median = took.length ? took[Math.floor(took.length / 2)] : null;
@@ -3764,6 +3758,7 @@ function ingestHelp(t, token) {
 
 function taskPrompt(t) {
   const what = t.kind === 'session' ? 'what it was about and how much it used'
+    : t.outcome ? 'how far it got and whether to run it again'
     : t.status === 'failed' ? 'why it failed and what I can do about it'
       : t.status === 'running' ? 'how it is going and when it should finish'
         : t.status === 'completed' ? 'what it did and anything I should follow up on'
@@ -3782,7 +3777,7 @@ async function openTask(id, { refresh = false } = {}) {
   const session = t.kind === 'session';
   const mine = Boolean(t.runner);
   const canAsk = !S.data.demo && S.data.engine;
-  const st = session ? SESSION_STATUS[t.status] ?? SESSION_STATUS.completed : TASK_STATUS[t.status];
+  const st = taskStatus(t);
   // Run again: an assistant task can go to an AI you pick this time, to compare; an AI team or Ask all runs the same way.
   // An AI team that stopped partway picks up where it stopped, keeping the steps it finished; or starts over.
   const pick = t.resume_from && !S.data.demo
@@ -3808,15 +3803,15 @@ async function openTask(id, { refresh = false } = {}) {
         <div class="form-actions"><button class="btn" data-action="resume-session" data-id="${t.id}">${ICON.play}Resume in ${esc(t.tool_name)}</button><code class="resume-cmd">${esc(t.resume.command)}</code></div>`
       : `<p class="muted small">This is a ${esc(t.tool_name)} session on this computer, read from its logs. ${t.resume_why ? `${esc(t.resume_why)} ` : ''}Open ${esc(t.tool_name)} to continue it.</p>`
     : mine && !S.data.demo
-      ? `<div class="form-actions">${t.controls.includes('cancel') ? `<button class="btn danger" data-action="task-cancel" data-id="${t.id}">Cancel task</button>` : ''}
+      ? `<div class="form-actions">${t.controls.includes('cancel') ? `<button class="btn danger" data-action="task-cancel" data-id="${t.id}">Cancel task</button>` : t.stopping ? '<button class="btn" disabled>Stopping…</button>' : ''}
         ${again}${reuse}${removing ? '' : del}</div>${removing ? del : ''}`
-      : `<div class="form-actions"><button class="btn" disabled>Pause</button><button class="btn" disabled>Cancel</button><button class="btn" disabled>Restart</button>${removing ? '' : del}</div>${removing ? del : ''}
-       <p class="faint small">${esc(t.tool_name)} doesn’t offer task controls through this app. Stop or restart the task where it runs.</p>`;
+      : `<p class="faint small">${esc(t.tool_name)} doesn’t offer task controls through this app. Stop or restart the task where it runs.</p>
+        ${removing ? del : `<div class="form-actions">${del}</div>`}`;
   openPanel(t.name, `
     <div class="pill-row">${pill(st.pill, st.label)}${session ? '<span class="tag">Session</span>' : ''}${mine ? `<span class="tag accent">Run by ${esc(t.runner_label)}</span>` : ''}
       ${S.data.demo ? '' : `<button type="button" class="btn small ghost pin-btn" data-action="task-pin" data-id="${t.id}" aria-pressed="${Boolean(t.pinned)}" title="${t.pinned ? 'Pinned: listed first on Tasks and kept by the clean-up in Privacy & data' : 'Pin: list it first on Tasks and keep it'}">${ICON.pin}${t.pinned ? 'Pinned' : 'Pin'}</button><button type="button" class="btn small ghost" data-action="task-report" data-id="${t.id}" title="Save everything about this task as a Markdown file">${ICON.download}Save report</button>`}
       ${t.follows ? `<span class="faint small">Follows up on ${S.data.tasks.some((x) => x.id === t.follows.id) ? `<button class="link" data-action="open-task" data-id="${t.follows.id}">${esc(t.follows.name)}</button>` : `“${esc(t.follows.name)}”`}</span>` : ''}</div>
-    ${t.error ? `<div class="callout err">${esc(t.error)}</div>` : ''}
+    ${endNote(t, { esc })}
     ${t.step && t.status === 'running' ? `<p class="now-step"><span class="faint">Now:</span> ${esc(t.step)}</p>` : ''}
     ${t.step && t.status === 'queued' ? `<p class="now-step faint">${esc(t.step)}</p>` : ''}
     ${t.progress != null && t.status !== 'completed' ? `<div class="meter flat"><div class="meter-top"><span class="muted">Progress</span><b>${Math.round(t.progress)}%</b></div>${bar(t.progress, t.stalled ? 'err' : 'info')}</div>` : ''}
@@ -4122,7 +4117,7 @@ const REPORT_PART = { result: 'Result', answer: 'Answer', combined: 'Combined an
  * result, the files it changed and how you rated it. Text from the AI is kept as written, inside the report.
  */
 function taskReport(t, detail) {
-  const st = (t.kind === 'session' ? SESSION_STATUS[t.status] : TASK_STATUS[t.status])?.label ?? t.status;
+  const st = taskStatus(t).label;
   const lines = [`# ${t.name}`, ''];
   const fact = (k, v) => v && lines.push(`- **${k}:** ${v}`);
   fact('Status', st);
@@ -4316,7 +4311,7 @@ async function openCompare(a, b) {
   const [da, db] = await Promise.all([a, b].map((t) => api(`/api/tasks/${t.id}`).catch(() => null)));
   const took = (t) => (t.started_at && t.finished_at ? dur(Date.parse(t.finished_at) - Date.parse(t.started_at)) : null);
   const col = (t, d) => {
-    const st = (t.kind === 'session' ? SESSION_STATUS[t.status] : TASK_STATUS[t.status]) ?? { pill: 's-queued', label: t.status };
+    const st = taskStatus(t);
     const facts = [t.runner_label ?? t.tool_name, t.finished_at ? rel(t.finished_at) : null, took(t)].filter(Boolean).join(' · ');
     return `<section class="cmp-col min0"><div class="cmp-head"><button class="link" data-action="open-task" data-id="${t.id}"><b>${esc(t.name)}</b></button>${pill(st.pill, st.label)}</div>
       <p class="faint small">${esc(facts)}</p>
@@ -5150,7 +5145,7 @@ const ACTIONS = {
     const c = S.compareSaved;
     if (!c) return;
     const took = (t) => (t.started_at && t.finished_at ? dur(Date.parse(t.finished_at) - Date.parse(t.started_at)) : null);
-    const part = (t, d) => [`## ${t.name}`, '', ...[['Status', t.status], ['By', t.runner_label ?? t.tool_name], ['Finished', t.finished_at ? new Date(t.finished_at).toLocaleString() : null], ['Took', took(t)]]
+    const part = (t, d) => [`## ${t.name}`, '', ...[['Status', taskStatus(t).label], ['By', t.runner_label ?? t.tool_name], ['Finished', t.finished_at ? new Date(t.finished_at).toLocaleString() : null], ['Took', took(t)]]
       .filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}`), '', t.error ? `> Error: ${t.error}\n` : '', '### Result', '', d?.result ?? '_No result saved._', ''].join('\n');
     const text = [`# Compare: ${c.a.name} / ${c.b.name}`, '', part(c.a, c.da), part(c.b, c.db), `_Saved from RunFex on ${new Date().toLocaleString()}._`, ''].join('\n');
     saveFile('RunFex-compare.md', text, 'text/markdown');
@@ -5706,9 +5701,9 @@ const ACTIONS = {
   async 'task-cancel'(el) {
     el.disabled = true;
     await api(`/api/tasks/${el.dataset.id}/cancel`, { method: 'POST' });
-    toast('Cancelling the task');
-    closeModal();
-    setTimeout(() => load({ force: true }), 800);
+    toast('Asked it to stop');
+    await load({ force: true }); // the panel stays open and says when it has stopped
+    openTask(el.dataset.id, { refresh: true });
   },
   async 'task-retry'(el) {
     el.disabled = true;

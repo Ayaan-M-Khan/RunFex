@@ -217,6 +217,7 @@ button.task-row:hover .row-title { color: var(--text); }
 .task-row > .pill::before { width: 6px; height: 6px; }
 .task-row > .pill.s-running { color: var(--info); }
 .task-row > .pill.s-failed { color: var(--err); }
+.task-row > .pill.s-warn { color: var(--warn); }
 .task-row > .pill.s-completed { color: var(--text-2); font-weight: 400; }
 .task-row > .pill.s-completed::before, .task-row > .pill.s-queued::before, .task-row > .pill.s-scheduled::before { display: none; }
 .task-row > .pill.s-queued, .task-row > .pill.s-scheduled { color: var(--text-3); font-weight: 400; }

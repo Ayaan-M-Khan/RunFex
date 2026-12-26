@@ -66,6 +66,8 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     name: t.name,
     description: t.description,
     status: t.status,
+    outcome: t.outcome ?? null, // a 'failed' one you cancelled, or that was interrupted (outcome.js)
+    stopping: Boolean(t.cancel_requested_at) && (t.status === 'running' || t.status === 'queued'),
     progress: t.progress,
     step: t.step ?? null,
     started_at: t.started_at,
@@ -97,7 +99,7 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     changes: changeSummary(t.changes),
     standing: standingUsed(t.standing), // which standing instructions it ran with; the texts load with the task
     controls: !builtin ? (session || t.status === 'running' || t.status === 'queued' ? [] : ['delete'])
-      : t.status === 'running' || t.status === 'queued' ? ['cancel'] : ['retry', 'follow_up', 'delete'],
+      : t.status === 'running' || t.status === 'queued' ? (t.cancel_requested_at ? [] : ['cancel']) : ['retry', 'follow_up', 'delete'],
   };
 }
 
@@ -220,7 +222,7 @@ export function buildState(now = new Date()) {
       COUNT(*) FILTER (WHERE t.status = 'scheduled' AND i.enabled = 1) AS scheduled,
       COUNT(*) FILTER (WHERE t.status = 'running' AND i.enabled = 1 AND t.kind = 'session') AS sessions_running,
       COUNT(*) FILTER (WHERE t.status = 'completed' AND t.kind IS NOT 'session' AND t.finished_at LIKE ?) AS completed_today,
-      COUNT(*) FILTER (WHERE t.status = 'failed' AND t.finished_at LIKE ?) AS failed_today
+      COUNT(*) FILTER (WHERE t.status = 'failed' AND t.outcome IS NULL AND t.finished_at LIKE ?) AS failed_today
     FROM tasks t JOIN integrations i ON i.id = t.integration_id`).get(`${today}%`, `${today}%`);
 
   const stats = {

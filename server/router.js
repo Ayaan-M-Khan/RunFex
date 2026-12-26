@@ -100,7 +100,7 @@ export function reliabilityByEngine() {
     if (!r.lastAt || at > r.lastAt) Object.assign(r, { lastAt: at, lastOk: ok });
     out.set(id, r);
   };
-  const rows = db.prepare("SELECT runner, kind, status, error, detail, finished_at FROM tasks WHERE runner IS NOT NULL AND finished_at >= ? AND status IN ('completed', 'failed')").all(since);
+  const rows = db.prepare("SELECT runner, kind, status, outcome, error, detail, finished_at FROM tasks WHERE runner IS NOT NULL AND finished_at >= ? AND status IN ('completed', 'failed')").all(since);
   for (const t of rows) {
     if (t.runner === 'team') {
       let d = null;
@@ -112,14 +112,14 @@ export function reliabilityByEngine() {
       for (const s of d?.stages ?? []) {
         if (s.role === 'check') continue; // Meridian running your check command, not an AI
         if (s.status === 'done') add(s.engine, true, s.finished_at ?? t.finished_at);
-        else if (s.status === 'failed' && !CANCELLED.test(s.error ?? '')) add(s.engine, false, s.finished_at ?? t.finished_at, s.error);
+        else if (s.status === 'failed' && !CANCELLED.test(s.error ?? '') && t.outcome !== 'interrupted') add(s.engine, false, s.finished_at ?? t.finished_at, s.error);
         // A hand-over note names an AI that failed before another took over.
         for (const m of String(s.note ?? '').matchAll(/(\S[^.]*?) couldn’t do it \(([^)]*)\)/g)) {
           const e = listEngines().find((x) => x.label === m[1].trim());
           if (e) add(e.id, false, s.finished_at ?? t.finished_at, m[2]);
         }
       }
-    } else if (!(t.status === 'failed' && CANCELLED.test(t.error ?? ''))) {
+    } else if (!t.outcome) { // work you cancelled, or that RunFex closed on, says nothing about the AI
       add(t.runner, t.status === 'completed', t.finished_at, t.error);
     }
   }
