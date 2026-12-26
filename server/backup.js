@@ -2,7 +2,7 @@
  * Backups of your data as one JSON file, and restoring from one.
  *
  * Included: settings, your tools (names, budgets, on/off), usage you logged or your scripts reported, tasks and their
- * results (with the files they changed in their folders), assistant conversations, alerts, automations and standing
+ * results (with the files they changed in their folders), assistant conversations, alerts, automations (and their runs) and standing
  * instructions. Left out on purpose: your password, API keys and ingest tokens (so a
  * backup file is safe to keep anywhere), and anything the app reads again on its own (synced API usage, usage and
  * sessions from AI apps on this computer).
@@ -41,7 +41,8 @@ export function makeBackup(appVersion = null) {
     ratings: db.prepare('SELECT * FROM ratings ORDER BY at').all(),
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
-    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, created_at FROM automations ORDER BY id').all(),
+    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, last_run_at, last_task_id, last_error, created_at FROM automations ORDER BY id').all(),
+    automation_runs: db.prepare("SELECT ar.automation_id, ar.task_id FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE t.kind IS NULL OR t.kind != 'session' ORDER BY ar.automation_id, ar.task_id").all(),
     standing: backupStanding(),
   };
 }
@@ -159,6 +160,33 @@ function restoreRatings(rows, now) {
 }
 
 /**
+ * Which tasks were an automation's runs, and how its last one went, for its History and its record. Only history: every
+ * restored automation is off with no next run, and no task starts. Runs are linked only between a task and an
+ * automation that both came back, and a task has one automation. `newId`: id in the backup → id it was restored as.
+ * Backups from before 1.34.1 don't have any of this.
+ */
+function restoreRuns(runs, automations, newId, now) {
+  const tasks = new Set(db.prepare('SELECT id FROM tasks').all().map((t) => t.id));
+  const owner = new Map(); // task → the automation it was a run of
+  const link = db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id) VALUES(?, ?)');
+  for (const r of runs) {
+    const id = newId.get(r?.automation_id);
+    if (!id || !tasks.has(r.task_id) || owner.has(r.task_id)) continue;
+    owner.set(r.task_id, id);
+    link.run(id, r.task_id);
+  }
+  const newest = db.prepare('SELECT MAX(task_id) AS id FROM automation_runs WHERE automation_id = ?');
+  const save = db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = ? WHERE id = ?');
+  for (const a of automations) {
+    const id = newId.get(a?.id);
+    if (!id) continue;
+    const at = typeof a.last_run_at === 'string' ? Date.parse(a.last_run_at) : NaN;
+    save.run(at <= Date.parse(now) ? new Date(at).toISOString() : null, owner.get(a.last_task_id) === id ? a.last_task_id : newest.get(id).id,
+      typeof a.last_error === 'string' && a.last_error.trim() ? a.last_error.slice(0, 500) : null, id);
+  }
+}
+
+/**
  * Replaces your tools, tasks, conversations, alerts and settings with a backup's. Your account and the Claude API key
  * stay as they are. Tools that need a key come back without one and say so, except the connections in `keep`
  * ({ adapter, name, secret, secret_hint, enabled, budget_usd }: the Cloud Runner connection cloud sync uses), which
@@ -263,6 +291,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
         /* a link that would loop or run too long is left off */
       }
     }
+    restoreRuns(arr(b.automation_runs, 'automation runs'), arr(b.automations, 'automations'), newId, now);
     if (b.settings && typeof b.settings === 'object') {
       // Each value goes through the Settings page's checks; one that breaks them keeps your current value.
       const s = restoredSettings(getSettings(), b.settings);
