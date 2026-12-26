@@ -1,0 +1,4 @@
+This note was put together for RunFex. It is not a licence.
+
+WinShell is a plug-in for NSIS by Anders, version 20121005. Its page on the NSIS wiki lists its licence as "Freeware" and gives no licence text. No copyright line was found in the file or on the page.
+https://nsis.sourceforge.io/WinShell_plug-in (read 26 December 2026)
