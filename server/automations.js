@@ -15,7 +15,7 @@ import { db, getSettings, notify, tx } from './db.js';
 import { startClaudeTask } from './runner.js';
 import { finishedHooks } from './ingest.js';
 import { cleanFolder, startTeamTask } from './team.js';
-import { HttpError, nowIso } from './util.js';
+import { HttpError, median, notCancelledSql, nowIso, runMs } from './util.js';
 import { mainRateable, ratingOf } from './ratings.js';
 import { adapters } from './adapters/index.js';
 
@@ -155,18 +155,34 @@ export function finishedRate(t, { unrated = false } = {}) {
 }
 
 /**
- * How you rated an automation's runs: runs you rated Good, runs with a Not good (any part), and finished ones you
- * haven't rated. Counts the runs Meridian still has; deleting a task takes it out.
+ * Whether a completed run has a part to rate. That's in what comes after the task's result, which can be long and is
+ * slow to read past for every run; it never changes once the run is done, so each is read once and remembered with its
+ * finish time (a restored backup can give its ID to another task).
  */
-function runRatings(automationId) {
-  const out = { good: 0, poor: 0, to_rate: 0 };
-  const runs = db.prepare(`SELECT t.id, t.status, t.finished_at, t.runner, t.detail, t.category,
-      (SELECT SUM(value > 0) FROM ratings WHERE task_id = t.id) AS up, (SELECT SUM(value < 0) FROM ratings WHERE task_id = t.id) AS down
-    FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE ar.automation_id = ?`).all(automationId);
-  for (const t of runs) {
-    if (t.down) out.poor++;
-    else if (t.up) out.good++;
-    else if (finishedRate(t)) out.to_rate++;
+const ratable = new Map();
+function canRate({ id, finished_at }) {
+  const known = ratable.get(id);
+  if (known && known.at === finished_at) return known.ok;
+  const ok = Boolean(mainRateable(db.prepare('SELECT status, runner, detail FROM tasks WHERE id = ?').get(id)));
+  if (ratable.size >= 50_000) ratable.clear();
+  ratable.set(id, { at: finished_at, ok });
+  return ok;
+}
+
+/**
+ * How you rated automations' runs: runs you rated Good, runs with a Not good (any part), and finished ones you haven't
+ * rated, by automation ID. Counts the runs RunFex still has; deleting a task takes it out.
+ */
+function runRatings(id = null) {
+  const out = new Map();
+  const of = (a) => out.get(a) ?? out.set(a, { good: 0, poor: 0, to_rate: 0 }).get(a);
+  const mine = id == null ? '' : 'WHERE ar.automation_id = ?';
+  const runs = db.prepare(`SELECT ar.automation_id AS a, t.id, t.status, t.finished_at, r.up, r.down FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id
+    LEFT JOIN (SELECT task_id, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE task_id IS NOT NULL GROUP BY task_id) r ON r.task_id = t.id ${mine}`);
+  for (const t of id == null ? runs.iterate() : runs.iterate(id)) {
+    if (t.down) of(t.a).poor++;
+    else if (t.up) of(t.a).good++;
+    else if (t.status === 'completed' && canRate(t)) of(t.a).to_rate++;
   }
   return out;
 }
@@ -174,14 +190,13 @@ function runRatings(automationId) {
 /** Its last 10 finished runs: how many completed, and how long a completed one usually takes (the median). Null: none yet. */
 function runRecord(automationId) {
   const runs = db.prepare(`SELECT t.status, t.started_at, t.finished_at FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id
-    WHERE ar.automation_id = ? AND t.status IN ('completed', 'failed') ORDER BY ar.task_id DESC LIMIT 10`).all(automationId);
+    WHERE ar.automation_id = ? AND t.status IN ('completed', 'failed') AND ${notCancelledSql('t')} ORDER BY ar.task_id DESC LIMIT 10`).all(automationId);
   if (!runs.length) return null;
-  const ms = runs.filter((t) => t.status === 'completed' && t.started_at && t.finished_at)
-    .map((t) => Date.parse(t.finished_at) - Date.parse(t.started_at)).filter((x) => x >= 0).sort((a, b) => a - b);
-  return { completed: runs.filter((t) => t.status === 'completed').length, of: runs.length, typical_ms: ms.length ? ms[Math.floor(ms.length / 2)] : null };
+  const completed = runs.filter((t) => t.status === 'completed');
+  return { completed: completed.length, of: runs.length, typical_ms: median(completed.map(runMs)) };
 }
 
-const view = (r) => {
+const view = (r, ratings = runRatings(r.id)) => {
   const schedule = JSON.parse(r.schedule);
   const last = r.last_task_id ? db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?').get(r.last_task_id) : null;
   // Its last run, once finished: the part to rate on the card, who did it, and your rating of it so far.
@@ -197,7 +212,7 @@ const view = (r) => {
     last_task: last ? { id: last.id, status: last.status, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
     // You skipped its next run: the one it would have had from now is earlier than the one it has.
     skipped: Boolean(r.enabled && r.next_run_at && schedule.every !== 'once' && schedule.every !== 'manual' && (nextRun(schedule)?.toISOString() ?? '') < r.next_run_at),
-    run_ratings: runRatings(r.id),
+    run_ratings: ratings.get(r.id) ?? { good: 0, poor: 0, to_rate: 0 },
     run_record: runRecord(r.id),
     // Chained: the automation that runs when one of this one's runs completes.
     then: (() => { const t = r.then_id ? db.prepare('SELECT id, name FROM automations WHERE id = ?').get(r.then_id) : null; return t ? { id: t.id, name: t.name } : null; })(),
@@ -207,8 +222,11 @@ const view = (r) => {
 };
 
 // Saved prompts you run yourself first, then by when they next run, then paused and finished ones.
-export const listAutomations = () => db.prepare(`SELECT * FROM automations
-  ORDER BY CASE WHEN json_extract(schedule, '$.every') = 'manual' THEN 0 WHEN enabled = 1 THEN 1 ELSE 2 END, next_run_at, id`).all().map(view);
+export function listAutomations() {
+  const ratings = runRatings();
+  return db.prepare(`SELECT * FROM automations
+  ORDER BY CASE WHEN json_extract(schedule, '$.every') = 'manual' THEN 0 WHEN enabled = 1 THEN 1 ELSE 2 END, next_run_at, id`).all().map((r) => view(r, ratings));
+}
 
 const PASSED = 'Choose a time that hasn’t passed yet.';
 

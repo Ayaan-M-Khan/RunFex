@@ -10,12 +10,12 @@
  * A month where the history begins partway is therefore reported with the day it starts, never as a full one.
  *
  * Counting follows the state endpoint: tools that are on, null for "not reported", cache tokens included, and the
- * assistant's own Claude requests once (countedOnce in state.js).
+ * assistant's own Claude requests once (usage.js).
  */
-import { db, getSettings } from './db.js';
+import { getSettings } from './db.js';
 import { adapters } from './adapters/index.js';
-import { countedOnce } from './state.js';
 import { csvCell } from './stats.js';
+import { counting, enabledTools, firstDays, usageBetween } from './usage.js';
 import { demoMonthData } from './demo-months.js';
 import { HttpError, nowIso, rowTokens, sumField, sumNullable, utcDay } from './util.js';
 
@@ -41,25 +41,7 @@ export function cleanMonth(v, now = new Date()) {
 
 /** Tools that are on, and their rows from the 1st of `from` up to the end of `to`. */
 function load(from, to) {
-  const tools = db.prepare('SELECT id, adapter, name FROM integrations WHERE enabled = 1 ORDER BY id').all();
-  const on = 'integration_id IN (SELECT id FROM integrations WHERE enabled = 1)';
-  const rows = db.prepare(`SELECT * FROM usage_daily WHERE day >= ? AND day <= ? AND ${on} ORDER BY day, integration_id, model`)
-    .all(dayIn(from, 1), dayIn(to, 31)).filter(reports);
-  const firsts = db.prepare(`SELECT integration_id AS id, MIN(day) AS day, MIN(CASE WHEN source = 'api' THEN day END) AS api_day FROM usage_daily
-    WHERE ${on} AND COALESCE(input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, requests, cost_usd) IS NOT NULL GROUP BY integration_id`).all();
-  return { tools, rows, firsts, ceiling: getSettings().monthly_ceiling_usd ?? null };
-}
-
-/**
- * Whether a row's tokens and requests count toward totals. While the Claude API is connected, the assistant's own
- * requests are in that tool's figures too. This month follows the state endpoint exactly; in earlier months they are
- * left out only from the first day the Claude API was read, since before it the assistant's rows are the only record.
- */
-function counting({ tools, firsts }, now) {
-  const counted = new Set(countedOnce(tools).map((t) => t.id));
-  const twice = new Set(tools.filter((t) => t.adapter === 'anthropic').map((t) => t.id));
-  const since = [dayIn(monthOf(now), 1), ...firsts.filter((f) => twice.has(f.id) && f.api_day).map((f) => f.api_day)].sort()[0];
-  return (r) => counted.has(r.integration_id) || r.day < since;
+  return { tools: enabledTools(), rows: usageBetween(dayIn(from, 1), dayIn(to, 31)).filter(reports), firsts: firstDays(), ceiling: getSettings().monthly_ceiling_usd ?? null };
 }
 
 function totals(rows, counts) {

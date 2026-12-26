@@ -1,4 +1,4 @@
-import { AdapterError, addDays } from '../util.js';
+import { AdapterError, addDays, sumNullable } from '../util.js';
 import { readLimitedText } from '../http-limits.js';
 
 const BASE = 'https://api.openai.com/v1/organization';
@@ -9,26 +9,26 @@ export function mapUsageBuckets(buckets) {
   const out = [];
   for (const b of buckets) {
     for (const r of b.results ?? []) {
-      const cached = r.input_cached_tokens ?? 0;
+      const cached = r.input_cached_tokens ?? null;
       out.push({
         day: dayOfUnix(b.start_time),
         model: r.model ?? '(all models)',
-        input_tokens: Math.max(0, (r.input_tokens ?? 0) - cached),
+        input_tokens: r.input_tokens == null ? null : Math.max(0, r.input_tokens - (cached ?? 0)),
         cache_read_tokens: cached,
-        output_tokens: r.output_tokens ?? 0,
-        requests: r.num_model_requests ?? 0,
+        output_tokens: r.output_tokens ?? null,
+        requests: r.num_model_requests ?? null,
       });
     }
   }
   return out;
 }
 
-/** Costs are reported per day without a model breakdown. */
+/** Costs are reported per day without a model breakdown. A day with no costs is a reported zero; a cost without an amount isn't. */
 export function mapCostBuckets(buckets) {
   return buckets.map((b) => ({
     day: dayOfUnix(b.start_time),
     model: '',
-    cost_usd: (b.results ?? []).reduce((sum, r) => sum + Number(r.amount?.value ?? 0), 0),
+    cost_usd: b.results?.length ? sumNullable(b.results.map((r) => (r.amount?.value == null ? null : Number(r.amount.value)))) : 0,
   }));
 }
 

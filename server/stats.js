@@ -4,17 +4,12 @@
  */
 import { db, getSettings } from './db.js';
 import { adapters } from './adapters/index.js';
-import { CATEGORIES } from './router.js';
+import { CATEGORIES, ROUTES_KEPT } from './router.js';
 import { PARTS, RATING_WEIGHT, REASONS, WINDOW_DAYS, leanOf, waitingForRating, windowStart } from './ratings.js';
-import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
+import { counting, enabledTools, firstDays, usageBetween } from './usage.js';
+import { lastNDays, median, notCancelledSql, rowTokens, runMs, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 import { activityDays, tagStats, weekReview } from './review.js';
 
-const median = (xs) => {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
 const nz = (v) => v ?? 0;
 const ENGINE_LABEL = (id) => adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id);
 const ENGINE_VENDOR = (id) => adapters[id]?.vendor ?? (id === 'claude-api' ? 'Anthropic' : null);
@@ -163,39 +158,37 @@ export function buildStats(now = new Date()) {
   const monthStart = utcDay(startOfUtcMonth(now));
   const days = lastNDays(30, now);
   const from = days[0] < monthStart ? days[0] : monthStart;
-  const tools = db.prepare('SELECT id, adapter, name, enabled FROM integrations WHERE enabled = 1').all();
-  const usage = db.prepare('SELECT * FROM usage_daily WHERE day >= ?').all(from);
+  const tools = enabledTools();
+  const usage = usageBetween(from, days.at(-1));
+  const counts = counting({ tools, firsts: firstDays() }, now);
 
   // ── Usage: share by tool, cache reuse, daily totals ──
   const perTool = tools.map((t) => {
     const rows = usage.filter((r) => r.integration_id === t.id && r.day >= monthStart);
-    const has = (f) => rows.some((r) => r[f] != null);
-    const sum = (f) => rows.reduce((a, r) => a + nz(r[f]), 0);
-    const tokens = has('input_tokens') || has('output_tokens') || has('cache_read_tokens') ? sum('input_tokens') + sum('output_tokens') + sum('cache_read_tokens') + sum('cache_write_tokens') : null;
-    const cacheBase = sum('input_tokens') + sum('cache_read_tokens') + sum('cache_write_tokens');
+    const read = sumField(rows, 'cache_read_tokens');
+    const cacheBase = nz(sumField(rows, 'input_tokens')) + nz(read) + nz(sumField(rows, 'cache_write_tokens'));
     return {
       id: t.id,
       name: t.name,
       adapter: t.adapter,
       vendor: adapters[t.adapter]?.vendor ?? null,
-      tokens,
-      requests: has('requests') ? sum('requests') : null,
-      output_tokens: has('output_tokens') ? sum('output_tokens') : null,
-      cache_read: has('cache_read_tokens') ? sum('cache_read_tokens') : null,
-      cache_pct: has('cache_read_tokens') && cacheBase > 0 ? (100 * sum('cache_read_tokens')) / cacheBase : null,
+      tokens: sumNullable(rows.map(rowTokens)),
+      requests: sumField(rows, 'requests'),
+      output_tokens: sumField(rows, 'output_tokens'),
+      cache_read: read,
+      cache_pct: read != null && cacheBase > 0 ? (100 * read) / cacheBase : null,
     };
   });
-  const totalTokens = perTool.reduce((a, t) => a + nz(t.tokens), 0);
-  const share = perTool.filter((t) => t.tokens).map((t) => ({ ...t, share: totalTokens ? (100 * t.tokens) / totalTokens : null })).sort((a, b) => b.tokens - a.tokens);
+  // Totals and shares count each request once (usage.js).
+  const once = usage.filter(counts);
+  const month = once.filter((r) => r.day >= monthStart);
+  const totalTokens = sumNullable(month.map(rowTokens));
+  const counted = new Set(month.map((r) => r.integration_id));
+  const share = perTool.filter((t) => t.tokens && counted.has(t.id)).map((t) => ({ ...t, share: totalTokens ? (100 * t.tokens) / totalTokens : null })).sort((a, b) => b.tokens - a.tokens);
 
   const daily = days.map((d) => {
-    const rows = usage.filter((r) => r.day === d);
-    const any = rows.some((r) => r.input_tokens != null || r.output_tokens != null);
-    return {
-      day: d,
-      tokens: any ? rows.reduce((a, r) => a + nz(r.input_tokens) + nz(r.output_tokens) + nz(r.cache_read_tokens) + nz(r.cache_write_tokens), 0) : null,
-      requests: rows.some((r) => r.requests != null) ? rows.reduce((a, r) => a + nz(r.requests), 0) : null,
-    };
+    const rows = once.filter((r) => r.day === d);
+    return { day: d, tokens: sumNullable(rows.map(rowTokens)), requests: sumField(rows, 'requests') };
   });
   const known = daily.filter((d) => d.tokens != null);
   const busiest = known.length ? known.reduce((a, b) => (b.tokens > a.tokens ? b : a)) : null;
@@ -207,25 +200,24 @@ export function buildStats(now = new Date()) {
     if (!perf.has(id)) perf.set(id, { id, label: ENGINE_LABEL(id), vendor: ENGINE_VENDOR(id), runs: 0, ok: 0, failed: 0, durations: [], reviews: 0, approved: 0, reviewed: 0, passed: 0 });
     return perf.get(id);
   };
-  const took = (a, b) => (a && b ? Date.parse(b) - Date.parse(a) : null);
-  const tasks = db.prepare("SELECT * FROM tasks WHERE runner IS NOT NULL AND (finished_at >= ? OR status IN ('running', 'queued'))").all(since);
+  const RAN = `finished_at >= ? AND runner IS NOT NULL AND status IN ('completed', 'failed') AND ${notCancelledSql()}`;
+  const tasks = db.prepare(`SELECT status, runner, started_at, finished_at FROM tasks WHERE ${RAN} AND runner != 'team'`).all(from)
+    // Only an AI team's detail is read: it holds the stages.
+    .concat(db.prepare(`SELECT status, runner, started_at, finished_at, detail FROM tasks WHERE ${RAN} AND runner = 'team'`).all(from));
   let teamRuns = 0;
   const teamDurations = [];
   for (const t of tasks) {
-    if (t.status !== 'completed' && t.status !== 'failed') continue;
-    if (/^Cancelled/.test(t.error ?? '')) continue;
+    if (t.finished_at < since) continue; // early this month, before the last 30 days
     if (t.runner !== 'team') {
       const e = entry(t.runner);
       e.runs += 1;
       if (t.status === 'completed') e.ok += 1;
       else e.failed += 1;
-      const ms = took(t.started_at, t.finished_at);
-      if (ms > 0) e.durations.push(ms);
+      e.durations.push(runMs(t));
       continue;
     }
     teamRuns += 1;
-    const ms = took(t.started_at, t.finished_at);
-    if (ms > 0 && t.status === 'completed') teamDurations.push(ms);
+    if (t.status === 'completed') teamDurations.push(runMs(t));
     let d = null;
     try {
       d = JSON.parse(t.detail ?? 'null');
@@ -240,8 +232,7 @@ export function buildStats(now = new Date()) {
       e.runs += 1;
       if (s.status === 'done') e.ok += 1;
       else e.failed += 1;
-      const sm = took(s.started_at, s.finished_at);
-      if (sm > 0) e.durations.push(sm);
+      e.durations.push(runMs(s));
       // The first review says how the builder's work held up, and how often this reviewer asks for changes.
       if (s.key === 'review' && s.verdict) {
         e.reviews += 1;
@@ -276,7 +267,7 @@ export function buildStats(now = new Date()) {
   const byCategory = Object.entries(CATEGORIES).map(([k, label]) => ({ category: k, label, count: log.filter((r) => r.category === k).length })).filter((c) => c.count).sort((a, b) => b.count - a.count);
   const byEngine = [...new Set(log.map((r) => r.engine))].map((id) => ({ id, label: ENGINE_LABEL(id), vendor: ENGINE_VENDOR(id), count: log.filter((r) => r.engine === id).length })).sort((a, b) => b.count - a.count);
 
-  const runsThisMonth = tasks.filter((t) => (t.finished_at ?? '') >= monthStart && (t.status === 'completed' || t.status === 'failed'));
+  const runsThisMonth = tasks.filter((t) => t.finished_at >= monthStart);
   const done = runsThisMonth.filter((t) => t.status === 'completed').length;
 
   return {
@@ -285,8 +276,8 @@ export function buildStats(now = new Date()) {
     activity: activityDays(now),
     tags: tagStats(),
     totals: {
-      tokens_mtd: totalTokens || null,
-      requests_mtd: perTool.some((t) => t.requests != null) ? perTool.reduce((a, t) => a + nz(t.requests), 0) : null,
+      tokens_mtd: totalTokens,
+      requests_mtd: sumField(month, 'requests'),
       runs_mtd: runsThisMonth.length,
       success_pct: runsThisMonth.length ? (100 * done) / runsThisMonth.length : null,
       team_runs: teamRuns,
@@ -297,7 +288,7 @@ export function buildStats(now = new Date()) {
     cache: perTool.filter((t) => t.cache_pct != null).map(({ id, name, adapter, vendor, cache_pct, cache_read }) => ({ id, name, adapter, vendor, cache_pct, cache_read })).sort((a, b) => b.cache_pct - a.cache_pct),
     daily,
     performance,
-    asks: { by_category: byCategory, by_engine: byEngine, total: log.length },
+    asks: { by_category: byCategory, by_engine: byEngine, total: log.length, capped: log.length >= ROUTES_KEPT },
     recent_routes: log.slice(0, 10).map((r) => ({ at: r.at, kind: r.kind, category: CATEGORIES[r.category] ?? r.category, engine: r.engine, engine_label: ENGINE_LABEL(r.engine), why: r.why, preview: r.preview })),
     ratings: ratingsCard(),
   };

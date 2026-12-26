@@ -1,0 +1,22 @@
+# Performance with a long history
+
+RunFex answers from one SQLite database, in the same process that serves the page, so a slow query holds up everything. `node scripts/measure-dashboard.mjs 1000 100000` times the main views over made-up tasks in a temporary folder.
+
+Measured on 2026-12-26, before and after the changes below, on a shared 4-core Linux machine (medians of five). One task in five is an AI team task with 12 KB of stage output, completed tasks hold a 5 KB result, about 800 tasks are live or pinned, and 30 automations made about 20% of the runs.
+
+| Tasks | Dashboard before | after | Statistics before | after | Automations list before | after |
+|---|---|---|---|---|---|---|
+| 500 | 35 ms | 21 ms | 6 ms | 4 ms | 5.6 ms | 2 ms |
+| 10,000 | 82 ms | 55 ms | 119 ms | 71 ms | 24 ms | 13 ms |
+| 25,000 | 145 ms | 97 ms | 323 ms | 201 ms | 54 ms | 26 ms |
+| 100,000 | 509 ms | 210 ms | 1,588 ms | 711 ms | 236 ms | 79 ms |
+
+The dashboard lists more than it did in the "after" column (up to 250 each of running, queued, scheduled and pinned tasks), because the old single limit hid pinned tasks behind running ones.
+
+What made the difference:
+
+- **Results aren't read for lists.** A result can be 100,000 characters. The dashboard only asks whether there is one.
+- **Four indexes** on `tasks`: live tasks, finished tasks by time (with the columns Statistics counts by), each tool's latest task, and pinned tasks. For a database of 100,000 tasks they take 6 MB and are made once, in under a second, on the first start after the update. Later starts open it in about 20 ms.
+- **An automation's runs to rate** are worked out once per finished run instead of on every refresh.
+
+SQLite reads a row's columns in order, so a column stored after `result` or `detail` is slow to reach in a table scan. Count by columns an index holds.
