@@ -303,12 +303,21 @@ export async function backUpBeforeExit({ ms = 6000 } = {}) {
   try {
     const cfg = config();
     if (!isOn(cfg)) return 'off';
-    const run = inFlight ?? (hasChanges(cfg) ? backUpNow() : null);
-    if (!run) return 'unchanged';
-    const waited = new Promise((resolve) => {
+    // An upload already in progress captured its snapshot before Quit. Wait for it,
+    // then check for edits made since. Both waits share the original exit deadline.
+    const timeout = new Promise((resolve) => {
       timer = setTimeout(() => resolve('timeout'), ms);
     });
-    return await Promise.race([run.then(() => 'uploaded', () => 'failed'), waited]);
+    const wait = (run) => Promise.race([run.then((r) => r.uploaded ? 'uploaded' : 'unchanged'), timeout]);
+    let result = 'unchanged';
+    if (inFlight) {
+      result = await wait(inFlight);
+      if (result === 'timeout') return result;
+      const current = config();
+      if (!isOn(current) || current.enabled_at !== cfg.enabled_at) return 'off';
+    }
+    if (!hasChanges()) return result;
+    return await wait(backUpNow());
   } catch {
     return 'failed';
   } finally {

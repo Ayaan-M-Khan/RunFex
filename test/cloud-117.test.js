@@ -212,6 +212,21 @@ test('a last copy goes up when the app quits, only if something changed, without
   assert.equal(store.length, count + 1);
   assert.equal(cs.hasChanges(), false);
 
+  // The first upload has already captured its data when another edit lands.
+  const priorUploads = uploads;
+  change();
+  const first = cs.backUpNow();
+  change();
+  assert.equal(await cs.backUpBeforeExit(), 'uploaded');
+  await first;
+  assert.equal(uploads, priorUploads + 2, 'a follow-up copy includes the last edit');
+  assert.equal(cs.hasChanges(), false);
+
+  const fresh = cs.backUpNow({ force: true });
+  assert.equal(await cs.backUpBeforeExit(), 'uploaded');
+  await fresh;
+  assert.equal(uploads, priorUploads + 3, 'no duplicate copy if the active upload was current');
+
   backupsMode = 'slow';
   change();
   assert.equal(await cs.backUpBeforeExit({ ms: 50 }), 'timeout', 'gives up waiting after the time it has');
