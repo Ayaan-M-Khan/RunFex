@@ -22,7 +22,7 @@ const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'n
 const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const utcToday = () => new Date().toISOString().slice(0, 10);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const reportingCost = (n) => `From ${plural(n, 'tool')} that report${n === 1 ? 's' : ''} cost`;
+const reportingCost = (n) => (n ? `From ${plural(n, 'tool')}` : 'No tool reports it');
 const sumOrNull = (xs) => (xs.some((v) => v != null) ? xs.reduce((a, v) => a + (v ?? 0), 0) : null);
 
 const svg = (body, attrs = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"') =>
@@ -333,20 +333,18 @@ function renderAuth() {
   let main;
   if (a.view === 'setup') {
     main = `<form class="si-form" data-form="setup" autocomplete="on">
-      <div class="si-step">First run</div>
       <h1>Create your account</h1>
-      <p class="si-lead">This is the only account for RunFex on this computer. You’ll use it to sign in each time.</p>
-      <p class="si-note">${ICON.repeat}<span><b>Moving from another computer?</b> Create your account here first, then bring your data over from your Cloud Runner. RunFex shows you how once you’re in.</span></p>
+      <p class="si-lead">The only account for RunFex on this computer.</p>
       <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>
-      ${passField('f-pass', 'Password', 'new-password', 'minlength="12" aria-describedby="pw-rules"')}
+      <div class="si-two">${passField('f-pass', 'Password', 'new-password', 'minlength="12" aria-describedby="pw-rules"')}${passField('f-pass2', 'Confirm password', 'new-password')}</div>
       <div class="si-meter" aria-hidden="true"><i id="pw-bar"></i></div>
       <ul class="si-rules" id="pw-rules"><li data-rule="len">At least 12 characters</li><li data-rule="mix">A mix of letters, numbers or symbols</li><li data-rule="user">Doesn’t contain your username</li></ul>
-      ${passField('f-pass2', 'Confirm password', 'new-password')}
       ${preset ? `<input type="hidden" name="setupCode" value="${esc(preset)}">` : '<div class="si-field"><label for="f-code">Setup code</label><input class="si-input" id="f-code" name="setupCode" autocomplete="one-time-code" required spellcheck="false"><span class="si-help">Printed in the server console when it started.</span></div>'}
       ${remember}
       <button class="si-btn primary" type="submit">Create account</button>
       ${errorBox}
       <p class="si-fine">Your account and everything the app keeps stay on this computer. There’s no analytics or tracking. Data goes to an AI company only when you use that AI, under your own account with it. You can see, export or delete all of it under Privacy &amp; data.</p>
+      <details class="si-more"><summary>Moving from another computer?</summary><p>Create your account here first, then bring your data over from your Cloud Runner. RunFex shows you how once you’re in.</p></details>
     </form>`;
   } else if (a.view === 'verify') {
     main = `<form class="si-form" data-form="verify" autocomplete="off">
@@ -391,7 +389,7 @@ function renderAuth() {
     </form>`;
   }
   $('#root').innerHTML = `<div class="si">
-    <div class="si-shell">
+    <div class="si-shell${a.view === 'setup' ? ' wide' : ''}">
       <div class="si-brand"><div class="si-mark" aria-hidden="true">${ICON.brand}</div><div class="si-name">RunFex</div></div>
       <main class="si-main">${main}</main>
       <p class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</p>
@@ -542,6 +540,22 @@ function updateTabs() {
     return `<div class="wb-tab ${on ? 'on' : ''}" role="presentation"><a role="tab" aria-selected="${on}" href="#${k}" title="${esc(l.text)}">${l.icon}<span>${esc(l.text)}</span></a>
       <button class="wb-tab-x" data-action="close-tab" data-key="${esc(k)}" aria-label="Close ${esc(l.text)}" title="Close">${ICON.close}</button></div>`;
   }).join('');
+  fitTabs();
+}
+
+/** When tabs get too narrow to read, the ones in the background show only their icon (the title still names them). */
+function fitTabs() {
+  const el = $('#wb-tabs');
+  if (!el) return;
+  el.classList.remove('tight');
+  let tight = false;
+  for (const tab of el.querySelectorAll('.wb-tab:not(.on)')) {
+    const label = tab.querySelector('a > span:last-child');
+    const cut = label.scrollWidth > label.clientWidth;
+    tab.classList.toggle('cut', cut);
+    if (cut && label.clientWidth < 40) tight = true;
+  }
+  el.classList.toggle('tight', tight);
   el.querySelector('.wb-tab.on')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
@@ -579,7 +593,7 @@ const SHORTCUTS = [
   ['?', 'Show these shortcuts'],
 ];
 function openShortcuts() {
-  const keys = (k) => k.split(' or ').map((alt) => alt.split(' ').map((x) => `<kbd>${esc(x)}</kbd>`).join(' ')).join(' <span class="faint">or</span> ');
+  const keys = (k) => k.split(' or ').map((alt) => alt.split(' ').map((x) => (x === 'to' ? '<span class="faint">to</span>' : `<kbd>${esc(x)}</kbd>`)).join(' ')).join(' <span class="faint">or</span> ');
   openPanel('Keyboard shortcuts', `<dl class="shortcuts">${SHORTCUTS.map(([k, what]) => `<dt>${keys(k)}</dt><dd>${esc(what)}</dd>`).join('')}</dl>`, { center: true });
 }
 
@@ -589,6 +603,18 @@ function syncRecordText(t) {
   const ms = r.typical_ms == null ? null : r.typical_ms < 1000 ? `${r.typical_ms} ms` : `${(r.typical_ms / 1000).toFixed(1)} s`;
   const what = t.kind === 'local' ? 'checks' : 'syncs';
   return [r.of > 1 ? `${r.ok} of the last ${r.of} ${what} worked` : r.ok ? `Its last ${what.slice(0, -1)} worked` : `Its last ${what.slice(0, -1)} failed`, ms && `usually ${ms}`, r.last_fail_at && r.ok ? `last failed ${rel(r.last_fail_at)}` : null].filter(Boolean).join(' · ');
+}
+
+/** Whether that record is worth a colour: 'warn' when the last sync failed or fewer than 90% worked, else ''. */
+function syncRecordTone(t) {
+  const r = t.sync_record;
+  return r?.of && (t.status === 'error' || t.last_error || r.ok / r.of < 0.9) ? 'warn' : '';
+}
+
+/** The same as HTML, with only its count colored, and only when syncRecordTone says so. */
+function syncRecordHtml(t) {
+  const [count, ...rest] = syncRecordText(t).split(' · ');
+  return [syncRecordTone(t) ? `<span class="warn-text">${esc(count)}</span>` : esc(count), ...rest.map(esc)].join(' · ');
 }
 
 /** The explorer's Running and Up next sections. */
@@ -806,6 +832,13 @@ function accountLine(t) {
   return `${who}${a.plan ? ` · ${cap1(a.plan)} plan` : ''}`;
 }
 
+/** Whose account a signed-in app uses, without repeating that it's signed in: "you@example.com · Max plan". */
+function accountWho(t) {
+  const a = t.kind === 'local' && t.status !== 'missing' && t.status !== 'signin' ? t.account : null;
+  if (!a) return null;
+  return [a.email ?? a.user ?? (a.method && `with ${a.method}`), a.plan && `${cap1(a.plan)} plan`].filter(Boolean).join(' · ') || null;
+}
+
 function capShort(key, level) {
   if (key === 'limits' && level === 'manual') return 'Your budget';
   return CAP_SHORT[level] ?? level;
@@ -915,8 +948,8 @@ function taskRow(t, { compact = false } = {}) {
     <div class="row-main">
       <div class="row-title">${t.pinned ? `<span class="row-pin" role="img" aria-label="Pinned" title="Pinned">${ICON.pin}</span>` : ''}${esc(t.name)}</div>
       <div class="row-sub">${esc(t.tool_name)}${kind ? ` · ${kind}` : ''} · ${esc(taskWhen(t))}${t.step && (t.status === 'running' || t.status === 'queued') ? ` · ${esc(t.step)}` : ''}${t.changes?.files ? ` · ${plural(t.changes.files, 'file')} changed${t.changes.put_back ? (t.changes.put_back >= t.changes.files ? ', all put back' : `, ${t.changes.put_back} put back`) : ''}` : ''}${tags}${ratedMark(t.rated)}</div>
-      ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span></div>` : ''}
-      ${compact && session ? '' : etaLine(t)}
+      ${prog ? `<div class="row-progress"><div>${bar(t.progress, t.stalled ? 'err' : 'info', true)}</div><span class="num">${Math.round(t.progress)}%</span>${compact ? '' : etaLine(t)}</div>` : ''}
+      ${compact ? (session ? '' : etaLine(t)) : prog ? '' : etaLine(t)}
       ${t.note && !compact ? `<div class="row-sub row-note">${ICON.note}<span class="ellipsis">${esc(t.note.split('\n')[0])}</span></div>` : ''}
       ${t.status === 'failed' && t.error && !compact ? `<div class="row-sub err-text">${esc(t.error)}</div>` : ''}
       ${!compact && S.page === 'tasks' && S.taskFilter === 'notgood' && t.rated?.down ? `<div class="row-sub row-why">${ICON.thumb}${t.rated.why?.length ? esc(t.rated.why.map((x) => RATE_REASONS[x] ?? x).join(' · ')) : 'No reason given'}</div>` : ''}
@@ -1005,7 +1038,7 @@ function hero(d) {
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Working late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const ask = d.demo
-    ? `<p class="hero-note">The assistant works with your real data. Exit demo to ask it something.</p>${d.team?.lineup ? `<div class="lineup-label">AI team lineup</div>${lineupStrip(d.team.lineup)}` : ''}`
+    ? `<p class="hero-note">The assistant works with your real data. Exit demo to ask it something.</p>${d.team?.lineup ? `<div class="hero-team"><span class="lineup-label">AI team</span>${lineupStrip(d.team.lineup)}</div>` : ''}`
     : !e
       ? connectPrompt(d)
       : heroCommand(d);
@@ -1357,32 +1390,23 @@ const VIEWS = {
     const work = running.filter((t) => t.kind !== 'session');
     const stalled = work.filter((t) => t.stalled).length;
     const nextEta = work.map((t) => t.eta_at && !t.overdue && Date.parse(t.eta_at)).filter(Boolean).sort((a, b) => a - b)[0];
-    const runningSub = stalled ? `${stalled} may be stuck` : nextEta ? `Next one done ${rel(new Date(nextEta).toISOString())}` : s.sessions_running ? `${plural(s.sessions_running, 'live session')} · ${s.queued} queued` : `${s.queued} queued · ${s.scheduled} scheduled`;
+    const runningSub = stalled ? `${stalled} may be stuck` : nextEta ? `Next done ${rel(new Date(nextEta).toISOString())}` : s.sessions_running ? `${s.sessions_running} live · ${s.queued} queued` : `${s.queued} queued · ${s.scheduled} scheduled`;
 
     return `<div class="dash">
       ${hero(d)}
       <div class="tiles a-tiles">
         ${tile('Running now', s.running, runningSub, { cls: stalled ? 'warn' : s.running ? 'info' : '', icon: 'play' })}
-        ${tile('Tokens today', fmtNum(s.tokens_today), 'From tools that report tokens', { icon: 'bolt', trend: dailyTotal(d, 'tokens') })}
-        ${tile('Spend this month', fmtUsd(s.cost_mtd), ceilPct != null ? `${Math.round(ceilPct)}% of ${fmtUsd(s.ceiling_usd)} ceiling` : reportingCost(s.tools_reporting_cost), { cls: ceilPct == null ? '' : barCls(ceilPct, warnAt), trend: dailyTotal(d, 'cost'), na: 'No cost data' })}
-        ${tile('Completed today', s.completed_today, 'Tasks your tools reported', { icon: 'check' })}
-        ${tile('Failed today', s.failed_today, s.failed_today ? 'Open Tasks to see why' : 'Nothing has failed', { cls: s.failed_today ? 'err' : '', icon: 'x' })}
+        ${tile('Tokens today', fmtNum(s.tokens_today), 'Where reported', { icon: 'bolt', trend: dailyTotal(d, 'tokens') })}
+        ${tile('Spend this month', fmtUsd(s.cost_mtd), ceilPct != null ? `${Math.round(ceilPct)}% of ${fmtUsd(s.ceiling_usd)}` : reportingCost(s.tools_reporting_cost), { cls: ceilPct == null ? '' : barCls(ceilPct, warnAt), trend: dailyTotal(d, 'cost'), na: 'No cost data' })}
+        ${tile('Completed today', s.completed_today, 'By your tools', { icon: 'check' })}
+        ${tile('Failed today', s.failed_today, s.failed_today ? 'Details in Tasks' : 'Nothing has failed', { cls: s.failed_today ? 'err' : '', icon: 'x' })}
         ${tile('Tools connected', s.connected, s.needs_attention ? `${s.needs_attention} ${s.needs_attention === 1 ? 'needs' : 'need'} attention` : `${s.active} active now`, { cls: s.needs_attention ? 'warn' : '', icon: 'tools' })}
       </div>
 
+      <div class="dash-col a-main">
       <section class="card a-running">
         <div class="card-head"><h3>Running now</h3><a class="aside" href="#tasks">All tasks ${ICON.chevron}</a></div>
         ${running.length ? `<div class="rows">${running.slice(0, 6).map((t) => taskRow(t, { compact: true })).join('')}</div>` : emptyBlock('Nothing is running', 'Tasks and live sessions show up here as they happen.')}
-      </section>
-
-      <section class="card summary a-summary">
-        <div class="card-head">${ICON.spark}<h3>Daily summary</h3></div>
-        <p>${esc(sm?.text ?? 'No summary yet. It is generated after the first sync, or you can generate one now.')}</p>
-        <div class="meta">
-          ${sm ? `<span>${esc(smSource)} · ${esc(rel(sm.generated_at))}</span>` : ''}
-          ${sm?.error ? `<span class="warn-text">${esc(sm.error)}</span>` : ''}
-          ${!d.demo ? '<button class="btn small ghost" data-action="refresh-summary">Regenerate</button>' : ''}
-        </div>
       </section>
 
       <section class="card a-tools">
@@ -1395,19 +1419,22 @@ const VIEWS = {
             <div class="row-end"><span class="num">${esc(fig)}</span>${pill(st.cls, st.label)}</div></a>`;
         }).join('')}</div>
       </section>
+      </div>
+
+      <div class="dash-col a-side">
+      <section class="card summary a-summary">
+        <div class="card-head">${ICON.spark}<h3>Daily summary</h3></div>
+        <p>${esc(sm?.text ?? 'No summary yet. It is generated after the first sync, or you can generate one now.')}</p>
+        <div class="meta">
+          ${sm ? `<span>${esc(smSource)} · ${esc(rel(sm.generated_at))}</span>` : ''}
+          ${sm?.error ? `<span class="warn-text">${esc(sm.error)}</span>` : ''}
+          ${!d.demo ? '<button class="btn small ghost" data-action="refresh-summary">Regenerate</button>' : ''}
+        </div>
+      </section>
 
       <section class="card a-upcoming">
         <div class="card-head"><h3>Up next</h3><a class="aside" href="#automations">Automations ${ICON.chevron}</a></div>
         ${upNext(d)}
-      </section>
-
-      <section class="card a-limits">
-        <div class="card-head"><h3>Budgets and limits</h3><a class="aside" href="#usage">Usage ${ICON.chevron}</a></div>
-        ${s.ceiling_usd ? `<div class="meter"><div class="meter-top"><span>All tools this month</span><b>${or(fmtUsd(s.cost_mtd), 'No cost data')} / ${esc(fmtUsd(s.ceiling_usd))}</b></div>${bar(ceilPct ?? 0, barCls(ceilPct ?? 0, warnAt))}</div>` : ''}
-        ${budgeted.map((t) => `<div class="meter"><div class="meter-top"><span>${esc(t.name)}</span><b>${t.budget_pct == null ? '<span class="faint">No cost data</span>' : `${esc(fmtUsd(t.cost_mtd))} / ${esc(fmtUsd(t.budget_usd))}`}</b></div>${bar(t.budget_pct ?? 0, barCls(t.budget_pct ?? 0, warnAt))}</div>`).join('')}
-        ${limited.map((t) => `<div class="limit-group"><div class="limit-name">${logo(t, 'xs')}${esc(t.name)} plan limits</div>${limitMeters(t)}</div>`).join('')}
-        ${!budgeted.length && !s.ceiling_usd && !limited.length ? emptyBlock('No budgets set', 'Set a monthly budget on a tool, or a ceiling in Settings, to track limits here.') : ''}
-        <p class="fine">Claude.ai and ChatGPT plan limits aren’t available through their APIs. Codex’s limits appear here when Codex reports them in its logs.</p>
       </section>
 
       <section class="card a-activity">
@@ -1417,12 +1444,22 @@ const VIEWS = {
           return `<div class="row"><div class="status-ico s-${sev}">${ICON[SEVERITY_ICON[sev]]}</div><div class="row-main"><div class="row-sub strong">${esc(e.message)}</div></div><div class="row-time">${esc(rel(e.created_at))}</div></div>`;
         }).join('')}</div>` : emptyBlock('No activity yet', 'Syncs, task updates and connection changes are listed here.')}
       </section>
+      </div>
+
+      <section class="card a-limits">
+        <div class="card-head"><h3>Budgets and limits</h3><a class="aside" href="#usage">Usage ${ICON.chevron}</a></div>
+        <div class="limits-grid">${s.ceiling_usd || budgeted.length ? `<div class="limit-budgets">${s.ceiling_usd ? `<div class="meter"><div class="meter-top"><span>All tools this month</span><b>${or(fmtUsd(s.cost_mtd), 'No cost data')} / ${esc(fmtUsd(s.ceiling_usd))}</b></div>${bar(ceilPct ?? 0, barCls(ceilPct ?? 0, warnAt))}</div>` : ''}
+        ${budgeted.map((t) => `<div class="meter"><div class="meter-top"><span>${esc(t.name)}</span><b>${t.budget_pct == null ? '<span class="faint">No cost data</span>' : `${esc(fmtUsd(t.cost_mtd))} / ${esc(fmtUsd(t.budget_usd))}`}</b></div>${bar(t.budget_pct ?? 0, barCls(t.budget_pct ?? 0, warnAt))}</div>`).join('')}</div>` : ''}
+        ${limited.map((t) => `<div class="limit-group"><div class="limit-name">${logo(t, 'xs')}${esc(t.name)} plan limits</div>${limitMeters(t)}</div>`).join('')}</div>
+        ${!budgeted.length && !s.ceiling_usd && !limited.length ? emptyBlock('No budgets set', 'Set a monthly budget on a tool, or a ceiling in Settings, to track limits here.') : ''}
+        <p class="fine">Claude.ai and ChatGPT plan limits aren’t available through their APIs. Codex’s limits appear here when Codex reports them in its logs.</p>
+      </section>
     </div>`;
   },
 
   assistant() {
     const d = S.data;
-    if (d.demo) return `<div class="card">${emptyBlock('The assistant works with your real data', 'Exit demo to chat about your tools and tasks.', '<button class="btn" data-action="toggle-demo">Exit demo</button>')}</div>`;
+    if (d.demo) return `<div class="assistant-demo">${emptyBlock('The assistant works with your real data', 'Exit demo to chat about your tools and tasks.', '<button class="btn" data-action="toggle-demo">Exit demo</button>')}</div>`;
     if (!d.engine) return assistantSetup(d);
     return `<div class="chat-page">${chatBody(d)}</div>`;
   },
@@ -1432,32 +1469,32 @@ const VIEWS = {
     const warnAt = d.settings.usage_warn_pct;
     const card = (t) => {
       const st = toolStatus(t);
+      // The pill has the status, so this line is only for what it can't say: the error itself, or the work under way.
       const activity = t.last_error
         ? `<span class="dotx err"></span><span class="err-text">${esc(t.last_error)}</span>`
-        : t.current_activity
-          ? `<span class="dotx on"></span><span>Running: ${esc(t.current_activity)}</span>`
-          : `<span class="dotx"></span><span>${esc(accountLine(t) ?? (t.active ? 'Recently active' : 'Idle'))}</span>`;
+        : t.current_activity ? `<span class="dotx on"></span><span>Running: ${esc(t.current_activity)}</span>` : '';
+      const who = t.kind === 'local' ? `${t.vendor} · ${accountWho(t) ?? 'Your account'}` : t.status === 'tracked' ? t.vendor : `${KIND_LABEL[t.kind] ?? t.adapter_name} · ${t.vendor}`;
+      const record = t.sync_record ? syncRecordText(t) : '';
       const last = t.last_activity_at ? `Active ${rel(t.last_activity_at)}` : t.last_usage_day ? `Last usage ${shortDay(t.last_usage_day)}` : 'No activity yet';
       return `<a class="card tool" href="#tool-${t.id}">
         <div class="tool-head">${logo(t)}
-          <div class="min0" title="${esc(`${t.name} · ${KIND_LABEL[t.kind] ?? t.adapter_name} · ${t.vendor}`)}"><div class="tool-name">${esc(t.name)}</div><div class="tool-kind">${esc(KIND_LABEL[t.kind] ?? t.adapter_name)} · ${esc(t.vendor)}</div></div>
+          <div class="min0" title="${esc(`${t.name} · ${KIND_LABEL[t.kind] ?? t.adapter_name} · ${t.vendor}${accountWho(t) ? ` · ${accountWho(t)}` : ''}`)}"><div class="tool-name">${esc(t.name)}</div><div class="tool-kind">${esc(who)}</div></div>
           ${pill(st.cls, st.label)}</div>
         <dl class="kv">
           <div><dt>Tokens this month</dt><dd class="${t.tokens_mtd == null ? 'na' : ''}">${or(fmtNum(t.tokens_mtd))}</dd></div>
           <div><dt>Spend this month</dt><dd class="${t.cost_mtd == null ? 'na' : ''}">${or(fmtUsd(t.cost_mtd), t.kind === 'local' ? 'Included in plan' : 'Not available')}</dd></div>
         </dl>
         ${t.budget_usd ? `<div class="meter flat"><div class="meter-top"><span class="muted">Monthly budget</span><b>${t.budget_pct == null ? '<span class="faint">No cost data</span>' : `${esc(fmtPct(t.budget_pct))} of ${esc(fmtUsd(t.budget_usd))}`}</b></div>${bar(t.budget_pct ?? 0, barCls(t.budget_pct ?? 0, warnAt))}</div>` : ''}
-        <div class="tool-activity">${activity}</div>
-        ${t.sync_record ? `<div class="tool-conn small ${t.sync_record.ok < t.sync_record.of ? 'warn-text' : 'faint'}" title="${esc(syncRecordText(t))}">${ICON.refresh}<span>${esc(syncRecordText(t))}</span></div>` : ''}
-        <div class="tool-foot"><span>${esc(last)}</span><span class="go">Open ${ICON.chevron}</span></div>
+        ${activity ? `<div class="tool-activity">${activity}</div>` : ''}
+        <div class="tool-foot"><span class="tool-last"${record ? ` title="${esc(record)}"` : ''}>${esc(last)}${record ? ` · <span class="${syncRecordTone(t) ? 'warn-text' : ''}">${esc(record.split(' · ')[0])}</span>` : ''}</span><span class="go">${ICON.chevron}</span></div>
       </a>`;
     };
     return `<div class="page-head"><div><h2>AI Tools</h2><p>${plural(d.tools.length, 'tool')} · each card shows what that connection can actually see.</p></div>
       <button class="btn primary" data-action="add-tool" ${d.demo ? 'disabled title="Demo data is read-only"' : ''}>${ICON.plus}Connect a tool</button></div>
       ${d.tools.length ? `<div class="tools-grid">${d.tools.map(card).join('')}</div>` : `<div class="card">${emptyBlock('No tools yet', 'Connect one to start tracking it.', '<button class="btn primary" data-action="add-tool">Connect a tool</button>')}</div>`}
-      <div class="card"><div class="card-head"><h3>What the labels mean</h3></div>
+      <details class="tools-key"><summary>${ICON.chevron}What the labels mean</summary>
         <dl class="detail-grid">${Object.entries(CAP_SHORT).map(([k, v]) => `<dt>${esc(v)}</dt><dd>${esc(CAP_LONG[k])}</dd>`).join('')}<dt>Your budget</dt><dd>A monthly dollar budget you set. Provider plan limits are not read.</dd></dl>
-      </div>`;
+      </details>`;
   },
 
   tool() {
@@ -1471,7 +1508,7 @@ const VIEWS = {
     const waiting = t.cli ? S.waiting[t.adapter] : null;
     const tasks = d.tasks.filter((x) => x.integration_id === t.id);
     const series = d.usage.series.find((x) => x.id === t.id);
-    const acct = accountLine(t);
+    const acct = accountWho(t);
 
     const actions = [];
     if (!demo && engine?.ready) actions.push(`<button class="btn primary" data-action="chat-with" data-engine="${engine.id}">${ICON.chat}Chat with ${esc(engine.label)}</button>`);
@@ -1518,11 +1555,11 @@ const VIEWS = {
         ${tile('Tokens this month', fmtNum(t.tokens_mtd), t.input_tokens_mtd != null ? `${fmtNum(t.input_tokens_mtd)} in · ${fmtNum(t.output_tokens_mtd)} out, plus cache` : 'Input, output and cache', { icon: 'bolt' })}
         ${tile('Tokens today', fmtNum(t.tokens_today), 'UTC day', { trend: series?.tokens.slice(-14) })}
         ${tile('Requests this month', t.requests_mtd?.toLocaleString() ?? null, t.kind === 'local' ? 'Model responses in its logs' : 'Where the tool reports them')}
-        ${tile('Spend this month', fmtUsd(t.cost_mtd), t.budget_usd ? `Budget ${fmtUsd(t.budget_usd)}` : t.kind === 'local' ? 'Plan usage isn’t priced per token' : 'No budget set', { na: t.kind === 'local' ? 'Included in plan' : 'Not reported', cls: t.budget_pct == null ? '' : barCls(t.budget_pct, warnAt) })}
+        ${tile('Spend this month', fmtUsd(t.cost_mtd), t.budget_usd ? `Budget ${fmtUsd(t.budget_usd)}${t.budget_pct != null ? ` · ${fmtPct(t.budget_pct)} used` : ''}` : t.kind === 'local' ? 'Plan usage isn’t priced per token' : 'No budget set', { na: t.kind === 'local' ? 'Included in plan' : 'Not reported', cls: t.budget_pct == null ? '' : barCls(t.budget_pct, warnAt) })}
         ${tile(t.kind === 'local' ? 'Live sessions' : 'Running tasks', t.kind === 'local' ? t.sessions_running : tasks.filter((x) => x.status === 'running').length, t.last_activity_at ? `Last active ${rel(t.last_activity_at)}` : 'No activity yet', { icon: 'play' })}
       </div>
 
-      <div class="grid-2">
+      <div class="${(engine?.ready && !demo) || t.limits ? 'grid-2' : t.can_sync ? 'tool-split' : 'tool-solo'}">
         <section class="card">
           <div class="card-head"><h3>Daily tokens</h3><span class="aside">Last 30 days</span></div>
           ${series ? '<div class="chart"><canvas id="ch-tool" aria-label="Daily tokens"></canvas></div>' : emptyBlock('No usage yet', t.kind === 'local' ? `Usage appears after ${t.adapter_name} has been used on this computer.` : 'Charts fill in once usage is reported.')}
@@ -1532,13 +1569,12 @@ const VIEWS = {
           <p class="muted small">Ask about your tools and tasks, or hand it work. It runs with ${esc(engine.via)} and can use this app’s functions.</p>
           <form class="command compact" data-form="ask-tool" data-engine="${engine.id}"><input class="command-input" name="text" placeholder="e.g. Draft a summary of this week’s usage" autocomplete="off" maxlength="8000" aria-label="Ask ${esc(engine.label)}"><button class="btn primary" type="submit">${ICON.send}</button></form>
           <div class="chips">${['What did I use this for today?', 'Am I close to any limits?', 'Start a task: write a weekly usage report'].map((p) => `<button class="chip" data-action="ask-tool" data-engine="${engine.id}" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}</div>
-        </section>` : t.limits ? `<section class="card"><div class="card-head"><h3>Plan limits</h3></div>${limitMeters(t)}</section>` : `<section class="card"><div class="card-head"><h3>This month</h3></div><dl class="detail-grid">
-          <dt>Spend</dt><dd>${or(fmtUsd(t.cost_mtd), t.kind === 'local' ? 'Included in plan' : 'Not available')}</dd>
-          <dt>Budget</dt><dd>${t.budget_usd ? `${esc(fmtUsd(t.budget_usd))}${t.budget_pct != null ? ` · ${esc(fmtPct(t.budget_pct))} used` : ''}` : '<span class="faint">Not set</span>'}</dd>
-          ${t.can_sync ? `<dt>Last ${t.kind === 'local' ? 'check' : 'sync'}</dt><dd>${or(t.last_sync_at && when(t.last_sync_at), 'Not yet')}</dd>` : ''}
-          ${t.sync_record ? `<dt>Connection</dt><dd>${esc(syncRecordText(t))}</dd>` : ''}
-          ${t.data_refreshed_at && t.kind === 'api' ? `<dt>Data complete to</dt><dd>${esc(when(t.data_refreshed_at))}</dd>` : ''}
-        </dl></section>`}
+        </section>` : t.limits ? `<section class="card"><div class="card-head"><h3>Plan limits</h3></div>${limitMeters(t)}</section>` : t.can_sync ? `<section class="card"><div class="card-head"><h3>Connection</h3></div><dl class="fact-rows">
+          <div><dt>Last ${t.kind === 'local' ? 'check' : 'sync'}</dt><dd>${or(t.last_sync_at && when(t.last_sync_at), 'Not yet')}</dd></div>
+          ${t.sync_record ? syncRecordText(t).split(' · ').map((x, i) => `<div><dt>${i === 0 ? 'Record' : x.startsWith('usually') ? 'Usual time' : 'Last failed'}</dt><dd class="${!i && syncRecordTone(t) ? 'warn-text' : ''}">${esc(i ? x.replace(/^(usually|last failed) /, '') : x)}</dd></div>`).join('') : ''}
+          ${t.data_refreshed_at && t.kind === 'api' ? `<div><dt>Data complete to</dt><dd>${esc(when(t.data_refreshed_at))}</dd></div>` : ''}
+          <div><dt>Budget</dt><dd>${t.budget_usd ? `${esc(fmtUsd(t.budget_usd))}${t.budget_pct != null ? ` · ${esc(fmtPct(t.budget_pct))} used` : ''}` : '<span class="faint">Not set</span>'}</dd></div>
+        </dl></section>` : ''}
       </div>
       ${engine?.ready && t.limits && !demo ? `<section class="card"><div class="card-head"><h3>Plan limits</h3></div>${limitMeters(t)}</section>` : ''}
       ${toolRatingsCard(engine)}
@@ -1581,7 +1617,7 @@ const VIEWS = {
       <div class="tiles tiles-5">
         ${tile('Spend this month', fmtUsd(s.cost_mtd), reportingCost(s.tools_reporting_cost), { na: 'No cost data' })}
         ${tile('Tokens this month', fmtNum(s.tokens_mtd), 'Input, output and cache', { trend: dailyTotal(d, 'tokens', 30) })}
-        ${tile('Requests this month', s.requests_mtd?.toLocaleString() ?? null, 'Where the tool reports them')}
+        ${tile('Requests this month', s.requests_mtd?.toLocaleString() ?? null, 'Where tools report them')}
         ${tile('At this pace', paceOf(s.cost_mtd)?.projected == null ? null : fmtUsd(paceOf(s.cost_mtd).projected), paceText(s, d.tools), { na: paceOf(s.cost_mtd) ? 'Too early to tell' : 'No cost data', cls: paceCls(s, warnAt) })}
         ${tile('Ceiling used', ceilPct == null ? null : fmtPct(ceilPct), s.ceiling_usd ? `Of ${fmtUsd(s.ceiling_usd)} this month` : 'Set a ceiling in Settings', { cls: ceilPct == null ? '' : barCls(ceilPct, warnAt), na: s.ceiling_usd ? 'No cost data' : 'No ceiling' })}
       </div>
@@ -1597,7 +1633,7 @@ const VIEWS = {
       <section class="card"><div class="card-head"><h3>By model</h3><span class="aside">This month</span></div>
         ${models ? `<div class="table-wrap"><table><thead><tr><th>Model</th><th class="r">Tokens</th><th class="r">Spend</th><th class="r">Requests</th></tr></thead><tbody>${models}</tbody></table></div>` : emptyBlock('No model data', 'Per-model figures come from API tools and AI apps on this computer.')}
         <p class="fine">OpenAI reports cost per day without a model split, so its models show tokens but no spend.</p></section>
-      ${synced.length ? `<section class="card"><div class="card-head"><h3>Data freshness</h3></div><div class="rows">${synced.map((t) => `<div class="row">${logo(t, 'xs')}<div class="row-main"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${t.last_sync_at ? `${t.kind === 'local' ? 'Logs read' : 'Synced'} ${esc(rel(t.last_sync_at))}` : 'Not synced yet'}${t.sync_record ? ` · <span class="${t.sync_record.ok < t.sync_record.of ? 'warn-text' : ''}">${esc(syncRecordText(t))}</span>` : ''}${t.data_refreshed_at && t.kind === 'api' ? ` · provider data complete up to ${esc(when(t.data_refreshed_at))}` : ''}</div></div>${pill(toolStatus(t).cls, toolStatus(t).label)}</div>`).join('')}</div>
+      ${synced.length ? `<section class="card"><div class="card-head"><h3>Data freshness</h3></div><div class="rows">${synced.map((t) => `<div class="row">${logo(t, 'xs')}<div class="row-main"><div class="row-title">${esc(t.name)}</div><div class="row-sub">${t.last_sync_at ? `${t.kind === 'local' ? 'Logs read' : 'Synced'} ${esc(rel(t.last_sync_at))}` : 'Not synced yet'}${t.sync_record ? ` · ${syncRecordHtml(t)}` : ''}${t.data_refreshed_at && t.kind === 'api' ? ` · provider data complete up to ${esc(when(t.data_refreshed_at))}` : ''}</div></div>${pill(toolStatus(t).cls, toolStatus(t).label)}</div>`).join('')}</div>
         <p class="fine">Anthropic usually publishes usage within 4 hours (up to 24). OpenAI cost data is daily. Apps on this computer are read every 2 minutes.</p></section>` : ''}`;
   },
 
@@ -1705,14 +1741,16 @@ const VIEWS = {
         ${tile('Requests this month', t.requests_mtd?.toLocaleString() ?? null, 'Where tools report them')}
         ${tile('AI runs this month', t.runs_mtd, t.success_pct == null ? 'Tasks your AIs ran here' : `${pct(t.success_pct)} finished successfully`)}
         ${tile('AI team tasks', t.team_runs, t.team_median_ms == null ? 'Last 30 days' : `Usually take ${dur(t.team_median_ms)}`)}
-        ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'No usage yet', { na: 'No usage yet' })}
+        ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'In tokens', { na: 'No usage yet' })}
       </div>
       ${st.week ? weekCard(st.week) : ''}
-      ${activityCard(st.activity)}
-      ${tagCard(st.tags)}
+      <div class="stats-pair">
+        ${activityCard(st.activity)}
+        <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
+      </div>
       <div class="stats-top">
         <section class="card"><div class="card-head"><h3>Tokens per day</h3>${hasDaily ? '<div class="legend-inline" aria-hidden="true"><span><i></i>Tokens</span><span><i class="line"></i>7-day average</span></div>' : ''}</div>${daily}</section>
-        <section class="card"><div class="card-head"><h3>Share of tokens</h3><span class="aside">This month</span></div>${share}</section>
+        ${tagCard(st.tags)}
       </div>
       <section class="card"><div class="card-head"><h3>How your AIs perform</h3><span class="aside">Last 30 days</span></div>
         ${perfRows ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>AI</th><th class="r">Runs</th><th>Succeeded</th><th class="r">Typical time</th><th class="r" title="How often the first review approved what this AI built">Work approved</th><th class="r" title="How often this AI approved the work it reviewed">Approvals given</th><th class="r" title="Good and Not good you gave its results, its parts in AI teams, its Ask all answers and its chat replies">You rated</th></tr></thead><tbody>${perfRows}</tbody></table></div>
@@ -1728,10 +1766,10 @@ const VIEWS = {
     const d = S.data;
     const { groups, labels } = taskGroups(d);
     const canRun = !d.demo && d.engine;
-    return `<div class="page-head"><div><h2>Tasks</h2><p>What your agents and apps report, live sessions from AI apps on this computer, and work the assistant and the AI team do here.</p></div>
-      <div class="form-actions"><a class="btn ghost" href="#automations">${ICON.repeat}Automations</a>${canRun ? `<button class="btn" data-action="new-claude-task">${ICON.spark}New assistant task</button><button class="btn primary" data-action="new-team-task">${ICON.team}New AI team task</button>` : ''}</div></div>
+    return `<div class="page-head"><div><h2>Tasks</h2><p>Tasks your AIs report, live sessions, and work you start here.</p></div>
+      <div class="form-actions"><a class="btn${canRun ? ' ghost' : ''}" href="#automations">${ICON.repeat}Automations</a>${canRun ? `<button class="btn" data-action="new-claude-task">${ICON.spark}New assistant task</button><button class="btn primary" data-action="new-team-task">${ICON.team}New AI team task</button>` : ''}</div></div>
       <div class="task-tools">
-        <div class="chips" role="group" aria-label="Filter tasks">${Object.keys(groups).map((k) => `<button class="chip" data-action="task-filter" data-filter="${k}" aria-pressed="${S.taskFilter === k}">${labels[k]} <span class="n num">${groups[k].length}</span></button>`).join('')}</div>
+        <div class="chips" role="group" aria-label="Filter tasks">${Object.keys(groups).map((k) => `<button class="chip" data-action="task-filter" data-filter="${k}" aria-pressed="${S.taskFilter === k}">${labels[k]}${groups[k].length ? ` <span class="n num">${groups[k].length}</span>` : ''}</button>`).join('')}</div>
         <input class="input task-search" id="task-search" type="search" placeholder="Search tasks" value="${esc(S.taskQuery ?? '')}" aria-label="Search tasks" autocomplete="off">
         ${d.demo || !d.tasks.length ? '' : `<button class="btn ghost" data-action="task-select" aria-pressed="${Boolean(S.selecting)}">${ICON.check}${S.selecting ? 'Done selecting' : 'Select'}</button>`}
       </div>
@@ -1757,7 +1795,7 @@ const VIEWS = {
 
   projects() {
     const d = S.data;
-    const head = `<div class="page-head"><div><h2>Projects</h2><p>The folders your AI apps worked in recently, from the sessions listed on Tasks and the tasks RunFex ran in a folder. Resume a session to pick it up where it left off.</p></div></div>`;
+    const head = `<div class="page-head"><div><h2>Projects</h2><p>Folders your AI apps and RunFex tasks worked in recently. Resume a session to pick it up where it left off.</p></div></div>`;
     // Loaded for the current mode: the demo has sample projects, so it never shows your real folders.
     if (!S.projects || S.projects.demo !== Boolean(d.demo)) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
     return `${head}<div class="task-tools"><input class="input task-search" id="project-search" type="search" placeholder="Search projects and sessions" value="${esc(S.projectQuery ?? '')}" aria-label="Search projects and sessions" autocomplete="off"></div>
@@ -1774,20 +1812,20 @@ const VIEWS = {
     const paused = Boolean(d.automations_paused);
     const firstNext = timed.filter((a) => a.next_run_at).sort((a, b) => a.next_run_at.localeCompare(b.next_run_at))[0]?.next_run_at;
     const ideas = AUTO_TEMPLATES.map((t, i) => ({ t, i })).filter(({ t }) => !list.some((a) => a.name === t.name));
-    return `<div class="page-head"><div><h2>Automations</h2><p>Prompts that run on a schedule, once at a time you pick, or whenever you start them. Each run goes to the AI best suited to it, shows up in Tasks with live progress, and alerts you when it finishes.</p></div>
+    return `<div class="page-head"><div><h2>Automations</h2><p>Prompts that run on a schedule, once, or when you start them. Runs show in Tasks and alert you when done.</p></div>
       <div class="form-actions">${canEdit && timed.length ? `<button class="btn" data-action="pause-automations" aria-pressed="${paused}">${paused ? `${ICON.play}Resume all` : `${ICON.pause}Pause all`}</button>` : ''}
       ${canEdit ? `<button class="btn primary" data-action="new-automation">${ICON.plus}New automation</button>` : ''}</div></div>
       ${!d.demo && !d.engine ? '<div class="callout warn">Connect an AI app or add a Claude API key first. Automations need one to run.</div>' : ''}
       ${paused ? `<div class="callout warn auto-paused">${ICON.pause}<span class="grow"><b>Automations are paused.</b> Nothing runs on a schedule until you resume them; runs that come due meanwhile are skipped. Saved prompts and Run now still work.</span>${canEdit ? '<button class="btn small" data-action="pause-automations">Resume all</button>' : ''}</div>` : ''}
       ${list.length ? `<p class="auto-summary">${[timed.length ? `${plural(timed.length, 'scheduled automation')} · ${paused ? 'all paused' : `${on} on`}${on && !paused ? ` · next run ${esc(rel(firstNext) ?? 'not scheduled')}` : ''}` : '', saved ? plural(saved, 'saved prompt') : ''].filter(Boolean).join(' · ')}</p>
-        <div class="autos">${list.map(autoCard).join('')}</div>` : ''}
+        <section class="card autos">${list.map(autoCard).join('')}</section>` : ''}
       ${ideas.length ? `<section class="card">
         <div class="card-head"><h3>${list.length ? 'More ideas' : 'Start from an idea'}</h3><span class="aside">Edit any of them before saving</span></div>
         <div class="auto-ideas">${ideas.map(({ t, i }) => `<button class="auto-idea" data-action="new-automation" data-template="${i}" ${canEdit ? '' : 'disabled'}>
           <span class="auto-ico sm">${ICON[t.mode === 'team' ? 'team' : t.mode === 'compare' ? 'chat' : 'repeat']}</span>
           <span class="min0"><b>${esc(t.name)}</b><span class="faint small block">${esc(scheduleText(t.schedule))} · ${esc(MODE_LABEL[t.mode])}</span></span></button>`).join('')}</div>
       </section>` : ''}
-      <p class="fine">Times are this computer’s local time. Automations run while RunFex is open or in the tray. A run that was due while the app was closed is skipped rather than run late.</p>`;
+      <p class="fine">Each run goes to the AI best suited to it. Times are this computer’s local time. Automations run while RunFex is open or in the tray. A run that was due while the app was closed is skipped rather than run late.</p>`;
   },
 
   notifications() {
@@ -1802,7 +1840,7 @@ const VIEWS = {
       ? `<div class="callout warn inline del-confirm" role="group" aria-label="Clear read alerts"><span class="grow">Clear ${plural(read, 'read alert')} from this list? Unread ones stay.</span><button class="btn small danger" data-action="clear-read-alerts">Clear</button><button class="btn small ghost" data-action="clear-read-cancel">Keep</button></div>`
       : `${d.unread ? '<button class="btn" data-action="read-all">Mark all as read</button>' : ''}${read ? `<button class="btn ghost" data-action="clear-read-ask">${ICON.trash}Clear read</button>` : ''}`;
     const snoozed = d.snoozed && !d.demo ? ` · ${plural(d.snoozed, 'snoozed alert')} <button class="link" data-action="wake-alerts">Bring back now</button>` : '';
-    return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'}${snoozed} · choose which alerts you get in Settings.</p></div>
+    return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'}${snoozed} · choose which alerts you get in <button class="link" data-action="jump-to" data-to="set-alerts">Settings</button>.</p></div>
       <div class="form-actions">${d.notifications.length ? `<button class="btn ghost" data-action="alerts-csv" title="Save every alert here as a spreadsheet file">${ICON.download}CSV</button>` : ''}${actions}</div></div>
       ${seg ? `<div class="task-tools">${seg}</div>` : ''}
       <section class="card">${list.length ? byDay(list, (n) => n.created_at).map(([day, items]) => `<h3 class="day-head">${esc(day)}</h3><div class="rows">${items.map((n) => notifRow(n, d.demo)).join('')}</div>`).join('')
@@ -1810,12 +1848,10 @@ const VIEWS = {
   },
 
   map() {
-    const d = S.data;
-    const tools = d.tools.filter((t) => t.kind !== 'builtin');
-    return `<div class="page-head"><div><h2>Map</h2><p>Your command center and the AI tools around it, grouped by company, with the routes your requests take.</p></div>
-        <div class="form-actions"><button class="btn" data-action="add-tool">${ICON.plus}Connect a tool</button></div></div>
+    return `<div class="page-head"><div><h2>Map</h2><p>Your AI tools by company, and the routes your requests take.</p></div>
+        <div class="form-actions" id="map-add" hidden><button class="btn" data-action="add-tool">${ICON.plus}Connect a tool</button></div></div>
       <div class="map" id="map" tabindex="0" aria-label="AI map. Arrow keys move it, plus and minus zoom, 0 shows everything, Tab moves between places."></div>
-      <details class="map-list card" ${tools.length ? '' : 'hidden'}><summary>${ICON.tasks}<span>Every place as a list</span></summary><div id="map-list"></div></details>`;
+      <details class="map-list card" hidden><summary>${ICON.tasks}<span>Every place as a list</span></summary><div id="map-list"></div></details>`;
   },
 
   security() {
@@ -1934,7 +1970,6 @@ const VIEWS = {
     return `${head}
       ${d.demo ? '<div class="callout warn">You’re looking at demo data elsewhere in the app. This page always describes your real data, and its controls are off while the demo is showing.</div>' : ''}
       <section class="card pv-hero">
-        <span class="pv-badge">${ICON.shield}</span>
         <div class="min0"><h3>Your data stays on this computer</h3>
           <p>Everything the app keeps is in one folder on this computer. There’s no analytics, tracking or advertising, and nothing is sent to the makers of this app. Data leaves this computer only to the services you connect, and only when you use them.</p>
           <div class="pv-path"><code title="${esc(p.folder)}">${esc(p.folder)}</code>${p.desktop_app ? `<button class="btn small" data-action="open-data-folder">${ICON.folder}Open folder</button>` : ''}</div></div>
@@ -1957,7 +1992,7 @@ const VIEWS = {
           <p class="fine">Your password is stored only as a salted hash. API keys are encrypted with a key kept in the same folder. Backups never include either.</p>
         </section>
         <section class="card"><div class="card-head">${ICON.external}<h3>Where data goes</h3></div>
-          <ol class="pv-flows">${p.flows.map((f) => `<li><b>${esc(f.to)}</b><span>${esc(f.what)}</span><span class="faint small">${esc(f.when)} ${esc(f.terms)}</span></li>`).join('')}</ol>
+          <ol class="pv-flows">${p.flows.map((f) => `<li><b>${esc(f.to)}</b><span>${esc(f.what)}</span>${`${f.when}${f.terms}`.length > 260 ? `<details><summary>When, and how to stop it</summary><span class="faint small">${esc(f.when)} ${esc(f.terms)}</span></details>` : `<span class="faint small">${esc(f.when)} ${esc(f.terms)}</span>`}</li>`).join('')}</ol>
         </section>
       </div>
       <section class="card"><div class="card-head">${ICON.gear}<h3>Controls</h3></div>
@@ -2007,7 +2042,7 @@ const VIEWS = {
       return 'Not installed. Connect to see how to install it.';
     };
     return `<div class="page-head"><div><h2>Settings</h2><p>The assistant, alerts, appearance and your account.</p></div></div>
-      <nav class="jump-links" aria-label="On this page"><span class="faint small">On this page</span>${SETTINGS_JUMPS.filter(([id]) => id !== 'set-desktop' || d.desktop_app).map(([id, label]) => `<button type="button" class="chip" data-action="jump-to" data-to="${id}">${label}</button>`).join('')}</nav>
+      <nav class="jump-links" aria-label="On this page">${SETTINGS_JUMPS.filter(([id]) => id !== 'set-desktop' || d.desktop_app).map(([id, label]) => `<button type="button" class="chip" data-action="jump-to" data-to="${id}">${label}</button>`).join('')}</nav>
       ${d.demo ? '<div class="callout warn">Settings are read-only while demo data is showing.</div>' : ''}
       <div class="grid-2">
         <section class="card span-2" id="set-assistant" tabindex="-1"><div class="card-head">${ICON.chat}<h3>Assistant</h3></div>
@@ -2024,7 +2059,7 @@ const VIEWS = {
 
         <section class="card span-2" id="set-routing" tabindex="-1"><div class="card-head">${ICON.pulse}<h3>Smart routing</h3></div>
           <p class="muted small">On Automatic, each request goes to the AI best suited to its kind of task, using your plans before any API key and passing over AIs at their limit or failing. Pick an AI here to always use it for that kind of task; Automatic still steps in if it’s at its limit or its last run failed.</p>
-          <div class="role-grid">${Object.entries(d.task_kinds ?? {}).map(([kind, label]) => {
+          <div class="role-grid two">${Object.entries(d.task_kinds ?? {}).map(([kind, label]) => {
             const cur = st.route_prefs?.[kind] ?? 'auto';
             return `<label class="role-opt"><span class="min0"><b>${esc(label)}</b></span>
               <select class="input" data-route-pref="${kind}" ${dis} aria-label="Preferred AI for ${esc(label)}">
@@ -2081,7 +2116,7 @@ const VIEWS = {
           </form></section>
 
         <section class="card" id="set-alerts" tabindex="-1"><div class="card-head">${ICON.bell}<h3>Alerts</h3></div>
-          ${Object.entries(NOTIFY_LABELS).map(([k, [label, help]]) => `<label class="switch"><span><span class="switch-label">${esc(label)}</span><span class="faint small">${esc(help)}</span></span><input type="checkbox" id="n-${k}" data-notify="${k}" ${st.notify[k] ? 'checked' : ''} ${dis}></label>`).join('')}
+          <div class="switch-grid">${Object.entries(NOTIFY_LABELS).map(([k, [label, help]]) => `<label class="switch"><span><span class="switch-label">${esc(label)}</span><span class="faint small">${esc(help)}</span></span><input type="checkbox" id="n-${k}" data-notify="${k}" ${st.notify[k] ? 'checked' : ''} ${dis}></label>`).join('')}</div>
         </section>
 
         ${d.desktop_app ? `<section class="card" id="set-desktop" tabindex="-1"><div class="card-head">${ICON.grid}<h3>Desktop app</h3></div>
@@ -2120,7 +2155,7 @@ const VIEWS = {
           <div class="switch"><span><span class="switch-label">Theme</span><span class="faint small">Saved on this device</span></span>
             <div class="seg" role="group" aria-label="Theme">${['system', 'dark', 'light'].map((v) => `<button type="button" class="seg-btn" data-action="set-theme" data-theme="${v}" aria-pressed="${theme === v}">${cap1(v)}</button>`).join('')}</div></div>
           <label class="switch"><span><span class="switch-label">Show demo data</span><span class="faint small">Sample tools and tasks, labeled as demo. Your data is untouched.</span></span><input type="checkbox" id="s-demo" data-action-change="toggle-demo" ${S.demo ? 'checked' : ''}></label>
-          <div class="switch static"><span>Signed in as <b>${esc(S.user.username)}</b></span><button class="btn small" data-action="logout">Sign out</button></div>
+          <div class="switch static"><span><span class="switch-label">Signed in as <b>${esc(S.user.username)}</b></span></span><button class="btn small" data-action="logout">Sign out</button></div>
         </section>
       </div>`;
   },
@@ -2131,7 +2166,7 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-routing', 'Smart routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop app'], ['set-backup', 'Backup'], ['set-account', 'Account']];
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-routing', 'Smart routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop app'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Cloud sync'], ['set-account', 'Account']];
 
 /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
 async function jumpToSetting(id) {
@@ -2142,9 +2177,36 @@ async function jumpToSetting(id) {
   }
   const sec = document.getElementById(id);
   if (!sec) return;
+  jumpedTo = id;
   sec.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   sec.focus({ preventScroll: true });
+  markSettingsSection();
 }
+
+/** Marks the section in view in the row of Settings links, at most once a frame. One you jumped to stays marked until
+    you scroll yourself, because the last sections can't reach the top of the page. */
+let jumpedTo = null;
+let markQueued = false;
+function markSettingsSection() {
+  if (markQueued) return;
+  markQueued = true;
+  requestAnimationFrame(() => {
+    markQueued = false;
+    const nav = S.page === 'settings' && $('.page-settings .jump-links');
+    if (!nav) return;
+    const box = $('#content');
+    const line = nav.getBoundingClientRect().bottom + 60;
+    const links = [...nav.querySelectorAll('[data-to]')];
+    const atEnd = box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
+    const on = links.find((l) => l.dataset.to === jumpedTo)
+      ?? (atEnd ? links.at(-1) : links.findLast((l) => document.getElementById(l.dataset.to)?.getBoundingClientRect().top <= line) ?? links[0]);
+    if (on.getAttribute('aria-current')) return;
+    for (const l of links) l.removeAttribute('aria-current');
+    on.setAttribute('aria-current', 'true');
+    nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+  });
+}
+const forgetJump = () => { jumpedTo = null; };
 
 function taskGroups(d) {
   const groups = {
@@ -2181,12 +2243,14 @@ function projectListHtml() {
   // Folders that are gone (deleted clones, test folders) wait in their own section at the bottom, closed at first.
   const gone = list.filter(isGoneProject);
   const count = q ? `<p class="faint small search-count">${list.length} of ${plural(all.length, 'project')}</p>` : '';
-  const shown = count + list.filter((p) => !isGoneProject(p)).map((p) => projectCard(p, Boolean(q))).join('');
+  const here = list.filter((p) => !isGoneProject(p));
+  const group = (ps) => (ps.length ? `<section class="card proj-list">${ps.map((p) => projectCard(p, Boolean(q))).join('')}</section>` : '');
+  const shown = count + group(here);
   if (!gone.length) return shown;
   const open = Boolean(q) || S.projectsGoneOpen;
   return `${shown}<div class="proj-gone${open ? ' open' : ''}">
     <button class="proj-gone-head" data-action="projects-gone-toggle" aria-expanded="${open}">${ICON.chevron}<span>${plural(gone.length, 'project')} whose folder no longer exists</span></button>
-    ${open ? gone.map((p) => projectCard(p, Boolean(q))).join('') : ''}</div>`;
+    ${open ? group(gone) : ''}</div>`;
 }
 
 const isGoneProject = (p) => Boolean(p.folder) && !p.exists;
@@ -2199,7 +2263,7 @@ function projectCard(p, searching) {
   const apps = p.apps.map((a) => `<span class="proj-app" title="${esc(a.name)}: ${esc(plural(a.sessions, a.id === 'team' || a.id === 'claude-api' ? 'task' : 'session'))}">${logo({ adapter: a.id, vendor: a.vendor, name: a.name }, 'xs')}<span class="num">${a.sessions}</span></span>`).join('');
   const facts = [plural(p.sessions, 'session'), p.tasks ? plural(p.tasks, 'RunFex task') : null, p.tokens != null ? `${fmtNum(p.tokens)} tokens` : null, p.last_at ? `active ${rel(p.last_at)}` : null, projectRatingsText(p.ratings)].filter(Boolean).join(' · ');
   const tags = `${p.running ? ' <span class="tag accent">Active now</span>' : ''}${p.folder && !p.exists ? ' <span class="tag">Folder gone</span>' : ''}`;
-  return `<section class="card proj${open ? ' open' : ''}">
+  return `<div class="proj${open ? ' open' : ''}">
     <button class="proj-head" data-action="project-toggle" data-key="${esc(p.key)}" aria-expanded="${open}">
       <span class="proj-ico">${ICON.folder}</span>
       <span class="proj-main"><span class="proj-name">${esc(p.name)}${tags}</span>
@@ -2213,7 +2277,7 @@ function projectCard(p, searching) {
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
       ${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<div class="form-actions"><button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button></div>` : ''}
     </div>` : ''}
-  </section>`;
+  </div>`;
 }
 
 /** Your ratings of a project's RunFex tasks, for its card: "2 rated Good · 1 to rate". */
@@ -2380,9 +2444,9 @@ function activityCard(days) {
   const active = days.filter((d) => d.completed + d.failed).length;
   const busiest = days.reduce((a, b) => (b.completed + b.failed > a.completed + a.failed ? b : a));
   const sum = total
-    ? `${plural(total, 'task')} finished or failed on ${plural(active, 'day')}. Busiest: ${long(busiest.day)}, with ${busiest.completed + busiest.failed}.`
+    ? `${plural(total, 'task')} your AIs ran here finished or failed on ${plural(active, 'day')}. Busiest: ${long(busiest.day)}, with ${busiest.completed + busiest.failed}.`
     : 'Nothing finished here in the last 12 weeks yet.';
-  return `<section class="card activity"><div class="card-head"><h3>Activity</h3><span class="aside">Last 12 weeks · work your AIs ran here</span>${total ? `<button type="button" class="btn small ghost" data-action="activity-csv">${ICON.download}CSV</button>` : ''}</div>
+  return `<section class="card activity"><div class="card-head"><h3>Activity</h3><span class="aside">Last 12 weeks</span>${total ? `<button type="button" class="btn small ghost" data-action="activity-csv">${ICON.download}CSV</button>` : ''}</div>
     <div class="heat-wrap"><div class="heat" style="grid-template-columns:auto repeat(${weeks}, var(--heat-size))">${heads}${side}${cells}</div>
       <div class="heat-legend" aria-hidden="true"><span class="faint small">Less</span>${[0, 1, 2, 3, 4].map((l) => `<span class="heat-cell h${l}"></span>`).join('')}<span class="faint small">More</span></div></div>
     <p class="fine">${esc(sum)} Days are in UTC, like the rest of Statistics.</p></section>`;
@@ -2433,7 +2497,7 @@ function updateCard(d) {
     : u.available
       ? `<a class="btn primary" href="${esc(u.url)}" target="_blank" rel="noopener">${ICON.external}Get ${esc(u.latest)} from GitHub</a>`
       : '';
-  return `<section class="card" id="updates"><div class="card-head">${ICON.refresh}<h3>Updates</h3>${u.available ? '<span class="tag accent">New version</span>' : ''}</div>
+  return `<section class="card" id="updates" tabindex="-1"><div class="card-head">${ICON.refresh}<h3>Updates</h3>${u.available ? '<span class="tag accent">New version</span>' : ''}</div>
     <p class="small update-status">${status}</p>
     ${u.error ? `<div class="callout warn small">Couldn’t check: ${esc(u.error)}</div>` : ''}
     ${u.available && u.notes ? `<details class="release-notes"><summary>What’s new in ${esc(u.latest)}</summary><div class="md">${md(u.notes)}</div></details>` : ''}
@@ -2509,7 +2573,7 @@ function cloudSyncCard(d) {
   const dis = d.demo ? 'disabled' : '';
   const st = syncStanding(c);
   const tag = st ? `<span class="tag ${st.tone === 'warn' ? 'warn-tag' : 'accent'}">${st.tone === 'warn' ? 'Needs attention' : 'On'}</span>` : '';
-  const wrap = (body) => `<section class="card" id="cloud-sync"><div class="card-head">${ICON.repeat}<h3>Cloud sync</h3>${tag}</div>${body}</section>`;
+  const wrap = (body) => `<section class="card" id="cloud-sync" tabindex="-1"><div class="card-head">${ICON.repeat}<h3>Cloud sync</h3>${tag}</div>${body}</section>`;
   if (!c) return wrap('<p class="muted small">Loading…</p>');
   const intro = '<p class="muted small">Keeps an encrypted copy of your tools, tasks and their results, conversations, alerts and settings in your Cloud Runner, your own app in Google AI Studio, so another computer can pick up where this one left off. It’s encrypted here with your passphrase, which never leaves this computer, so neither the runner nor Google can read it. Like a backup file, it never includes your password or API keys.</p>';
   if (!c.connection) {
@@ -3105,15 +3169,23 @@ function mountTheMap() {
   // A different data set (demo on or off) starts from a fresh view.
   if (S.map.demo !== S.demo) S.map = { view: null, sel: null, layers: S.map.layers, legend: S.map.legend, demo: S.demo };
   S.mapInst = mountMap(el, { data: S.data, stats: mapStats(), state: S.map, h: MAP_HELPERS });
+  mapExtras();
+}
+
+/** What sits around the map. An empty map has its own Connect button and nothing to list. */
+function mapExtras() {
   const list = $('#map-list');
-  if (list) list.innerHTML = mapListHtml(S.mapInst.model(), MAP_HELPERS);
+  if (!list) return;
+  const model = S.mapInst.model();
+  list.innerHTML = mapListHtml(model, MAP_HELPERS);
+  list.parentElement.hidden = !model.nodes.length;
+  $('#map-add').hidden = !model.nodes.length;
 }
 
 function refreshMap() {
   if (!S.mapInst || !$('#map')) return;
   S.mapInst.update(S.data, mapStats());
-  const list = $('#map-list');
-  if (list) list.innerHTML = mapListHtml(S.mapInst.model(), MAP_HELPERS);
+  mapExtras();
 }
 
 // ── Automations ──────────────────────────────────────────────────────────
@@ -3176,21 +3248,15 @@ function autoCard(a) {
   const skip = !canSkip ? '' : a.skipped
     ? `<button class="btn small ghost" data-action="skip-run" data-id="${a.id}" data-undo="1" title="Run at its usual next time again">Don’t skip</button>`
     : `<button class="btn small ghost" data-action="skip-run" data-id="${a.id}" title="Leave out its next run; it runs the time after">${ICON.chevron}Skip next run</button>`;
-  return `<section class="card auto ${a.enabled && !a.done && !(d.automations_paused && !a.manual) ? '' : 'off'}">
+  return `<div class="auto ${a.enabled && !a.done && !(d.automations_paused && !a.manual) ? '' : 'off'}">
     <div class="auto-head">
       <span class="auto-ico">${ICON[a.mode === 'team' ? 'team' : a.mode === 'compare' ? 'chat' : 'repeat']}</span>
       <div class="min0"><div class="row-title">${esc(a.name)}</div><div class="row-sub">${esc(a.schedule_text)} · ${esc(a.mode_label)}</div></div>
       ${state}
     </div>
+    <div class="auto-main">
     <p class="auto-prompt">${esc(a.prompt)}</p>
     ${a.folder ? `<div class="faint small auto-folder">${ICON.folder}<code>${esc(a.folder)}</code></div>` : ''}
-    <dl class="auto-meta">
-      <div><dt>Next run</dt><dd>${next}</dd></div>
-      <div><dt>Last run</dt><dd>${last ? `<button class="link" data-action="open-task" data-id="${last.id}">${esc(lastStatus?.label ?? last.status)} · ${esc(rel(a.last_run_at))}</button>` : a.last_run_at ? esc(rel(a.last_run_at)) : '<span class="faint">Not yet</span>'}</dd></div>
-      ${a.run_record ? `<div class="wide"><dt>${a.run_record.of > 1 ? `Its last ${a.run_record.of} runs` : 'Its run'}</dt><dd><span class="${a.run_record.completed < a.run_record.of ? 'warn-text' : ''}">${a.run_record.completed} of ${a.run_record.of} completed</span>${a.run_record.typical_ms != null ? ` · usually ${esc(dur(a.run_record.typical_ms))}` : ''}</dd></div>` : ''}
-      ${a.then ? `<div class="wide"><dt>When a run completes</dt><dd>${ICON.chevron}Then runs <b>${esc(a.then.name)}</b></dd></div>` : ''}
-      ${runRatingsText(a.run_ratings) ? `<div class="wide"><dt>Your ratings of its runs</dt><dd id="auto-rr-${a.id}">${esc(runRatingsText(a.run_ratings))}</dd></div>` : ''}
-    </dl>
     ${last?.rate && !d.demo ? `<div class="auto-rate">${rateRow(last.id, last.rate.part, last.rate.engine, last.rate.engine_label, last.rate.current)}</div>` : ''}
     ${a.last_error ? `<div class="callout warn small">${esc(a.last_error)}</div>` : ''}
     <div class="auto-actions">
@@ -3203,7 +3269,15 @@ function autoCard(a) {
            <span class="auto-icons"><button class="btn small ghost icon-btn" data-action="duplicate-automation" data-id="${a.id}" aria-label="Duplicate ${esc(a.name)}" title="Duplicate: a copy to change" ${dis}>${ICON.copy}</button>
            <button class="btn small ghost icon-btn" data-action="delete-automation" data-id="${a.id}" aria-label="Delete ${esc(a.name)}" title="Delete" ${dis}>${ICON.trash}</button></span>`}
     </div>
-  </section>`;
+    </div>
+    <dl class="auto-meta">
+      <div><dt>Next run</dt><dd>${next}</dd></div>
+      <div><dt>Last run</dt><dd>${last ? `<button class="link" data-action="open-task" data-id="${last.id}">${esc(lastStatus?.label ?? last.status)} · ${esc(rel(a.last_run_at))}</button>` : a.last_run_at ? esc(rel(a.last_run_at)) : '<span class="faint">Not yet</span>'}</dd></div>
+      ${a.run_record ? `<div class="wide"><dt>${a.run_record.of > 1 ? `Last ${a.run_record.of} runs` : 'Its run'}</dt><dd><span class="${a.run_record.completed < a.run_record.of ? 'warn-text' : ''}">${a.run_record.completed} of ${a.run_record.of} completed</span>${a.run_record.typical_ms != null ? ` · usually ${esc(dur(a.run_record.typical_ms))}` : ''}</dd></div>` : ''}
+      ${a.then ? `<div class="wide" title="When a run completes, it starts this one"><dt>Then runs</dt><dd>${esc(a.then.name)}</dd></div>` : ''}
+      ${runRatingsText(a.run_ratings) ? `<div class="wide"><dt>Your ratings</dt><dd id="auto-rr-${a.id}">${esc(runRatingsText(a.run_ratings))}</dd></div>` : ''}
+    </dl>
+  </div>`;
 }
 
 /**
@@ -3266,10 +3340,11 @@ function openAutomation(a = {}) {
 
 function welcome() {
   const local = S.local;
+  const first = local?.find((l) => l.installed && !l.connected_id); // the one primary button
   const item = (l) => {
     const state = !l.installed ? 'Not installed' : l.signed_in ? 'Installed and signed in' : 'Installed, not signed in';
     return `<div class="welcome-app">${logo({ vendor: l.vendor, name: l.name, adapter: l.id }, 'sm')}<div class="min0"><b>${esc(l.name)}</b><span class="faint small block">${esc(state)} · ${esc(l.account_kind)}</span></div>
-      ${l.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}">Open</a>` : `<button class="btn small ${l.installed ? 'primary' : ''}" data-action="connect-local" data-id="${esc(l.id)}">Connect</button>`}</div>`;
+      ${l.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}">Open</a>` : `<button class="btn small ${l === first ? 'primary' : ''}" data-action="connect-local" data-id="${esc(l.id)}">Connect</button>`}</div>`;
   };
   return `<section class="hero welcome">
     <div class="eyebrow">Welcome, ${esc(S.user.username)}</div>
@@ -3282,13 +3357,17 @@ function welcome() {
 }
 
 function assistantSetup(d) {
-  return `<section class="hero welcome">
-    <div class="eyebrow">Assistant</div>
-    <h2>Choose an AI for the assistant</h2>
-    <p>The assistant can answer questions about your tools and tasks, change budgets, and run tasks in the background with live progress. Connect an app signed in with your own account, or add a Claude API key.</p>
-    <div class="welcome-apps">${d.engines.map((e) => `<div class="welcome-app">${engineLogo(e, 'sm')}<div class="min0"><b>${esc(e.label)}</b><span class="faint small block">${esc(e.ready ? e.via : e.reason)}</span></div>
-      ${e.kind === 'api' ? '<a class="btn small" href="#settings">Add key</a>' : e.integration_id ? `<a class="btn small primary" href="#tool-${e.integration_id}">Set up</a>` : `<button class="btn small primary" data-action="connect-local" data-id="${e.id}">Connect</button>`}</div>`).join('')}</div>
-  </section>`;
+  // One suggestion at most: an app you already connected that still needs a step. Every other button stays neutral.
+  const next = d.engines.find((e) => e.kind === 'cli' && e.integration_id && !e.ready);
+  const action = (e) => (e.kind === 'api' ? `<a class="btn small" href="#settings">${e.ready ? 'Open Settings' : 'Add key'}</a>`
+    : e.integration_id ? `<a class="btn small${e === next ? ' primary' : ''}" href="#tool-${e.integration_id}" aria-label="${e.ready ? 'Open' : 'Set up'} ${esc(e.label)}">${e.ready ? 'Open' : 'Set up'}</a>`
+      : `<button class="btn small" data-action="connect-local" data-id="${e.id}" aria-label="Connect ${esc(e.label)}">Connect</button>`);
+  return `<div class="assistant-setup">
+    <div class="page-head"><div><h2>Choose an AI for the assistant</h2>
+      <p>It answers questions about your tools and tasks, changes budgets, and runs tasks in the background. Connect an app signed in with your own account, or add a Claude API key.</p></div></div>
+    <section class="card"><div class="rows">${d.engines.map((e) => `<div class="row">${engineLogo(e, 'sm')}<div class="row-main"><div class="row-title">${esc(e.label)}</div>
+      <div class="row-sub">${esc(e.ready ? `Ready with ${e.via}` : e.integration_id ? e.reason : `Uses ${e.via}`)}</div></div>${action(e)}</div>`).join('')}</div></section>
+  </div>`;
 }
 
 function manageSection(t) {
@@ -3405,7 +3484,19 @@ function chartBase(text, grid) {
 }
 
 const AFTER = {
+  tasks() {
+    // The filters scroll sideways when they don't fit: keep the chosen one in view.
+    const on = $('.task-tools .chip[aria-pressed="true"]');
+    const box = on?.parentElement;
+    if (box && box.scrollWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
+  },
   settings() {
+    // Named functions, so a redraw doesn't add them twice.
+    const box = $('#content');
+    box.addEventListener('scroll', markSettingsSection, { passive: true });
+    for (const ev of ['wheel', 'touchmove', 'pointerdown', 'keydown']) box.addEventListener(ev, forgetJump, { passive: true });
+    if (!box.scrollTop) forgetJump();
+    markSettingsSection();
     loadCloudSync();
   },
   projects() {
@@ -3673,7 +3764,7 @@ async function openTask(id, { refresh = false } = {}) {
     ${t.error ? `<div class="callout err">${esc(t.error)}</div>` : ''}
     ${t.step && t.status === 'running' ? `<p class="now-step"><span class="faint">Now:</span> ${esc(t.step)}</p>` : ''}
     ${t.step && t.status === 'queued' ? `<p class="now-step faint">${esc(t.step)}</p>` : ''}
-    ${t.progress != null ? `<div class="meter flat"><div class="meter-top"><span class="muted">Progress</span><b>${Math.round(t.progress)}%</b></div>${bar(t.progress, t.stalled ? 'err' : 'info')}</div>` : ''}
+    ${t.progress != null && t.status !== 'completed' ? `<div class="meter flat"><div class="meter-top"><span class="muted">Progress</span><b>${Math.round(t.progress)}%</b></div>${bar(t.progress, t.stalled ? 'err' : 'info')}</div>` : ''}
     ${e ? `<div class="callout ${e.cls === 'err' ? 'err' : e.cls === 'warn' ? 'warn' : 'info'}"><b>${esc(e.text)}</b>${e.basis ? `, ${esc(e.basis)}` : ''}.</div>` : ''}
     <dl class="detail-grid">
       ${row('Tool', esc(t.tool_name))}
@@ -3686,7 +3777,7 @@ async function openTask(id, { refresh = false } = {}) {
       ${row('Scheduled for', t.scheduled_for && esc(when(t.scheduled_for)))}
       ${row(session ? 'Last active' : 'Finished', (session ? t.updated_at : t.finished_at) && esc(when(session ? t.updated_at : t.finished_at)))}
       ${row(session ? 'Length' : 'Took', (session ? t.started_at : t.finished_at && t.started_at) && esc(dur(Date.parse(session ? t.updated_at : t.finished_at) - Date.parse(t.started_at))))}
-      ${session ? '' : row('Last update', esc(when(t.updated_at)))}
+      ${session || (t.finished_at && when(t.finished_at) === when(t.updated_at)) ? '' : row('Last update', esc(when(t.updated_at)))}
     </dl>
     ${noteSection(t)}
     ${tagSection(t)}
@@ -3951,8 +4042,8 @@ function toolRatingsCard(engine) {
 /** One alert. A "finished" alert for work that completed asks how it was, under the alert itself (not inside its button). */
 function notifRow(n, demo) {
   const row = `<button class="row ${n.read ? 'read' : ''}" data-action="read-notif" data-id="${n.id}">
-        <div class="status-ico s-${esc(n.severity)}">${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
-        <div class="row-main"><div class="row-title">${n.read ? '' : '<span class="new-dot" aria-label="Unread"></span>'}${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
+        <div class="status-ico s-${esc(n.severity)}">${n.read ? '' : '<span class="new-dot" role="img" aria-label="Unread"></span>'}${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
+        <div class="row-main"><div class="row-title">${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
         <div class="row-time">${esc(rel(n.created_at))}</div></button>`;
   return demo ? notifTask(n, row, demo) : `<div class="notif-line">${notifTask(n, row, demo)}<details class="snooze"><summary class="btn small ghost icon-btn" aria-label="Snooze ${esc(n.title)}" title="Snooze">${ICON.clock}</summary>
     <div class="snooze-menu" role="group" aria-label="Snooze until"><button class="btn small ghost" data-action="snooze-alert" data-id="${n.id}" data-until="hour">For an hour</button><button class="btn small ghost" data-action="snooze-alert" data-id="${n.id}" data-until="tomorrow">Until 8 am tomorrow</button></div></details></div>`;
@@ -4070,8 +4161,8 @@ function paceText(s, tools) {
   if (p.projected == null) return 'From the 3rd of the month';
   const end = p.month_end.toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
   const over = tools.filter((t) => t.enabled && t.budget_usd > 0 && paceOf(t.cost_mtd)?.projected > t.budget_usd);
-  const ceil = s.ceiling_usd ? (p.projected > s.ceiling_usd ? `over your ${fmtUsd(s.ceiling_usd)} ceiling` : `within your ${fmtUsd(s.ceiling_usd)} ceiling`) : null;
-  return [`By ${end}, about ${fmtUsd(p.daily)} a day`, ceil, over.length ? `${over.map((t) => t.name).join(', ')} over budget` : null].filter(Boolean).join(' · ');
+  const ceil = s.ceiling_usd ? (p.projected > s.ceiling_usd ? `over ${fmtUsd(s.ceiling_usd)} ceiling` : `within ${fmtUsd(s.ceiling_usd)} ceiling`) : null;
+  return [`${fmtUsd(p.daily)} a day to ${end}`, ceil, over.length ? `${over.map((t) => t.name).join(', ')} over budget` : null].filter(Boolean).join(' · ');
 }
 function paceCls(s, warnAt) {
   const p = paceOf(s.cost_mtd);
@@ -4086,30 +4177,30 @@ function weekFigures(w) {
   const n = (v) => (v == null ? null : v.toLocaleString());
   return [
     ['Work finished', w.completed, p.completed, n, w.failed ? `${w.failed} failed` : 'none failed'],
-    ['Sessions in your AI apps', w.sessions, p.sessions, n, null],
+    ['AI app sessions', w.sessions, p.sessions, n, null],
     ['Automation runs', w.automation_runs, p.automation_runs, n, null],
     ['Your ratings', w.good + w.poor, p.good + p.poor, n, w.good + w.poor ? `${w.good} Good · ${w.poor} Not good` : null],
     ['Tokens', w.tokens, p.tokens, fmtNum, w.busiest_day ? `Busiest: ${shortDay(w.busiest_day.day)}` : null],
     ['Spend reported', w.cost_usd, p.cost_usd, fmtUsd, null],
   ];
 }
-/** "up from 17", "down from $15.90", "same as the week before", or nothing when either week has no figure. */
+/** "up from 17", "down from $15.90", "same as before", or nothing when either week has no figure. */
 function weekChange(cur, prev, fmt) {
   if (cur == null || prev == null) return '';
-  if (cur === prev) return 'same as the week before';
+  if (cur === prev) return 'same as before';
   return `${cur > prev ? 'up' : 'down'} from ${fmt(prev)}`;
 }
 function weekCard(w) {
   const range = `${shortDay(w.from)} to ${shortDay(w.to)}`;
   const figs = weekFigures(w).map(([label, cur, prev, fmt, sub]) => `<div class="week-fig"><span class="faint small">${esc(label)}</span>
       <b class="num">${cur == null ? '<span class="faint">Not reported</span>' : esc(fmt(cur))}</b>
-      <span class="faint small">${esc([sub, weekChange(cur, prev, fmt)].filter(Boolean).join(' · ') || ' ')}</span></div>`).join('');
+      ${[weekChange(cur, prev, fmt), sub].filter(Boolean).map((x) => `<span class="faint small">${esc(x)}</span>`).join('')}</div>`).join('');
   const max = Math.max(1, ...w.by_ai.map((a) => a.completed + a.failed));
   const byAi = w.by_ai.length
     ? `<div class="week-ai"><div class="lineup-label">Who did the work</div>${w.by_ai.map((a) => `<div class="hbar"><span class="min0 ellipsis">${esc(a.label)}</span><div class="bar thin"><i style="width:${(100 * (a.completed + a.failed)) / max}%"></i></div><b class="num">${a.completed}${a.failed ? ` <span class="faint">+ ${a.failed} failed</span>` : ''}</b></div>`).join('')}</div>`
     : '';
   const reason = w.top_reason ? `<p class="small muted">What you said was wrong most: <b>${esc(w.top_reason.label)}</b> (${w.top_reason.n})</p>` : '';
-  return `<section class="card week" aria-labelledby="week-title"><div class="card-head"><h3 id="week-title">Your week</h3><span class="aside">${esc(range)}, next to the 7 days before</span>
+  return `<section class="card week" aria-labelledby="week-title"><div class="card-head"><h3 id="week-title">Your week</h3><span class="aside">${esc(range)}, against the 7 days before</span>
       <button type="button" class="btn small ghost" data-action="copy-week">Copy as Markdown</button></div>
     <div class="week-figs">${figs}</div>${byAi}${reason}</section>`;
 }
@@ -4282,9 +4373,24 @@ function teamTimeline(t) {
   const ask = waiting ? `<div class="callout warn check-ask"><span class="grow"><b>The check is waiting for you.</b> ${esc(waiting.note ?? '')}</span>
       <button class="btn small primary" data-action="check-answer" data-id="${t.id}" data-run="1">${ICON.play}Run the check</button>
       <button class="btn small ghost" data-action="check-answer" data-id="${t.id}" data-run="0">Skip it</button></div>` : '';
+  // Steps skipped one after another for the same reason share a row, so the reason is said once.
+  const stages = [];
+  for (const s of t.team.stages) {
+    const last = stages.at(-1);
+    if (s.status === 'skipped' && !s.error && last?.skips && last.note === s.note) last.skips.push(s);
+    else stages.push(s.status === 'skipped' && !s.error ? { note: s.note, skips: [s] } : s);
+  }
+  const skipRow = ({ note, skips }) => `<li class="tl skipped">
+        <span class="tl-dot">${ICON.chevron}</span>
+        <div class="min0">
+          <div class="tl-head"><span class="tl-skips">${skips.map((s) => `<span><b>${esc(s.label)}</b> ${esc(s.role === 'check' ? 'RunFex runs your command' : s.engine_label)}</span>`).join('')}</span><span class="tl-meta">Skipped</span></div>
+          ${note ? `<div class="faint small">${esc(note)}</div>` : ''}
+          ${skips.map((s) => `<div class="tl-out" id="tl-out-${esc(s.key)}"></div>`).join('')}
+        </div></li>`;
   return `<div class="section"><h4>${ICON.team} ${t.team.mode === 'compare' ? 'Every AI’s answer' : 'The team'}${t.team.check ? ` <span class="faint small">· check <code>${esc(t.team.check)}</code></span>` : ''}</h4>
     ${ask}
-    <ol class="timeline">${t.team.stages.map((s) => {
+    <ol class="timeline">${stages.map((s) => {
+      if (s.skips) return skipRow(s);
       const st = STAGE_STATE[s.status] ?? STAGE_STATE.pending;
       const took = s.started_at && s.finished_at ? ` · ${dur(Date.parse(s.finished_at) - Date.parse(s.started_at))}` : '';
       const verdict = s.status === 'done' && s.verdict
@@ -4418,10 +4524,10 @@ function renderAdd() {
       const l = S.local?.find((x) => x.id === c.id);
       const state = !l ? '<span class="faint small"><span class="spin"></span> Checking this computer…</span>'
         : l.connected_id ? '<span class="state ok">Already connected</span>'
-          : !l.installed ? '<span class="state warn">Not installed yet</span>'
-            : l.signed_in ? `<span class="state ok">Installed and signed in${l.account?.email ? ` as ${esc(l.account.email)}` : ''}</span>` : '<span class="state warn">Installed, not signed in yet</span>';
+          : !l.installed ? '<span class="faint small">Not installed yet</span>'
+            : l.signed_in ? `<span class="state ok">Installed and signed in${l.account?.email ? ` as ${esc(l.account.email)}` : ''}</span>` : '<span class="faint small">Installed, not signed in yet</span>';
       const action = l?.connected_id ? `<a class="btn small" href="#tool-${l.connected_id}" data-action="close">Open</a>` : `<button class="btn small ${l?.installed ? 'primary' : ''}" data-action="connect-local" data-id="${esc(c.id)}" ${l ? '' : 'disabled'}>Connect</button>`;
-      return `<div class="cat-item local">${logo({ ...c, adapter: c.id })}<div class="min0"><b>${esc(c.name)}</b> <span class="faint small">${esc(c.account)}</span><p>${esc(c.description)}</p>${state}</div>${action}</div>`;
+      return `<div class="cat-item local">${logo({ ...c, adapter: c.id })}<div class="min0"><div class="cat-top"><b>${esc(c.name)}</b> <span class="faint small">${esc(c.account)}</span>${state}</div><p>${esc(c.description.replace(' No API key.', ''))}</p></div>${action}</div>`;
     };
     openPanel('Connect a tool', `
       <div class="section"><h4>${ICON.signin} Sign in with your account · no API key</h4><div class="catalog">${S.catalog ? S.catalog.filter((c) => c.kind === 'local').map(localItem).join('') : '<div class="faint small"><span class="spin"></span> Loading…</div>'}</div>
@@ -6303,6 +6409,7 @@ async function boot() {
       $('#content')?.scrollTo(0, 0);
     });
     document.addEventListener('click', onClick);
+    window.addEventListener('resize', fitTabs);
     // The tab strip has no scrollbar; the mouse wheel scrolls it sideways, like an editor's tabs.
     document.addEventListener('wheel', (e) => {
       const tabs = e.target.closest?.('.wb-tabs');

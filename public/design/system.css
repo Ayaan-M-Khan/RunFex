@@ -53,12 +53,16 @@
 .page-settings section.card .field > :not(label):not(.help), .page-security section.card .field > :not(label):not(.help) { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
 .page-security .secret-box code { background: var(--surface-2); border: 0; font-family: var(--mono); }
 
-/* "On this page": quiet text links, not chips. */
-.page-settings .jump-links { gap: 2px 4px; }
-.page-settings .jump-links > .faint { margin-right: 6px; font-size: 12px; }
-.page-settings .jump-links .chip { padding: 3px 8px; border-radius: var(--r-xs); background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 400; }
+/* "On this page": quiet text links that stay at the top of the sheet, the section in view marked. One line, scrolling
+   sideways when it doesn't fit. */
+.page-settings .jump-links { position: sticky; top: -24px; z-index: 5; flex-wrap: nowrap; gap: 0; margin: -8px -8px 0; padding: 8px 0; background: var(--canvas); box-shadow: 0 0.5px 0 var(--border); overflow-x: auto; scrollbar-width: none; }
+.page-settings .jump-links::-webkit-scrollbar { display: none; }
+.page-settings .jump-links .chip { flex: none; min-height: 28px; padding: 3px 7px; border-radius: var(--r-xs); background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 400; white-space: nowrap; }
 .page-settings .jump-links .chip:hover { background: var(--select); color: var(--text); }
-.page-settings section.card[id^="set-"] { scroll-margin-top: 44px; }
+.page-settings .jump-links .chip[aria-current] { background: var(--chrome-on); color: var(--text); }
+.page-settings .jump-links .chip:focus-visible { outline-offset: -2px; }
+/* A jump stops below that row and the section's title, which sits above its group. */
+.page-settings section.card[id] { scroll-margin-top: 88px; outline: none; }
 
 /* Assistant: the AIs are a list of radio rows. */
 .page-settings section.card > .engine-list { display: flex; flex-direction: column; gap: 0; padding: 0; }
@@ -103,12 +107,10 @@
 .page-security .row-title { font-weight: 500; font-size: 13px; }
 
 /* ── Privacy & data ── */
-.page-privacy section.pv-hero { margin-top: 0; padding: 18px 16px; gap: 14px; }
-.page-privacy section.pv-hero > * { padding: 0; border: 0; }
+.page-privacy section.pv-hero { margin-top: 0; padding: 16px; }
+.page-privacy section.card.pv-hero > .min0 { padding: 0; border: 0; }
 .page-privacy .pv-hero h3 { font-size: 14px; font-weight: 600; }
 .page-privacy .pv-hero p { font-size: 13px; color: var(--text-2); }
-.page-privacy .pv-badge { width: 34px; height: 34px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); }
-.page-privacy .pv-badge svg { width: 18px; height: 18px; }
 .page-privacy .pv-path code { font-family: var(--mono); background: var(--surface-2); color: var(--text-2); }
 .page-privacy section.card > .pv-kvs { display: flex; flex-direction: column; gap: 0; padding: 0; }
 .page-privacy .pv-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; padding: 10px 0; border-radius: 0; background: transparent; border-bottom: 1px solid var(--border-sub); }
@@ -142,15 +144,15 @@
 .page-notifications .rows > button.row:hover { background: var(--select); }
 .page-notifications button.row:hover .row-title { color: var(--text); }
 /* Severity is a colored glyph, not a filled tile. */
-.page-notifications .status-ico { width: 20px; height: 20px; margin-top: 0; border-radius: 0; background: transparent; }
+.page-notifications .status-ico { position: relative; width: 20px; height: 20px; margin-top: 0; border-radius: 0; background: transparent; }
 .page-notifications .status-ico svg { width: 15px; height: 15px; }
 .page-notifications .row-title { font-size: 13px; font-weight: 600; }
 .page-notifications .row.read .row-title { font-weight: 400; color: var(--text); }
 .page-notifications .row.read .status-ico { color: var(--text-3); }
 .page-notifications .row-sub { font-size: 12.5px; color: var(--text-2); }
 .page-notifications .row-time { font-size: 12px; }
-/* Unread is told by weight; the dot stays for screen readers and is a quiet neutral mark. */
-.page-notifications .new-dot { width: 6px; height: 6px; background: var(--text-2); margin-right: 8px; }
+/* Unread is told by weight and a quiet dot in the gutter left of the glyph, so every title starts on the same line. */
+.page-notifications .new-dot { width: 6px; height: 6px; background: var(--text-2); position: absolute; left: -11px; top: 7px; margin: 0; }
 .page-notifications .notif-rate { padding-left: 32px; }
 .page-notifications .snooze { padding-top: 10px; }
 .page-notifications .snooze-menu { border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-pop); }
@@ -265,12 +267,25 @@
 .overlay .panel-body { padding: 4px 22px 22px; gap: 18px; }
 .overlay .section h4 { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); }
 .overlay .secret-box code, .overlay pre.code { border: 0; background: var(--surface-2); font-family: var(--mono); }
-.overlay .cat-item { border: 0; border-radius: var(--r); background: var(--surface-2); transition: background var(--dur) var(--ease); }
-.overlay .cat-item:hover { border: 0; background: var(--surface-3); }
-.overlay .cat-item.local:hover { background: var(--surface-2); }
+/* Connect a tool: one flat list a section, split by hairlines. */
+.overlay .catalog { gap: 0; }
+.overlay .cat-item { align-items: center; gap: 14px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--border-sub); border-radius: 0; background: transparent; }
+.overlay .cat-item:last-child { border-bottom: 0; }
+.overlay .cat-item .min0 { flex: 1; }
+.overlay .cat-item b { font-weight: 500; }
+.overlay .cat-item p { margin: 2px 0 0; line-height: 1.45; }
+.overlay .cat-item .caps { margin-top: 6px; }
+.overlay button.cat-item { width: calc(100% + 20px); margin: 0 -10px; padding: 12px 10px; transition: background var(--dur) var(--ease); }
+.overlay button.cat-item:hover { background: var(--select); }
+.overlay button.cat-item:focus-visible { outline-offset: -2px; }
+.overlay .cat-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.overlay .cat-top > .small:not(:last-child)::after { content: ' ·'; }
+.overlay .cat-top .state { font-weight: 400; }
+.overlay .cat-top .spin { align-self: center; }
+.overlay .section > h4 { margin-bottom: 4px; }
 
 /* Keyboard shortcuts */
-.overlay .shortcuts { gap: 0; grid-template-columns: max-content 1fr; }
+.overlay .shortcuts { gap: 0; grid-template-columns: max-content 1fr; align-items: stretch; }
 .overlay .shortcuts dt, .overlay .shortcuts dd { padding: 9px 0; border-bottom: 1px solid var(--border-sub); }
 .overlay .shortcuts dt:last-of-type, .overlay .shortcuts dd:last-of-type { border-bottom: 0; }
 .overlay .shortcuts dt { padding-right: 24px; }
@@ -285,9 +300,9 @@
 .pal .pal-input input::placeholder { color: var(--text-3); }
 .pal .pal-list { padding: 6px; }
 .pal .pal-item { min-height: 34px; padding: 6px 10px; border-radius: var(--r-sm); gap: 12px; font-size: 13px; }
-.pal .pal-item.on { background: var(--accent-dim); }
+.pal .pal-item.on { background: var(--surface-3); }
 .pal .pal-item:hover:not(.on) { background: var(--select); }
-.pal .pal-item.on .pal-ico { color: var(--accent-ink); }
+.pal .pal-item.on :is(.pal-ico, .pal-hint, .pal-sub, kbd) { color: var(--text); }
 .pal .pal-hint { font-size: 12px; }
 .pal .pal-group { padding: 12px 10px 4px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); }
 .pal .pal-foot { gap: 18px; padding: 9px 18px; border-top: 1px solid var(--border-sub); }
@@ -321,3 +336,76 @@
 .page-security .sec-grid > section.card:not(:first-child) .btn.primary { background: var(--surface-2); color: var(--text); font-weight: 500; }
 .page-settings section.card .form .form-actions .btn.primary[type="submit"]:hover,
 .page-security .sec-grid > section.card:not(:first-child) .btn.primary:hover { background: var(--surface-3); opacity: 1; }
+
+/* ── Compact grids ── Short settings that each fit half the column sit two abreast. */
+.page-settings section.card > .role-grid.two, .page-settings section.card > .switch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; padding: 0; }
+.page-settings .role-grid.two .role-opt { gap: 12px; min-height: 46px; padding: 6px 0; }
+.page-settings .role-grid.two .role-opt select.input { width: 170px; }
+.page-settings .switch-grid .switch { gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--border-sub); }
+.page-settings .role-grid.two .role-opt:nth-last-child(2):nth-child(odd), .page-settings .switch-grid .switch:nth-last-child(2):nth-child(odd), .page-settings .switch-grid .switch:last-child { border-bottom: 0; }
+.page-settings section.card .field > input[type="number"] { width: 112px; justify-self: end; }
+.page-settings .cloud-form .field + .form-actions { margin-top: 2px; }
+.page-privacy section.card > .pv-kvs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+.page-privacy .pv-kv { align-content: center; }
+.page-privacy .pv-kv:nth-last-child(2):nth-child(odd) { border-bottom: 0; }
+/* Where data goes: a plain list, a long "when" folded. */
+.page-privacy .pv-flows li { padding-left: 0; }
+.page-privacy .pv-flows li::before { display: none; }
+.page-privacy .pv-flows summary { width: fit-content; font-size: 12px; color: var(--text-3); cursor: pointer; }
+.page-privacy .pv-flows summary:hover { color: var(--text); }
+.page-privacy .pv-flows details[open] summary { margin-bottom: 4px; }
+/* The strength bar and its rules belong to the new password above them: no lines between. */
+.page-security section.card .form > .form-row:has(+ .si-meter) > .field:last-child { border-bottom: 0; }
+.page-security section.card .form > .si-meter { margin-top: 0; }
+@media (max-width: 760px) {
+  .page-settings section.card > .role-grid.two, .page-settings section.card > .switch-grid, .page-privacy section.card > .pv-kvs { grid-template-columns: minmax(0, 1fr); }
+  .page-settings .role-grid.two .role-opt:nth-last-child(2), .page-settings .switch-grid .switch:nth-last-child(2):nth-child(odd), .page-privacy .pv-kv:nth-last-child(2):nth-child(odd) { border-bottom: 1px solid var(--border-sub); }
+}
+
+/* ── AI Tools, one status each ── */
+.page-tools .tool .tool-activity { margin: 0; }
+.page-tools .tool-foot { align-items: center; padding-top: 10px; }
+.page-tools .tool-last { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-tools .tools-key { padding: 0 2px; }
+.page-tools .tools-key summary { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; list-style: none; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.page-tools .tools-key summary::-webkit-details-marker { display: none; }
+.page-tools .tools-key summary:hover { color: var(--text); }
+.page-tools .tools-key summary svg { width: 12px; height: 12px; transition: transform var(--dur) var(--ease); }
+.page-tools .tools-key[open] summary svg { transform: rotate(90deg); }
+.page-tools .tools-key .detail-grid { margin-top: 8px; }
+
+/* Tool page: a wide chart beside a narrow column of facts, both filled. */
+.page-tool .tool-split { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 16px; }
+.page-tool .fact-rows { margin: 0; }
+.page-tool .fact-rows > div { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--border-sub); font-size: 12.5px; }
+.page-tool .fact-rows > div:last-child { border-bottom: 0; }
+.page-tool .fact-rows dt { color: var(--text-2); white-space: nowrap; }
+.page-tool .fact-rows dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .page-tool .tool-split { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── The sign-in screen, compact enough for an 800 px window ── */
+.si { padding: 24px 16px; }
+.si .si-shell.wide { width: min(460px, 100%); }
+.si .si-brand { gap: 8px; padding-bottom: 16px; }
+.si .si-mark { width: 44px; height: 44px; border-radius: 12px; }
+.si .si-mark svg { width: 22px; height: 22px; }
+.si .si-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.si .wide .si-rules { flex-direction: row; flex-wrap: wrap; gap: 2px 14px; }
+.si .si-more { font-size: 12px; text-align: center; color: var(--text-2); }
+.si .si-more summary { width: fit-content; margin: 0 auto; cursor: pointer; }
+.si .si-more summary:hover { color: var(--text); }
+.si .si-more p { margin: 6px 0 0; line-height: 1.5; }
+.si .si-shell.wide .si-main { padding: 22px 28px 20px; }
+.si .si-foot { margin-top: 14px; }
+@media (max-width: 480px) { .si .si-two { grid-template-columns: minmax(0, 1fr); gap: 14px; } }
+
+/* ── Narrow windows ── The page has no sheet of its own there, and a wide control goes under its label. */
+@media (max-width: 760px) { .page-settings .jump-links { margin: -8px -16px 0; padding: 8px; background: var(--canvas); } }
+@media (max-width: 640px) {
+  .page-settings section.card .field, .page-security section.card .field { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .page-settings section.card .field > :not(label):not(.help), .page-security section.card .field > :not(label):not(.help) { grid-column: 1; grid-row: auto; }
+  .page-settings section.card .field:not(:has(> .help)) > label, .page-security section.card .field:not(:has(> .help)) > label { grid-row: auto; }
+  .page-settings section.card .field > input[type="number"] { justify-self: start; }
+  .page-settings .switch:has(> .pv-select), .page-privacy .switch:has(> .pv-select) { flex-direction: column; align-items: stretch; gap: 8px; }
+  .page-settings .role-opt select.input { width: 170px; }
+}
