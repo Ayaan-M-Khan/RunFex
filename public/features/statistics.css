@@ -5,7 +5,7 @@
 .st-note { margin: 0 0 14px; }
 .st-trend { margin-bottom: 6px; }
 .st-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; }
-.st-legend > span:first-child { margin-right: auto; }
+.st-legend .st-cap { margin-right: auto; }
 .st-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .st-legend i { width: 8px; height: 8px; border-radius: 2px; background: var(--c2); }
 .st-cols { display: flex; }

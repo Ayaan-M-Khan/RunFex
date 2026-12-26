@@ -1,6 +1,9 @@
 import { adapters } from './adapters/index.js';
 import { DEFAULT_SETTINGS } from './db.js';
-import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
+import { CATEGORIES } from './router.js';
+import { performanceOf } from './stats.js';
+import { ASKED, SENT, demoSource } from './demo-period.js';
+import { addDays, lastNDays, startOfUtcMonth, utcDay } from './util.js';
 import { nextRun } from './automations.js';
 import { comingUp } from './coming-up.js';
 import { updateView } from './updates.js';
@@ -9,53 +12,61 @@ import { projectRatings } from './projects.js';
 /** Sample statistics in the same shape as buildStats(), for demo mode. */
 export function demoStats(now = new Date()) {
   const days = lastNDays(30, now);
+  const month = `${utcDay(now).slice(0, 7)}-01`;
   const ago = (min) => new Date(now.getTime() - min * 60_000).toISOString();
-  const daily = days.map((day, i) => ({ day, tokens: Math.round((4 + 2.4 * Math.sin(i / 2.2) + (i % 4)) * 1_100_000), requests: 60 + ((i * 17) % 45) }));
-  const busiest = daily.reduce((a, b) => (b.tokens > a.tokens ? b : a));
+  // The same made-up runs and usage as "Over time" (demo-period.js), counted the way the real page counts them.
+  const source = demoSource(now);
+  const end = utcDay(addDays(now, 1));
+  const label = (id) => (id === 'team' ? 'AI team' : adapters[id].engine.label);
+  const tokensOf = (rows) => rows.reduce((a, r) => a + (r.input_tokens ?? 0), 0);
+  const daily = days.map((day) => {
+    const rows = source.usage(day, day);
+    return { day, tokens: tokensOf(rows), requests: rows.reduce((a, r) => a + (r.requests ?? 0), 0) };
+  });
+  const most = (list) => list.reduce((a, b) => (b.tokens > a.tokens ? b : a));
+  const week = (seven, before) => {
+    const work = source.work(seven[0], before);
+    const rated = source.ratings(seven[0], before);
+    const auto = new Set(source.automationRuns().map((r) => r.t));
+    const by = [...new Set(work.map((t) => t.runner))].map((engine) => ({ engine, label: label(engine), completed: work.filter((t) => t.runner === engine && t.status === 'completed').length, failed: work.filter((t) => t.runner === engine && t.status === 'failed').length }))
+      .sort((x, y) => y.completed + y.failed - (x.completed + x.failed));
+    return {
+      from: seven[0], to: seven.at(-1), completed: work.filter((t) => t.status === 'completed').length, failed: work.filter((t) => t.status === 'failed').length,
+      sessions: source.sessions(seven[0]).filter((x) => x.updated_at.slice(0, 10) < before).length, automation_runs: work.filter((t) => auto.has(t.id)).length,
+      good: rated.reduce((a, r) => a + r.up, 0), poor: rated.reduce((a, r) => a + r.down, 0), top_reason: null,
+      tokens: tokensOf(source.usage(seven[0], seven.at(-1))), cost_usd: source.usage(seven[0], seven.at(-1)).reduce((a, r) => a + (r.cost_usd ?? 0), 0),
+      busiest_day: most(daily.filter((d) => seven.includes(d.day))), by_ai: by,
+    };
+  };
+  const { by_ai: _by, ...previous } = week(days.slice(16, 23), days[23]);
+  const { ais: performance, teams } = performanceOf(source.work(days[0], end), source.ratings(days[0], end));
+  const thisMonth = source.work(month, end);
+  const used = source.usage(month, days.at(-1));
+  const total = tokensOf(used);
+  const share = source.tools().map((t) => ({ id: t.id, name: t.name, adapter: t.adapter, vendor: adapters[t.adapter].vendor, tokens: tokensOf(used.filter((r) => r.integration_id === t.id)) }))
+    .filter((t) => t.tokens).map((t) => ({ ...t, share: (100 * t.tokens) / total })).sort((a, b) => b.tokens - a.tokens);
+  const done = (day) => source.work(day, utcDay(addDays(new Date(`${day}T00:00:00Z`), 1)));
   return {
     demo: true,
     generated_at: now.toISOString(),
-    // Sample week: made-up figures, shaped like review.js.
-    week: {
-      from: days[23], to: days[29], completed: 23, failed: 2, sessions: 14, automation_runs: 6, good: 9, poor: 2,
-      top_reason: { reason: 'incomplete', label: 'Incomplete', n: 2 }, tokens: daily.slice(23).reduce((a, d) => a + d.tokens, 0), cost_usd: 18.42,
-      busiest_day: daily.slice(23).reduce((a, b) => (b.tokens > a.tokens ? b : a)),
-      by_ai: [{ engine: 'claude-code', label: 'Claude Code', completed: 11, failed: 1 }, { engine: 'codex', label: 'Codex', completed: 8, failed: 1 }, { engine: 'team', label: 'AI team', completed: 4, failed: 0 }],
-      previous: { from: days[16], to: days[22], completed: 17, failed: 3, sessions: 11, automation_runs: 6, good: 5, poor: 3, top_reason: null, tokens: daily.slice(16, 23).reduce((a, d) => a + d.tokens, 0), cost_usd: 15.9, busiest_day: null },
-    },
-    // Sample activity: made-up counts, quieter at weekends.
-    activity: lastNDays(84, now).map((day, i) => { const wk = [0, 6].includes(new Date(day + 'T12:00:00Z').getUTCDay()); return { day, completed: wk ? i % 3 === 0 ? 1 : 0 : 1 + ((i * 7) % 5), failed: !wk && i % 9 === 4 ? 1 : 0 }; }),
+    week: { ...week(days.slice(23), end), previous },
+    activity: lastNDays(84, now).map((day) => ({ day, completed: done(day).filter((t) => t.status === 'completed').length, failed: done(day).filter((t) => t.status === 'failed').length })),
     // Sample tags: made-up counts.
     tags: [{ tag: 'website', tasks: 4, completed: 3, failed: 0, last_at: ago(60) }, { tag: 'release', tasks: 3, completed: 2, failed: 1, last_at: ago(60) }, { tag: 'billing', tasks: 2, completed: 1, failed: 0, last_at: ago(9) }],
-    totals: { tokens_mtd: 167_500_000, requests_mtd: 40_016, runs_mtd: 46, success_pct: 91.3, team_runs: 9, team_median_ms: 11 * 60_000, busiest_day: busiest },
-    share: [
-      { id: 7, name: 'Claude Code', adapter: 'claude-code', vendor: 'Anthropic', tokens: 96_200_000, share: 57.4 },
-      { id: 8, name: 'Codex', adapter: 'codex', vendor: 'OpenAI', tokens: 31_400_000, share: 18.7 },
-      { id: 1, name: 'Claude API', adapter: 'anthropic', vendor: 'Anthropic', tokens: 22_100_000, share: 13.2 },
-      { id: 2, name: 'OpenAI API', adapter: 'openai', vendor: 'OpenAI', tokens: 12_600_000, share: 7.5 },
-      { id: 3, name: 'Nightly research agent', adapter: 'custom-agent', vendor: 'Your own', tokens: 5_200_000, share: 3.1 },
-    ],
-    cache: [
-      { id: 7, name: 'Claude Code', adapter: 'claude-code', vendor: 'Anthropic', cache_pct: 96.8, cache_read: 88_900_000 },
-      { id: 8, name: 'Codex', adapter: 'codex', vendor: 'OpenAI', cache_pct: 61.2, cache_read: 17_300_000 },
-      { id: 1, name: 'Claude API', adapter: 'anthropic', vendor: 'Anthropic', cache_pct: 42.5, cache_read: 8_100_000 },
-    ],
+    totals: {
+      tokens_mtd: total, requests_mtd: used.reduce((a, r) => a + (r.requests ?? 0), 0), runs_mtd: thisMonth.length,
+      success_pct: thisMonth.length ? (100 * thisMonth.filter((t) => t.status === 'completed').length) / thisMonth.length : null, team_runs: teams.runs, team_median_ms: teams.median_ms, busiest_day: most(daily),
+    },
+    share,
+    // Sample cache reuse: a made-up part of each tool's tokens.
+    cache: [[7, 96.8, 0.92], [8, 61.2, 0.55], [1, 42.5, 0.37]].map(([id, cache_pct, part]) => ({ tool: share.find((t) => t.id === id), cache_pct, part })).filter((c) => c.tool)
+      .map(({ tool: { id, name, adapter, vendor, tokens }, cache_pct, part }) => ({ id, name, adapter, vendor, cache_pct, cache_read: Math.round(tokens * part) })),
     daily,
-    performance: [
-      { id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', runs: 24, ok: 23, failed: 1, reviews: 2, approved: 2, reviewed: 9, passed: 7, success_pct: 95.8, median_ms: 4.2 * 60_000, passed_review_pct: 77.8, rated_good: 6, rated_poor: 1 },
-      { id: 'codex', label: 'Codex', vendor: 'OpenAI', runs: 19, ok: 18, failed: 1, reviews: 9, approved: 7, reviewed: 0, passed: 0, success_pct: 94.7, median_ms: 2.1 * 60_000, passed_review_pct: null, rated_good: 3, rated_poor: 1 },
-      { id: 'copilot-cli', label: 'GitHub Copilot', vendor: 'GitHub', runs: 8, ok: 8, failed: 0, reviews: 0, approved: 0, reviewed: 0, passed: 0, success_pct: 100, median_ms: 40_000, passed_review_pct: null, rated_good: 2, rated_poor: 0 },
-      { id: 'gemini-cli', label: 'Gemini CLI', vendor: 'Google', runs: 3, ok: 0, failed: 3, reviews: 0, approved: 0, reviewed: 0, passed: 0, success_pct: 0, median_ms: null, passed_review_pct: null, rated_good: 0, rated_poor: 0 },
-    ],
+    performance,
     asks: {
-      total: 58,
-      by_category: [
-        { category: 'code', label: 'Coding', count: 21 }, { category: 'writing', label: 'Writing', count: 13 }, { category: 'planning', label: 'Planning', count: 9 },
-        { category: 'debug', label: 'Debugging', count: 7 }, { category: 'quick', label: 'Quick question', count: 5 }, { category: 'research', label: 'Research', count: 3 },
-      ],
-      by_engine: [
-        { id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', count: 31 }, { id: 'codex', label: 'Codex', vendor: 'OpenAI', count: 17 }, { id: 'copilot-cli', label: 'GitHub Copilot', vendor: 'GitHub', count: 10 },
-      ],
+      total: ASKED.reduce((a, [, n]) => a + n, 0),
+      by_category: ASKED.map(([category, count]) => ({ category, label: CATEGORIES[category], count })),
+      by_engine: ['claude-code', 'codex', 'copilot-cli'].map((id) => ({ id, label: label(id), vendor: adapters[id].vendor, count: Object.values(SENT).reduce((a, by) => a + (by[id] ?? 0), 0) })),
     },
     recent_routes: [
       { at: ago(12), kind: 'chat', category: 'Debugging', engine: 'claude-code', engine_label: 'Claude Code', why: 'Debugging: Claude Code is one of the strongest for debugging.', preview: 'Why does the invoice export crash on empty rows?' },

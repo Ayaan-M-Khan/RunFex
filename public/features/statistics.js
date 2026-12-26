@@ -1,15 +1,18 @@
 /**
- * "Over time" on Statistics (server/period.js): a period you choose next to the one before it, one chart of the work
- * done, and one table at a time (by AI, project, automation, AI team, tool or month), each as CSV. It loads when the
+ * "Over time" on Statistics (server/period.js): a period you choose next to the one before it, one chart (runs, tokens or
+ * spend), and one table at a time (by AI, project, automation, AI team, routing choice, tool or month), each as CSV. It loads when the
  * page opens or you change what's shown, not with the state poll. app.js passes its helpers in, as for months.js.
  */
 const FRESH_MS = 60_000;
 const RETRY_MS = 30_000;
 const PERIODS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']];
-const VIEWS = [['ais', 'AIs'], ['projects', 'Projects'], ['automations', 'Automations'], ['teams', 'AI teams'], ['tools', 'Tools'], ['months', 'Months']];
+const MEASURES = [['runs', 'Runs'], ['tokens', 'Tokens'], ['cost_usd', 'Spend']];
+// Who counted a tool's usage (usage_daily.source).
+const ORIGIN = { api: 'Reported by its provider', local: 'Read from the app’s logs on this computer', app: 'Counted by RunFex from each reply', webhook: 'Sent by your script', manual: 'Entered by you' };
+const VIEWS = [['ais', 'AIs'], ['projects', 'Projects'], ['automations', 'Automations'], ['teams', 'AI teams'], ['routing', 'Routing'], ['tools', 'Tools'], ['months', 'Months']];
 
 export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, plural, dur, rel, emptyBlock, engineById, logo, focusSpot, saveFile, toast }) {
-  const fresh = (demo) => ({ demo, days: 30, project: '', view: 'ais', data: new Map(), error: null, errorAt: 0, loading: null, busy: false });
+  const fresh = (demo) => ({ demo, days: 30, project: '', view: 'ais', measure: 'runs', data: new Map(), error: null, errorAt: 0, loading: null, busy: false });
   let P = fresh(S.demo);
   const mine = () => (P.demo === S.demo ? P : (P = fresh(S.demo)));
   const root = () => (S.demo ? '/api/demo/stats/period' : '/api/stats/period');
@@ -44,16 +47,25 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
   const UNIT = { day: 'a day', week: 'a week', month: 'a month' };
   function trend(d) {
     const { unit, points } = d.trend;
-    const max = Math.max(...points.map((p) => p.completed + p.failed));
-    if (!max) return '';
-    const name = (p) => (unit === 'day' ? shortDay(p.from) : `${shortDay(p.from)} to ${shortDay(p.to)}`);
-    const said = (p) => `${name(p)}: ${p.completed} finished${p.failed ? `, ${p.failed} failed` : ''}`;
+    const items = MEASURES.filter(([k]) => (k === 'runs' ? d.totals.runs : points.some((p) => p[k] != null)));
+    if (!items.length) return '';
+    const on = items.some(([k]) => k === P.measure) ? P.measure : items[0][0];
+    const runs = on === 'runs';
+    const fmt = { tokens: fmtNum, cost_usd: fmtUsd }[on];
+    const max = Math.max(...points.map((p) => (runs ? p.completed + p.failed : p[on] ?? 0)));
+    const name = (p) => (p.from === p.to ? shortDay(p.from) : `${shortDay(p.from)} to ${shortDay(p.to)}`);
+    const figure = (p) => (p[on] == null ? 'not reported' : `${fmt(p[on])}${on === 'tokens' ? ' tokens' : ''}`);
+    const said = (p) => `${name(p)}: ${runs ? `${p.completed} finished${p.failed ? `, ${p.failed} failed` : ''}` : figure(p)}`;
     const every = Math.ceil(points.length / 7); // about seven labels fit
-    const bars = points.map((p, i) => `<div class="st-col" title="${esc(said(p))}"><div class="st-plot">${p.failed ? `<i class="failed" style="height:${(100 * p.failed) / max}%"></i>` : ''}${p.completed ? `<i style="height:${(100 * p.completed) / max}%"></i>` : ''}</div>
+    const part = (n, cls = '') => (n ? `<i class="${cls}" style="height:${(100 * n) / max}%"></i>` : '');
+    const bars = points.map((p, i) => `<div class="st-col" title="${esc(said(p))}"><div class="st-plot">${runs ? part(p.failed, 'failed') + part(p.completed) : part(p[on])}</div>
       <span class="st-tick">${i % every === 0 ? esc(unit === 'month' ? new Date(`${p.from}T00:00:00Z`).toLocaleDateString([], { month: 'short', timeZone: 'UTC' }) : shortDay(p.from)) : ''}</span></div>`).join('');
-    return `<div class="st-trend"><div class="lineup-label st-legend"><span>Runs ${UNIT[unit]}, at most ${max}</span><span aria-hidden="true"><i></i>Finished</span>${points.some((p) => p.failed) ? '<span aria-hidden="true"><i class="failed"></i>Failed</span>' : ''}</div>
+    const label = `${MEASURES.find(([k]) => k === on)[1]} ${UNIT[unit]}`;
+    const gaps = !runs && points.some((p) => p[on] == null) ? '. No bar means nothing was reported' : '';
+    return `<div class="st-trend"><div class="lineup-label st-legend">${items.length > 1 ? seg('Chart', 'st-measure', items, on) : ''}<span class="st-cap">${esc(`${label}, at most ${runs ? num(max) : fmt(max)}${gaps}`)}</span>
+        ${runs ? `<span aria-hidden="true"><i></i>Finished</span>${points.some((p) => p.failed) ? '<span aria-hidden="true"><i class="failed"></i>Failed</span>' : ''}` : ''}</div>
       <div class="st-cols" aria-hidden="true">${bars}</div>
-      <table class="sr-only"><caption>Runs ${UNIT[unit]}</caption><thead><tr><th>When</th><th>Finished</th><th>Failed</th></tr></thead><tbody>${points.map((p) => `<tr><td>${esc(name(p))}</td><td>${p.completed}</td><td>${p.failed}</td></tr>`).join('')}</tbody></table></div>`;
+      <table class="sr-only"><caption>${esc(label)}</caption><thead><tr><th>When</th>${runs ? '<th>Finished</th><th>Failed</th>' : `<th>${esc(label)}</th>`}</tr></thead><tbody>${points.map((p) => `<tr><td>${esc(name(p))}</td>${runs ? `<td>${p.completed}</td><td>${p.failed}</td>` : `<td>${esc(figure(p))}</td>`}</tr>`).join('')}</tbody></table></div>`;
   }
 
   const WORK_HEADS = '<th class="r">Runs</th><th class="r">Succeeded</th><th class="r">Failed</th><th class="r" title="The middle run: half took longer">Typical time</th><th class="r">Average</th>';
@@ -64,8 +76,8 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
 
   const TABLES = {
     ais: (d) => (d.ais.length
-      ? table('By AI', `<th>AI</th>${WORK_HEADS}<th class="r">You rated</th>`, d.ais.map((a) => `<tr>${nameCell(a.name, '', engineById(a.id, a.name))}${workCells(a)}${rated(a)}</tr>`).join(''))
-        + `<p class="fine">Each step of an AI team counts for the AI that did it, so these add up to more than the runs above.${d.project ? ' Ratings aren’t split by project.' : ''}</p>`
+      ? table('By AI', `<th>AI</th>${WORK_HEADS}<th class="r">You rated</th>`, d.ais.map((a) => `<tr>${nameCell(a.name, a.vendor, engineById(a.id, a.name))}${workCells(a)}${rated(a)}</tr>`).join(''))
+        + `<p class="fine">Each step of an AI team counts for the AI that did it, so these can add up to more than the runs above.${d.project ? ' Ratings aren’t split by project.' : ''}</p>`
       : emptyBlock('No runs in this period', 'Start an assistant task, an AI team task or Ask all to compare how your AIs do.')),
     projects: (d) => (d.projects.length
       ? table('By project', `<th>Project</th>${WORK_HEADS}<th class="r">App sessions</th><th class="r">Session tokens</th>`, d.projects.map((p) => `<tr>${nameCell(p.name, p.folder)}${workCells(p)}${cell(p.sessions ? num(p.sessions) : null)}${cell(fmtNum(p.session_tokens))}</tr>`).join(''))
@@ -77,14 +89,19 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
     teams: (d) => (d.teams.length
       ? table('AI teams', `<th>Kind</th>${WORK_HEADS}<th class="r" title="How often the first review approved the work as built">Approved at once</th><th class="r">Fails most at</th>`, d.teams.map((t) => `<tr>${nameCell(t.name, '')}${workCells(t)}${cell(t.reviewed ? `${t.passed} of ${t.reviewed}` : null)}${cell(t.fails_at ? `${t.fails_at.step} (${t.fails_at.n})` : null)}</tr>`).join(''))
       : emptyBlock('No AI team work in this period', 'Start an AI team task to have one AI plan, one build and one review.')),
+    routing: (d) => (d.project ? emptyBlock('Routing isn’t split by project', 'Choose all projects to see which AIs Automatic picked.')
+      : d.routing.length
+        ? table('By routing choice', '<th>Kind of request</th><th>Sent to</th><th class="r">Requests</th><th class="r">Share of that kind</th>', d.routing.map((r) => `<tr>${nameCell(r.kind, '')}<td><span class="cell-tool">${engineById(r.id, r.name)}<span class="min0 ellipsis">${esc(r.name)}</span></span></td>${cell(num(r.requests))}${cell(pct(r.share_pct))}</tr>`).join(''))
+          + `<p class="fine">Chat messages, tasks and AI teams that Automatic found an AI for. For an AI team or Ask all, the AI that built or combined.${d.routing_from ? ` RunFex keeps the latest 300 choices, so these start ${esc(shortDay(d.routing_from))}.` : ''}</p>`
+        : emptyBlock('No routing choices in this period', 'With the assistant on Automatic, each request goes to the best AI for its kind, and the choice is counted here.')),
     tools: (d) => (d.project ? emptyBlock('Usage isn’t split by project', 'Providers report tokens and spend for a whole account. Choose all projects to see them.')
       : d.tools.length
-        ? table('By tool', '<th>Tool</th><th class="r">Tokens</th><th class="r">Before</th><th class="r">Requests</th><th class="r">Spend</th><th class="r">Before</th>', d.tools.map((t) => `<tr>${nameCell(t.name, t.counted_elsewhere ? 'Also in the Claude API’s figures; counted once in the totals' : '', logo(t, 'xs'))}
+        ? table('By tool', '<th>Tool</th><th class="r">Tokens</th><th class="r">Before</th><th class="r">Requests</th><th class="r">Spend</th><th class="r">Before</th>', d.tools.map((t) => `<tr>${nameCell(t.name, [t.origin.map((o) => ORIGIN[o]).filter(Boolean).join('; '), t.counted_elsewhere ? 'also in the Claude API’s figures, counted once in the totals' : ''].filter(Boolean).join(', '), logo(t, 'xs'))}
             ${cell(fmtNum(t.tokens))}${cell(d.comparable ? fmtNum(t.before.tokens) : null)}${cell(num(t.requests))}${cell(fmtUsd(t.cost_usd), t.in_plan ? 'In plan' : '—')}${cell(d.comparable ? fmtUsd(t.before.cost_usd) : null)}</tr>`).join(''))
-          + '<p class="fine">What each provider or app reported. A dash means it didn’t report that figure. It is not zero.</p>'
+          + '<p class="fine">Under each tool is who counted its figures. A dash means a figure wasn’t reported. It is not zero.</p>'
         : emptyBlock('No usage reported in this period', 'Connect a tool that reports usage on AI Tools.')),
     months: (d) => table('Month by month', `<th>Month (UTC)</th>${WORK_HEADS}<th class="r">Runs vs month before</th>${d.project ? '' : '<th class="r">Tokens</th><th class="r">Spend</th>'}`, d.months.map((m) => `<tr>${nameCell(longMonth(m.month), m.current ? 'So far' : '')}${workCells(m)}${cell(m.current || m.runs_change == null ? null : m.runs_change === 0 ? 'Same' : `${num(Math.abs(m.runs_change))} ${m.runs_change > 0 ? 'more' : 'fewer'}`)}${d.project ? '' : `${cell(fmtNum(m.tokens))}${cell(fmtUsd(m.cost_usd))}`}</tr>`).join(''))
-      + '<p class="fine">Always the last 12 months, whatever period you chose. <a href="#usage">Usage & Costs</a> has each month’s tools and models.</p>',
+      + '<p class="fine">Always the last 12 months, whatever period you chose. A change shows only next to a whole month on record. <a href="#usage">Usage & Costs</a> has each month’s tools and models.</p>',
   };
 
   const seg = (label, action, items, on) => `<div class="seg" role="group" aria-label="${label}">${items.map(([v, t]) => `<button type="button" class="seg-btn" data-action="${action}" data-value="${v}" aria-pressed="${String(on) === String(v)}">${t}</button>`).join('')}</div>`;
@@ -103,11 +120,11 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
     const csv = P.view === 'months' ? d.months.length : d[P.view].length;
     return `${controls}${failed}
       ${nothing ? emptyBlock(d.project ? 'Nothing here for this project' : 'Nothing in this period yet', 'Figures appear once work finishes here or a tool reports usage. Try a longer period.')
-        : `<p class="muted small st-note">${esc(`${shortDay(d.from)} to ${shortDay(d.to)}, in UTC days. ${against}`)}</p>${figures(d)}${trend(d)}`}
+        : `<p class="muted small st-note">${esc(`${shortDay(d.from)} to ${shortDay(d.to)}. Days here start at midnight UTC, as in providers’ reports, not in your time zone. ${against}`)}</p>${figures(d)}${trend(d)}`}
       <div class="st-split">${seg('Split by', 'st-view', VIEWS, P.view)}
         ${csv ? `<button type="button" class="btn small ghost" data-action="st-csv" title="This table, as a spreadsheet file">${ICON.download}Table as CSV</button>` : ''}</div>
       <div class="st-table">${TABLES[P.view](d)}</div>
-      ${S.demo ? '' : `<div class="st-foot"><button type="button" class="btn small ghost" data-action="st-history">${ICON.download}Task history as CSV</button><span class="faint small">Every task in this period: name, AI, times, status, rating and tags. Not what you asked, results, errors or notes.</span></div>`}`;
+      ${S.demo ? '' : `<div class="st-foot"><button type="button" class="btn small ghost" data-action="st-history">${ICON.download}Task history as CSV</button><span class="faint small">Every task in this period: name, AI, project, times, status, rating and tags. Not what you asked, results, errors, notes or folder paths.</span></div>`}`;
   }
 
   function redraw() {
@@ -176,6 +193,10 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
       'st-days': (el) => choose({ days: Number(el.dataset.value) }),
       'st-view': (el) => {
         mine().view = el.dataset.value;
+        redraw();
+      },
+      'st-measure': (el) => {
+        mine().measure = el.dataset.value;
         redraw();
       },
       'st-retry': () => load({ force: true }),

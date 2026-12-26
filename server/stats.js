@@ -11,8 +11,8 @@ import { lastNDays, mean, median, notCancelledSql, rowTokens, runMs, startOfUtcM
 import { activityDays, tagStats, weekReview } from './review.js';
 
 const nz = (v) => v ?? 0;
-const ENGINE_LABEL = (id) => adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id);
-const ENGINE_VENDOR = (id) => adapters[id]?.vendor ?? (id === 'claude-api' ? 'Anthropic' : null);
+export const ENGINE_LABEL = (id) => adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id);
+export const ENGINE_VENDOR = (id) => adapters[id]?.vendor ?? (id === 'claude-api' ? 'Anthropic' : null);
 // Kinds of work your ratings count for: smart routing's, plus reviewing (how you rated an AI team's reviews).
 const KIND_LABEL = { ...CATEGORIES, review: 'Reviewing' };
 
@@ -89,14 +89,15 @@ export function listRatings({ engine = null, value = null, kind = null, offset =
 }
 
 /**
- * A spreadsheet cell. Text a spreadsheet would run as a formula (starting =, +, -, @, tab or return) gets a leading
- * apostrophe, since titles can come from what an AI wrote.
+ * A spreadsheet cell. Text a spreadsheet would run as a formula (starting =, +, -, @, tab or return, spaces before it or
+ * not) gets a leading apostrophe, since titles can come from what an AI wrote. Text with a semicolon or tab is quoted
+ * too: where a spreadsheet splits on those, the rest would become a cell of its own.
  */
 export const csvCell = (v) => {
   if (v == null) return '';
   let s = String(v);
-  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  if (typeof v !== 'number' && /^\s*[=+\-@＝＋－＠\t\r\n]/.test(s)) s = `'${s}`;
+  return /[",;\t\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 /** Every rating that matches the filters, newest first, as CSV (up to 100,000). */
@@ -154,11 +155,16 @@ export function ratingsCard() {
   };
 }
 
+/** Your Good and Not good ratings of each AI's work from `since` up to `before` (UTC days). */
+export const ratingTotals = (since, before = '9999-12-31') => db.prepare('SELECT engine, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? AND at < ? GROUP BY engine')
+  .all(`${since}T00:00:00.000Z`, `${before}T00:00:00.000Z`);
+
 /**
  * How your AIs did on work run here (background tasks, each stage of an AI team, Ask all answers), out of finished
- * tasks, with your ratings from `since` up to `before` (UTC days). `teams`: AI team and Ask all tasks as a whole.
+ * tasks, next to your `ratings` over the same days (ratingTotals). Times are of work that succeeded, as everywhere on
+ * Statistics. `teams`: AI team and Ask all tasks as a whole.
  */
-export function performanceOf(tasks, since, before = '9999-12-31') {
+export function performanceOf(tasks, ratings) {
   const perf = new Map();
   const entry = (id) => {
     if (!perf.has(id)) perf.set(id, { id, label: ENGINE_LABEL(id), vendor: ENGINE_VENDOR(id), runs: 0, ok: 0, failed: 0, durations: [], reviews: 0, approved: 0, reviewed: 0, passed: 0 });
@@ -172,7 +178,7 @@ export function performanceOf(tasks, since, before = '9999-12-31') {
       e.runs += 1;
       if (t.status === 'completed') e.ok += 1;
       else e.failed += 1;
-      e.durations.push(runMs(t));
+      if (t.status === 'completed') e.durations.push(runMs(t));
       continue;
     }
     teamRuns += 1;
@@ -192,7 +198,7 @@ export function performanceOf(tasks, since, before = '9999-12-31') {
       e.runs += 1;
       if (s.status === 'done') e.ok += 1;
       else e.failed += 1;
-      e.durations.push(runMs(s));
+      if (s.status === 'done') e.durations.push(runMs(s));
       // The first review says how the builder's work held up, and how often this reviewer asks for changes.
       if (s.key === 'review' && s.verdict) {
         e.reviews += 1;
@@ -205,8 +211,7 @@ export function performanceOf(tasks, since, before = '9999-12-31') {
       }
     }
   }
-  // Your Good / Not good ratings of each AI's work over the same days (ratings.js).
-  for (const r of db.prepare('SELECT engine, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? AND at < ? GROUP BY engine').all(`${since}T00:00:00.000Z`, `${before}T00:00:00.000Z`)) {
+  for (const r of ratings) {
     const e = perf.get(r.engine);
     if (e) Object.assign(e, { rated_good: r.up, rated_poor: r.down });
   }
@@ -270,7 +275,7 @@ export function buildStats(now = new Date()) {
   const tasks = db.prepare(`SELECT status, runner, started_at, finished_at FROM tasks WHERE ${RAN} AND runner != 'team'`).all(from)
     // Only an AI team's detail is read: it holds the stages.
     .concat(db.prepare(`SELECT status, runner, started_at, finished_at, detail FROM tasks WHERE ${RAN} AND runner = 'team'`).all(from));
-  const { ais: performance, teams } = performanceOf(tasks.filter((t) => t.finished_at >= since), since); // tasks also has this month's earlier ones, on the 31st
+  const { ais: performance, teams } = performanceOf(tasks.filter((t) => t.finished_at >= since), ratingTotals(since)); // tasks also has this month's earlier ones, on the 31st
 
   // ── What you ask for, and where Automatic sent it ──
   const log = db.prepare('SELECT * FROM routing_log WHERE at >= ? ORDER BY id DESC').all(`${since}T00:00:00.000Z`);

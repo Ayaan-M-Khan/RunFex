@@ -227,14 +227,14 @@ async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30
 
 let toastTimer;
 /**
- * One CSV cell. Text that starts like a formula (= + - @, tab, return) gets a leading ' so a spreadsheet shows it
+ * One CSV cell, by the same rules as csvCell in server/stats.js. Text that starts like a formula (= + - @, tab, return) gets a leading ' so a spreadsheet shows it
  * as text instead of running it: a tool's name comes from you or from what a connected tool reports.
  */
 function csvCell(v) {
   if (v == null) return '';
   let t = String(v);
-  if (typeof v === 'string' && /^[=+\-@\t\r]/.test(t)) t = `'${t}`;
-  return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  if (typeof v === 'string' && /^\s*[=+\-@＝＋－＠\t\r\n]/.test(t)) t = `'${t}`;
+  return /[",;\t\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
 window.accCsvCell = csvCell; // for the interface checks
 
@@ -1738,7 +1738,7 @@ const VIEWS = {
         ${tile('Tokens this month', fmtNum(t.tokens_mtd), 'All tools, cache included')}
         ${tile('Requests this month', t.requests_mtd?.toLocaleString() ?? null, 'Where tools report them')}
         ${tile('AI runs this month', t.runs_mtd, t.success_pct == null ? 'Tasks your AIs ran here' : `${pct(t.success_pct)} finished successfully`)}
-        ${tile('AI team tasks', t.team_runs, t.team_median_ms == null ? 'Last 30 days' : `Usually take ${dur(t.team_median_ms)}`)}
+        ${tile('AI team and Ask all', t.team_runs, t.team_median_ms == null ? 'Last 30 days' : `Usually take ${dur(t.team_median_ms)}`)}
         ${tile('Busiest day', t.busiest_day ? fmtNum(t.busiest_day.tokens) : null, t.busiest_day ? `${shortDay(t.busiest_day.day)}, in tokens` : 'In tokens', { na: 'No usage yet' })}
       </div>
       ${st.week ? weekCard(st.week) : ''}

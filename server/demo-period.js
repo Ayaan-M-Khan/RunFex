@@ -1,45 +1,104 @@
-/** Sample figures for "Over time" on Statistics in the demo, in the shape buildPeriod() returns (period.js). Made up. */
+/**
+ * Sample work for Statistics in the demo: made-up runs, ratings and routing choices, one by one, in the shape period.js
+ * reads. "Over time", Your week, Activity and How your AIs perform all count these same runs, so their figures agree.
+ * It starts when the demo's usage does (demo-months.js). Nothing is random and nothing is stored.
+ */
+import { demoMonthData } from './demo-months.js';
+import { demoProjects } from './demo.js';
 import { addDays, startOfUtcDay, utcDay } from './util.js';
 
 const MIN = 60_000;
-const work = (runs, failed, median, mean) => ({ runs, ok: runs - failed, failed, stopped: 0, success_pct: runs ? (100 * (runs - failed)) / runs : null, failed_pct: runs ? (100 * failed) / runs : null, median_ms: median * MIN, mean_ms: mean * MIN });
+const DAY = 86_400_000;
+const NEWS = 2; // ids and names as on the demo's Automations page
+const REPORT = 1;
+const TIDY = 3;
+const NAMES = { [REPORT]: 'Weekly AI usage report', [NEWS]: 'Morning AI news', [TIDY]: 'Tidy the project README' };
+const ORIGIN = { 'claude-code': 'local', codex: 'local', 'copilot-cli': 'local', 'custom-agent': 'webhook' };
 
-export function demoPeriod({ days, project }, now = new Date()) {
-  const end = addDays(startOfUtcDay(now), 1);
-  const start = addDays(end, -days);
-  const k = { 7: 0.27, 30: 1, 90: 2.8, 365: 7 }[days];
-  const n = (x) => Math.max(1, Math.round(x * k));
-  const step = days <= 30 ? 1 : days <= 90 ? 7 : null;
-  const points = [];
-  for (let d = start; d < end;) {
-    const next = step ? addDays(d, step) : new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
-    const i = points.length;
-    const size = step === 1 ? 1 : step === 7 ? 6 : 22;
-    points.push({ from: utcDay(d), to: utcDay(addDays(next < end ? next : end, -1)), completed: (1 + ((i * 7) % 4)) * size, failed: i % 5 === 3 ? size : 0 });
-    d = next;
-  }
-  const completed = points.reduce((a, p) => a + p.completed, 0);
-  const failed = points.reduce((a, p) => a + p.failed, 0);
-  const usage = project ? { tokens: null, requests: null, cost_usd: null } : { tokens: n(167_500_000), requests: n(40_016), cost_usd: n(6120) / 100 };
-  const projects = [['C:\\Projects\\website', 21, 2, 4.4, 6.1, 11, 38_400_000], ['C:\\Projects\\invoices-api', 12, 1, 6.2, 8.8, 7, 21_100_000], ['C:\\Projects\\notes', 4, 0, 1.6, 1.9, 2, 1_900_000]]
-    .map(([folder, r, f, med, avg, s, t]) => ({ folder, name: folder.split('\\').at(-1), ...work(n(r), Math.min(n(r), f), med, avg), sessions: n(s), session_tokens: n(t) }));
-  const month = (i) => utcDay(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))).slice(0, 7);
-  const monthRuns = [46, 61, 52, 38, 29, 17];
+/** The same whole number for the same day and run, spread evenly enough to pick things by. */
+const pick = (day, i, of) => {
+  let h = Math.imul(day * 31 + i * 7 + 11, 2_654_435_761);
+  h = Math.imul(h ^ (h >>> 15), 2_246_822_519);
+  return ((h ^ (h >>> 13)) >>> 0) % of;
+};
+
+/** What an AI team or Ask all kept of its steps, one after the other, ending when the task did. */
+function detailOf(mode, folder, failed, end, ms, asked) {
+  const steps = mode === 'compare'
+    ? [...['claude-code', 'codex', 'copilot-cli'].map((engine) => [`answer-${engine}`, 'Answer', engine, 0.7]), ['merge', 'Combine', 'claude-code', 0.3]]
+    : [['plan', 'Plan', 'codex', 0.15], ['build', 'Build', 'claude-code', 0.6], ['review', 'Review', 'codex', 0.25]];
+  let at = 0;
+  return JSON.stringify({ mode, folder, stages: steps.map(([key, label, engine, share]) => {
+    if (failed && key === 'review') return { key, label, engine, status: 'pending' };
+    const from = end - ms + (mode === 'compare' && key !== 'merge' ? 0 : at);
+    at = from - (end - ms) + ms * share;
+    return { key, label, engine, status: failed && key === 'build' ? 'failed' : 'done', started_at: new Date(from).toISOString(), finished_at: new Date(from + ms * share).toISOString(),
+      ...(key === 'review' ? { verdict: asked ? 'changes' : 'approve' } : {}) };
+  }) });
+}
+
+function runsOf(day, now) {
+  const n = Date.parse(`${day}T00:00:00Z`) / DAY;
+  const week = new Date(n * DAY).getUTCDay();
+  const weekend = week === 0 || week === 6;
+  const [site, billing, handbook] = ['website', 'billing-service', 'handbook'].map((name) => `C:\\Users\\alex\\projects\\${name}`);
+  const count = weekend ? pick(n, 0, 2) : 2 + pick(n, 0, 4);
+  return Array.from({ length: count }, (_, i) => {
+    const auto = weekend ? null : i === 0 ? NEWS : i === 1 && week === 1 ? REPORT : i === 1 && week === 5 ? TIDY : null;
+    const kind = pick(n, i + 10, 100);
+    const mode = auto === NEWS ? 'compare' : auto === TIDY || (!auto && kind < 24) ? 'team' : null;
+    const runner = mode ? 'team' : auto === REPORT || kind < 60 ? 'claude-code' : kind < 86 ? 'codex' : 'copilot-cli';
+    const failed = auto !== NEWS && pick(n, i + 20, 14) === 0;
+    const where = pick(n, i + 30, 10);
+    const folder = auto === TIDY ? site : mode === 'compare' || auto || where > 7 ? null : where < 4 ? site : where < 7 ? billing : handbook;
+    const [least, spread] = mode === 'team' ? [8, 9] : mode ? [1.6, 1.4] : { 'claude-code': [2.5, 5], codex: [1.4, 2.4], 'copilot-cli': [0.4, 0.8] }[runner];
+    const ms = Math.round((least + (spread * pick(n, i + 40, 100)) / 100) * MIN);
+    // Nothing has finished later than now, and today's runs stay today's.
+    const end = Math.max(n * DAY + 1, Math.min(n * DAY + (8 + 2 * i) * 60 * MIN + pick(n, i + 50, 90) * MIN, now.getTime() - (count - i) * MIN));
+    return { id: n * 10 + i, status: failed ? 'failed' : 'completed', runner, outcome: null, folder, automation: auto, finished_at: new Date(end).toISOString(), started_at: new Date(end - ms).toISOString(),
+      detail: mode ? detailOf(mode, folder, failed, end, ms, pick(n, i + 60, 4) === 0) : null };
+  });
+}
+
+/** Ratings, matching "What your ratings taught Automatic" (demo.js): how many days ago, of whose work, Good or not. */
+const RATED = [[0, 'claude-code', 1], [0, 'codex', 1], [0, 'claude-code', -1], [0, 'copilot-cli', 1], [1, 'codex', -1], [1, 'claude-code', 1], [2, 'codex', 1], [3, 'claude-code', 1], [4, 'claude-code', 1],
+  [9, 'codex', 1], [10, 'claude-code', 1], [12, 'claude-code', 1], [13, 'copilot-cli', 1]];
+/** Kinds of request and the AIs Automatic chose, over 30 days (demoStats in demo.js shows the same ones). */
+export const ASKED = [['code', 21], ['writing', 13], ['planning', 9], ['debug', 7], ['quick', 5], ['research', 3]];
+export const SENT = { code: { 'claude-code': 13, codex: 8 }, writing: { 'claude-code': 9, 'copilot-cli': 4 }, planning: { 'claude-code': 5, codex: 4 }, debug: { 'claude-code': 4, codex: 3 }, quick: { 'copilot-cli': 5 }, research: { codex: 2, 'copilot-cli': 1 } };
+
+export function demoSource(now = new Date()) {
+  const usage = demoMonthData(now);
+  const adapterOf = new Map(usage.tools.map((t) => [t.id, t.adapter]));
+  const rows = usage.rows.map((r) => ({ ...r, source: ORIGIN[adapterOf.get(r.integration_id)] ?? 'api' }));
+  const first = usage.firsts.map((f) => f.day).sort()[0];
+  const today = startOfUtcDay(now);
+  const runs = [];
+  for (let d = new Date(`${first}T00:00:00Z`); d <= today; d = addDays(d, 1)) runs.push(...runsOf(utcDay(d), now));
+  const ratings = RATED.map(([ago, engine, value]) => ({ day: utcDay(addDays(today, -ago)), engine, value }));
+  const totals = (key, list) => [...new Set(list.map((r) => r[key]))].map((k) => ({ [key]: k, up: list.filter((r) => r[key] === k && r.value > 0).length, down: list.filter((r) => r[key] === k && r.value < 0).length }));
+  // A good rating belongs to that AI's latest task by then, while there is one; the rest were of chat replies.
+  const free = new Set(runs.filter((r) => r.status === 'completed'));
+  const ofTasks = ratings.flatMap((r) => {
+    const task = r.value > 0 && [...free].findLast((t) => t.finished_at.slice(0, 10) <= r.day && t.runner === r.engine);
+    if (!task) return [];
+    free.delete(task);
+    return [{ id: task.id, value: r.value }];
+  });
+  const picks = Object.entries(SENT).flatMap(([category, by]) => Object.entries(by).flatMap(([engine, n]) => Array.from({ length: n }, () => ({ category, engine }))));
   return {
-    demo: true, days, from: utcDay(start), to: utcDay(addDays(end, -1)), project,
-    previous: { from: utcDay(addDays(start, -days)), to: utcDay(addDays(start, -1)) },
-    history_from: utcDay(addDays(start, -days)), comparable: true, kept_days: null,
-    projects_list: projects.map(({ folder, name, runs }) => ({ folder, name, n: runs })),
-    totals: { ...work(completed + failed, failed, 3.4, 5.2), rated_good: n(11), rated_poor: n(2), ...usage },
-    before: { ...work(Math.round((completed + failed) * 0.8), Math.round(failed * 1.4), 3.9, 5.6), rated_good: n(7), rated_poor: n(3), tokens: usage.tokens && Math.round(usage.tokens * 0.86), requests: usage.requests && Math.round(usage.requests * 0.9), cost_usd: usage.cost_usd && usage.cost_usd * 0.88 },
-    trend: { unit: step === 1 ? 'day' : step ? 'week' : 'month', points },
-    ais: [['claude-code', 'Claude Code', 'Anthropic', 52, 3, 4.2, 6, 6, 1], ['codex', 'Codex', 'OpenAI', 36, 2, 2.1, 3.3, 3, 1], ['copilot-cli', 'GitHub Copilot', 'GitHub', 15, 1, 0.7, 0.9, 2, 0]]
-      .map(([id, name, vendor, r, f, med, avg, up, down]) => ({ id, name, label: name, vendor, ...work(n(r), Math.min(n(r), f), med, avg), rated_good: up, rated_poor: down })),
-    projects: project ? projects.filter((p) => p.folder === project) : projects,
-    automations: [['Morning summary', 22, 1, 1.2, 1.4], ['Weekly dependency check', 4, 0, 7.5, 7.9]].map(([name, r, f, med, avg], i) => ({ id: i + 1, name, ...work(n(r), Math.min(n(r), f), med, avg), rated_good: 2 - i, rated_poor: 0, last_at: addDays(now, -1 - i * 3).toISOString() })),
-    teams: [{ mode: 'team', name: 'AI team', ...work(n(7), 1, 11, 14), rated_good: 4, rated_poor: 1, reviewed: n(6), passed: n(4), fails_at: { step: 'Build', n: 1 } }, { mode: 'compare', name: 'Ask all', ...work(n(4), 0, 2.4, 2.6), rated_good: 1, rated_poor: 0, reviewed: 0, passed: 0, fails_at: null }],
-    tools: project ? [] : [[7, 'Claude Code', 'claude-code', 'Anthropic', 96_200_000, 21_400, null], [8, 'Codex', 'codex', 'OpenAI', 31_400_000, 9_800, null], [1, 'Claude API', 'anthropic', 'Anthropic', 22_100_000, 5_100, 38.2], [2, 'OpenAI API', 'openai', 'OpenAI', 12_600_000, 3_700, 23]]
-      .map(([id, name, adapter, vendor, tokens, requests, cost]) => ({ id, name, adapter, vendor, in_plan: cost == null, tokens: n(tokens), requests: n(requests), cost_usd: cost == null ? null : cost * k, before: { tokens: n(tokens * 0.86), requests: n(requests * 0.9), cost_usd: cost == null ? null : cost * k * 0.9 }, counted_elsewhere: false })),
-    months: monthRuns.map((r, i) => ({ month: month(i), current: i === 0, ...work(r, Math.round(r / 14), 3 + i / 4, 5 + i / 3), tokens: project ? null : (167 - i * 21) * 1_000_000, requests: project ? null : 40_016 - i * 5_000, cost_usd: project ? null : 61.2 - i * 8, runs_change: i < 5 ? r - monthRuns[i + 1] : r })),
+    work: (from, before) => runs.filter((t) => t.finished_at.slice(0, 10) >= from && t.finished_at.slice(0, 10) < before),
+    usage: (from, to) => rows.filter((r) => r.day >= from && r.day <= to),
+    tools: () => usage.tools,
+    firsts: () => usage.firsts,
+    sessions: (from) => demoProjects(now).projects.flatMap((p) => p.items.filter((i) => i.kind === 'session').map((i) => ({ folder: p.folder, updated_at: i.last_at, session_tokens: i.tokens }))).filter((s) => s.updated_at.slice(0, 10) >= from),
+    automations: () => Object.entries(NAMES).map(([id, name]) => ({ id: Number(id), name })),
+    automationRuns: () => runs.filter((t) => t.automation).map((t) => ({ a: t.automation, t: t.id })),
+    taskRatings: () => totals('id', ofTasks),
+    ratings: (from, before) => totals('engine', ratings.filter((r) => r.day >= from && r.day < before)),
+    // The same 58 choices every 30 days, spread over the days.
+    routes: () => picks.map((p, i) => ({ ...p, at: addDays(now, -((i * 17) % 30)).toISOString() })),
+    firstWork: () => first,
+    keep: () => null,
   };
 }
