@@ -17,7 +17,7 @@
   --border-strong: rgba(240, 236, 224, 0.17);
   --text: #f5f4ef;
   --text-2: #b7b5a9;
-  --text-3: #93918a;
+  --text-3: #9b9992;
   /* One warm accent, apricot. Text on apricot is a deep plum ink. */
   --accent: #ffb56c;
   --accent-2: #ffb56c;
@@ -70,8 +70,8 @@
   --primary-bg: #ffb56c; --primary-fg: #351331; --control: #f0eee6; --control-hover: #e8e5db;
   --brand-tile: #1f1e1d; --brand-mark: #ffffff;
     --select: rgba(31, 30, 29, 0.055); --chrome-on: rgba(31, 30, 29, 0.085);
-    --ok: #1d8a4c; --ok-dim: rgba(29, 138, 76, 0.1);
-    --warn: #946200; --warn-dim: rgba(148, 98, 0, 0.1);
+    --ok: #1a7f45; --ok-dim: rgba(26, 127, 69, 0.1);
+    --warn: #8a5b00; --warn-dim: rgba(138, 91, 0, 0.1);
     --err: #d0352c; --err-dim: rgba(208, 53, 44, 0.09);
     --info: #1f6fd1; --info-dim: rgba(31, 111, 209, 0.09);
     --c1: #d4734f; --c2: #4a78c2; --c3: #2f9576; --c4: #b8861c; --c5: #c15d8a; --c6: #7867c9;
@@ -89,8 +89,8 @@
   --primary-bg: #ffb56c; --primary-fg: #351331; --control: #f0eee6; --control-hover: #e8e5db;
   --brand-tile: #1f1e1d; --brand-mark: #ffffff;
   --select: rgba(31, 30, 29, 0.055); --chrome-on: rgba(31, 30, 29, 0.085);
-  --ok: #1d8a4c; --ok-dim: rgba(29, 138, 76, 0.1);
-  --warn: #946200; --warn-dim: rgba(148, 98, 0, 0.1);
+  --ok: #1a7f45; --ok-dim: rgba(26, 127, 69, 0.1);
+  --warn: #8a5b00; --warn-dim: rgba(138, 91, 0, 0.1);
   --err: #d0352c; --err-dim: rgba(208, 53, 44, 0.09);
   --info: #1f6fd1; --info-dim: rgba(31, 111, 209, 0.09);
   --c1: #d4734f; --c2: #4a78c2; --c3: #2f9576; --c4: #b8861c; --c5: #c15d8a; --c6: #7867c9;
@@ -267,7 +267,7 @@ select.input { appearance: none; padding-right: 28px; background-image: url("dat
 .bar.warn > i { background: var(--warn); }
 .bar.err > i { background: var(--err); }
 
-.logo { box-shadow: none; font-weight: 600; background: color-mix(in srgb, var(--h) 10%, var(--surface-2)); color: color-mix(in srgb, var(--h) 80%, var(--text)); }
+.logo { box-shadow: none; font-weight: 600; background: color-mix(in srgb, var(--h) 10%, var(--surface-2)); color: color-mix(in srgb, var(--h) 62%, var(--text)); }
 .logo.hue-brand { background: var(--brand-tile); color: var(--brand-mark); }
 
 /* List rows: hover fills the row instead of recoloring its title. */
@@ -301,6 +301,72 @@ td { border-color: var(--border-sub); }
 .wb-search:hover { background: var(--surface); box-shadow: inset 0 0 0 0.5px var(--border-strong); }
 .tag { background: var(--select); box-shadow: none; border-radius: 999px; padding: 1px 8px; }
 .tag.accent { background: color-mix(in srgb, currentColor 12%, transparent); box-shadow: none; }
+
+/* ── One quiet frame (1.34) ── Tabs, search and the chat button share a single row, level with the window's own buttons.
+   The page is one rounded sheet set into the frame, so nothing needs a second bar or a border line. */
+.nav-dot.pulse { animation: none; box-shadow: 0 0 0 3px var(--select); }
+.nav-dot.pulse.d-ok { box-shadow: 0 0 0 3px var(--ok-dim); }
+.btn:disabled { opacity: 1; background: var(--select); color: var(--text-3); box-shadow: none; }
+.btn.ghost:disabled { background: transparent; }
+.btn.primary:disabled, .btn.primary:disabled:hover { background: var(--select); color: var(--text-3); opacity: 1; }
+.dot-badge, .wb-act .dot-badge { top: -1px; right: -2px; min-width: 15px; height: 15px; padding: 0 4px; font-size: 9.5px; line-height: 15px; font-variant-numeric: tabular-nums; color: var(--surface); }
+.seg-btn .faint { color: var(--text-2); }
+.wb-bar .icon-btn { position: relative; }
+.wb-bar .dot-badge { top: -2px; right: -3px; box-shadow: 0 0 0 2px var(--canvas); }
+
+/* Explorer rows share one grid: an 18 px mark, the name, then a figure or a status dot. */
+.wb-tree a.nav-tool, .wb-tree .wb-item, .wb-tree a.wb-item { height: 28px; padding: 0 10px 0 12px; gap: 9px; border-radius: var(--r-xs); }
+.wb-tree a.wb-item:hover { background: var(--select); }
+.wb-tree .wb-item > svg { width: 14px; height: 14px; margin: 0 2px; }
+.wb-tree .wb-item > .nav-dot { margin: 0 5.5px; }
+.wb-empty { padding-left: 12px; }
+.wb-tree .nav-empty { margin-left: 4px; margin-right: 4px; }
+
+/* Titles and their buttons share the first line. */
+.page-head { align-items: flex-start; }
+@media (max-width: 760px) { .wb-main.main { background: var(--canvas); } }
+
+@media (min-width: 761px) {
+  .wb-main.main { display: grid; grid-template: 40px auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .wb-main > .wb-tabs { grid-area: 1 / 1; }
+  .wb-main > .wb-bar.topbar { grid-area: 1 / 2; min-height: 40px; padding: 0 8px 0 6px; background: transparent; border-bottom: 0; }
+  .wb-main > .demo-banner { grid-area: 2 / 1 / 3 / -1; }
+  .wb-main > .wb-body { grid-area: 3 / 1 / 4 / -1; margin-right: 8px; border-radius: var(--r); background: var(--canvas); box-shadow: var(--hairline); overflow: hidden; }
+  /* The tab and the page's own heading already name the page; the bar's heading stays for screen readers. */
+  .wb-crumbs.topbar-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wb-bar a[href="#notifications"] { display: none; } /* Alerts and its count are in the left bar. */
+  .demo-banner { background: transparent; border-bottom: 0; padding: 0 8px 6px 12px; }
+  .demo-banner .btn:not(.primary):not(.ghost):not(.danger) { background: transparent; box-shadow: none; color: var(--accent-ink); }
+  .demo-banner .btn:not(.primary):not(.ghost):not(.danger):hover { background: var(--select); }
+  .wb-search { width: 232px; height: 28px; margin: 0 4px 0 0; background: var(--select); box-shadow: none; color: var(--text-2); }
+  .wb-search kbd { color: inherit; }
+  .wb-search:hover { background: var(--chrome-on); box-shadow: none; }
+
+  /* Tabs shrink to fit, down to their icon, instead of scrolling out of sight. */
+  .wb-tabs { gap: 2px; padding: 0 8px 0 0; }
+  .wb-tab { flex: 0 1 auto; min-width: 34px; }
+  .wb-tab.on { flex-shrink: 0; background: var(--chrome-on); box-shadow: none; }
+  .wb-tab a { width: 100%; padding: 0 10px; overflow: hidden; }
+  .wb-tab a > span:last-child { text-overflow: clip; }
+  .wb-tab.cut a { mask-image: linear-gradient(to left, transparent 6px, #000 22px); }
+  .wb-tabs.tight .wb-tab:not(.on) a { justify-content: center; mask-image: none; }
+  .wb-tabs.tight .wb-tab:not(.on) a > span:last-child:not(.logo) { display: none; }
+  /* An icon-only tab has no room for a close button; middle-click or Ctrl+W closes it. */
+  .wb-tabs.tight .wb-tab:not(.on) .wb-tab-x { display: none; }
+  .wb-tabs.tight .wb-tab:not(.on) { width: 34px; flex-shrink: 0; }
+  .wb-tab.on a { padding-right: 28px; }
+  .wb-tab-x { position: absolute; right: 4px; top: 4px; margin: 0; }
+  .wb-tab:not(.on):hover .wb-tab-x, .wb-tab:not(.on) .wb-tab-x:focus-visible { background: var(--surface-3); color: var(--text); }
+  .wb-tab.on .wb-tab-x:hover { background: var(--select); }
+
+  /* In the desktop app the row ends where Windows draws its own buttons. */
+  html.wco .wb-tabs { padding-right: 8px; }
+  html.wco .wb-bar.topbar { padding-right: calc(8px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .wb-search { width: 30px; padding: 0; justify-content: center; background: transparent; }
+  .wb-search span, .wb-search kbd { display: none; }
+}
 
 /* ── Motion: off when the system asks for less. ── */
 @media (prefers-reduced-motion: reduce) {
