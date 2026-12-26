@@ -15,7 +15,8 @@ import { checkFor, parseCommand, saveCheck } from './checks.js';
 import { EDITORS } from './editors.js';
 import { IS_WIN } from './local/cli.js';
 import { folderKey, nearestProject, realFolder } from './folders.js';
-import { ROLES, cleanFolder } from './team.js';
+import { ROLES } from './team-roles.js';
+import { cleanFolder } from './clean-folder.js';
 import { HttpError, isNetworkPath } from './util.js';
 import { ISOLATION, cleanIsolation, quickBranchCheck } from './workspaces.js';
 

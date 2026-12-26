@@ -17,9 +17,8 @@ import { assertTaskStartAllowed } from './update-state.js';
  * Each task is a normal task row under the built-in assistant tool, so the ETA watcher and alerts cover it.
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { db, getSettings, notify, DATA_DIR } from './db.js';
+import { db, getSettings, notify } from './db.js';
 import { announce, notifyMine } from './ingest.js';
 import { recordProgress } from './eta.js';
 import { evaluateAlerts } from './alerts.js';
@@ -30,6 +29,8 @@ import { assistantIntegration, claudeClient, claudeErrorMessage, isAbort, record
 import { randomToken } from './crypto.js';
 import { changedSoFar, forgetChanges, trackChanges } from './changes.js';
 import { checkFor, definesCheck, parseCommand, runCheck, saveCheck } from './checks.js';
+import { ROLES } from './team-roles.js';
+import { cleanFolder } from './clean-folder.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { changedInCopy, enterCopy, folderToHold, handTo, keepResults, neverRan } from './workspace-review.js';
 import { cleanIsolation, createWorkspace, getWorkspace, isUnresolved, isolationProblem, notFor, quickBranchCheck } from './workspaces.js';
@@ -39,12 +40,8 @@ import { STAYED, checkSend, stoppedByYou, stoppedLocally, mayMove, movedNote, wh
 import { CANCELLED, throwIfStopped } from './outcome.js';
 import { HttpError, nowIso } from './util.js';
 
-export const ROLES = {
-  planner: { title: 'Planner', does: 'Plans the work', prefer: ['codex', 'claude-code', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli', 'claude-api'] },
-  builder: { title: 'Builder', does: 'Does the work and applies fixes', prefer: ['claude-code', 'claude-api', 'cursor-cli', 'copilot-cli', 'codex', 'gemini-cli', 'antigravity-cli'] },
-  reviewer: { title: 'Reviewer', does: 'Checks the work', prefer: ['codex', 'claude-code', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'claude-api', 'cursor-cli'] },
-  debugger: { title: 'Debugger', does: 'Finds the cause of problems', prefer: ['gemini-cli', 'antigravity-cli', 'codex', 'claude-code', 'copilot-cli', 'cursor-cli', 'claude-api'] },
-};
+export { ROLES, cleanFolder }; // where they've always been imported from
+
 const MAX_HANDOFFS = 2;
 
 /**
@@ -214,30 +211,6 @@ export function lineupView(opts) {
   return Object.fromEntries(Object.entries(l).map(([role, e]) => [role, { id: e.id, label: e.label, vendor: e.vendor, chosen: e.chosen, by: e.by ?? null }]));
 }
 
-export function cleanFolder(f) {
-  if (f == null || f === '') return null;
-  if (typeof f !== 'string') throw new HttpError(400, 'The folder must be a path.');
-  const raw = f.trim().replace(/^"(.*)"$/, '$1');
-  if (!path.isAbsolute(raw)) throw new HttpError(400, 'Use the folder’s full path, for example C:\\Users\\you\\projects\\site.');
-  const p = path.resolve(raw);
-  let st;
-  try {
-    st = fs.statSync(p);
-  } catch {
-    throw new HttpError(400, 'That folder doesn’t exist.');
-  }
-  if (!st.isDirectory()) throw new HttpError(400, 'That path is a file, not a folder.');
-  return checkFolder(fs.realpathSync.native(p));
-}
-
-const realPath = (q) => {
-  try {
-    return fs.realpathSync.native(q);
-  } catch {
-    return path.resolve(q);
-  }
-};
-
 let recent = { key: null, at: 0, list: [] };
 /**
  * The folders you last gave tasks and automations, newest first, that still exist: offered under each folder box so
@@ -266,13 +239,6 @@ export function recentFolders(limit = 6) {
   }
   recent = { key, at: Date.now(), list };
   return list;
-}
-
-function checkFolder(p) {
-  if (p === path.parse(p).root || p === realPath(os.homedir())) throw new HttpError(400, 'Choose a project folder, not a whole drive or your home folder.');
-  const data = realPath(DATA_DIR);
-  if (p.startsWith(data) || data.startsWith(p + path.sep)) throw new HttpError(400, 'Choose a folder outside the app’s own data folder.');
-  return p;
 }
 
 const taskRow = (id) => db.prepare('SELECT t.*, i.name AS tool_name FROM tasks t JOIN integrations i ON i.id = t.integration_id WHERE t.id = ?').get(id);
