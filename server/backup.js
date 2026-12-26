@@ -2,17 +2,21 @@
  * Backups of your data as one JSON file, and restoring from one.
  *
  * Included: settings, your tools (names, budgets, on/off), usage you logged or your scripts reported, tasks and their
- * results (with the files they changed in their folders), assistant conversations, alerts and automations. Left out on purpose: your password, API keys and ingest tokens (so a
+ * results (with the files they changed in their folders), assistant conversations, alerts, automations and standing
+ * instructions. Left out on purpose: your password, API keys and ingest tokens (so a
  * backup file is safe to keep anywhere), and anything the app reads again on its own (synced API usage, usage and
  * sessions from AI apps on this computer).
  */
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
-import { COUNT_MAX, HttpError, NOTE_MAX, cleanCount, nowIso, storedTags } from './util.js';
+import { COUNT_MAX, HttpError, NOTE_MAX, cleanCount, isNetworkPath, nowIso, storedTags } from './util.js';
 import { cleanSchedule, setChain } from './automations.js';
+import { savedValues } from './blanks.js';
 import { cleanFolder } from './team.js';
 import { TASK_STATUSES } from './ingest.js';
+import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
+import { restoredThread } from './attachments.js';
 import { restoredSettings } from './settings-rules.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
@@ -37,7 +41,8 @@ export function makeBackup(appVersion = null) {
     ratings: db.prepare('SELECT * FROM ratings ORDER BY at').all(),
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
-    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, created_at FROM automations ORDER BY id').all(),
+    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, created_at FROM automations ORDER BY id').all(),
+    standing: backupStanding(),
   };
 }
 
@@ -60,9 +65,6 @@ function fits(type, v) {
 }
 
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
-
-/** A network path (\\server\share): merely looking at one contacts that server, and Windows signs in to it. */
-const isNetworkPath = (p) => typeof p === 'string' && /^\s*"?[\\/]{2}/.test(p);
 
 const STAGE_STATUSES = ['pending', 'running', 'waiting', 'done', 'failed', 'skipped'];
 
@@ -214,7 +216,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
           });
         }
       } catch { /* malformed history has no filesystem authority */ }
-      return { ...t, status: TASK_STATUSES.includes(t.status) ? t.status : 'failed', detail: restoredDetail(t.detail, typeof t.description === 'string' ? t.description : '', t.kind), changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null };
+      return { ...t, status: TASK_STATUSES.includes(t.status) ? t.status : 'failed', detail: restoredDetail(t.detail, typeof t.description === 'string' ? t.description : '', t.kind), changes, pinned: t.pinned === 1 ? 1 : null, note: typeof t.note === 'string' && t.note.trim() ? t.note.slice(0, NOTE_MAX) : null, tags: tags.length ? JSON.stringify(tags) : null, remind_at: null, standing: packStanding(taskStanding(t.standing)) };
     };
     insertRows('tasks', tasks.map((t) => clean(t.status === 'running' || t.status === 'queued'
       ? { ...t, status: 'failed', error: 'Was still running when this backup was made.', finished_at: t.finished_at ?? now }
@@ -223,7 +225,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
     insertRows('task_progress', arr(b.task_progress, 'progress').filter((p) => taskIds.has(p.task_id)));
     // Never what Put back writes: a restored task's changes can be read, not put back.
     insertRows('task_changes', arr(b.task_changes, 'changes').filter((c) => c && taskIds.has(c.task_id)), ['after_hash', 'before_text']);
-    insertRows('assistant_threads', arr(b.assistant_threads, 'conversations').filter((t) => t && typeof t === 'object').map((t) => ({ ...t, messages: restoredMessages(t.messages) })));
+    insertRows('assistant_threads', arr(b.assistant_threads, 'conversations').filter((t) => t && typeof t === 'object').map((t) => restoredThread({ ...t, messages: restoredMessages(t.messages) })));
     restoreRatings(arr(b.ratings, 'ratings'), now);
     insertRows('notifications', arr(b.notifications, 'alerts'));
     db.prepare('DELETE FROM automations').run();
@@ -245,8 +247,8 @@ export function restoreBackup(b, { keep = [] } = {}) {
             folder = null;
           }
         }
-        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 0, NULL, ?)')
-          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, JSON.stringify(schedule), a.created_at ?? now);
+        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, blank_values, created_at) VALUES(?, ?, ?, ?, ?, 0, NULL, ?, ?)')
+          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, JSON.stringify(schedule), JSON.stringify(savedValues(a.blank_values, String(a.prompt).slice(0, 4000))), a.created_at ?? now);
         if (Number.isInteger(a.id)) newId.set(a.id, Number(lastInsertRowid));
         if (Number.isInteger(a.then_id)) chains.push([Number(lastInsertRowid), a.then_id]);
       } catch {
@@ -266,10 +268,11 @@ export function restoreBackup(b, { keep = [] } = {}) {
       const s = restoredSettings(getSettings(), b.settings);
       setRaw('settings', s);
     }
+    counts.instructions = restoreStanding(b.standing);
     setRaw('summary_cache', undefined);
     setRaw('summary_ai_attempt', undefined);
   });
   forgetRatings(); // routing uses the restored ratings (and settings) from now on
-  addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations`);
+  addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations${counts.instructions ? ', with standing instructions' : ''}`);
   return counts;
 }

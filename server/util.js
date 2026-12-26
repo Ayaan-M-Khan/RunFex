@@ -105,3 +105,6 @@ export const TOKEN_FIELDS = ['input_tokens', 'output_tokens', 'cache_read_tokens
 export function rowTokens(r) {
   return sumNullable(TOKEN_FIELDS.map((f) => r[f]));
 }
+
+/** A network path (\\server\share): merely looking at one contacts that server, and Windows signs in to it. */
+export const isNetworkPath = (p) => typeof p === 'string' && /^\s*"?[\\/]{2}/.test(p);

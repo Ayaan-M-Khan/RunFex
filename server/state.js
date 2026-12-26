@@ -5,9 +5,11 @@ import { listEngines } from './engine-list.js';
 import { ROLES, lineupView, recentFolders, resumePoint, teamView } from './team.js';
 import { CATEGORIES } from './router.js';
 import { finishedRate, listAutomations } from './automations.js';
+import { comingUp } from './coming-up.js';
 import { updateView } from './updates.js';
 import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
+import { standingUsed } from './standing.js';
 import { lastNDays, nowIso, rowTokens, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 /** A tool's recent syncs: how many of the last ones worked, how long one usually takes (median), and the last failure. */
@@ -93,6 +95,7 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
     handoff: detail?.handoff ?? null,
     route_why: detail?.why ?? null,
     changes: changeSummary(t.changes),
+    standing: standingUsed(t.standing), // which standing instructions it ran with; the texts load with the task
     controls: !builtin ? (session || t.status === 'running' || t.status === 'queued' ? [] : ['delete'])
       : t.status === 'running' || t.status === 'queued' ? ['cancel'] : ['retry', 'follow_up', 'delete'],
   };
@@ -102,6 +105,15 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
 function changeSummary(s) {
   const c = parseMeta(s);
   return c ? { files: c.files ?? 0, added: c.added ?? 0, removed: c.removed ?? 0, put_back: c.put_back?.files ?? 0 } : null;
+}
+
+/**
+ * The tools whose tokens and requests add up to the totals, out of those that are on. The assistant's own Claude
+ * requests are also in an Anthropic Admin integration's figures; count them once. months.js uses the same rule.
+ */
+export function countedOnce(enabled) {
+  const hasAnthropicApi = enabled.some((t) => t.adapter === 'anthropic');
+  return enabled.filter((t) => !(hasAnthropicApi && t.adapter === 'claude-assistant'));
 }
 
 /** Everything the UI renders, in one payload. The demo payload (demo.js) has the same shape. */
@@ -190,9 +202,7 @@ export function buildState(now = new Date()) {
 
   const enabled = tools.filter((t) => t.enabled);
   const enabledIds = new Set(enabled.map((t) => t.id));
-  // The assistant's own Claude requests are also in an Anthropic Admin integration's figures; count them once.
-  const hasAnthropicApi = enabled.some((t) => t.adapter === 'anthropic');
-  const counted = enabled.filter((t) => !(hasAnthropicApi && t.adapter === 'claude-assistant'));
+  const counted = countedOnce(enabled);
   const isToday = (iso) => iso?.startsWith(today);
   const count = (status) => tasks.filter((t) => t.status === status && enabledIds.has(t.integration_id)).length;
 
@@ -260,6 +270,7 @@ export function buildState(now = new Date()) {
     .filter((t) => (t.status === 'scheduled' || t.status === 'queued') && enabledIds.has(t.integration_id))
     .sort((a, b) => (a.scheduled_for ?? '9999').localeCompare(b.scheduled_for ?? '9999'));
 
+  const automations = listAutomations();
   return {
     demo: false,
     generated_at: nowIso(),
@@ -279,7 +290,8 @@ export function buildState(now = new Date()) {
     ...engineState(settings),
     team: { lineup: lineupView({ settings }), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])) },
     task_kinds: CATEGORIES,
-    automations: listAutomations(),
+    automations,
+    coming_up: comingUp(automations, { paused: Boolean(settings.automations_paused), now }),
     automations_paused: Boolean(settings.automations_paused),
     recent_folders: recentFolders(),
     update: updateView(),

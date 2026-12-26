@@ -464,6 +464,7 @@ export const antigravityCli = local({
   },
   engine: {
     label: 'Gemini (Antigravity)',
+    argPrompt: true, // the prompt is an argument, so its length is limited (ARG_LIMIT)
     via: 'your Google account',
     modelArgs: (m) => ['--model', m],
     modelHint: 'a model from agy models',
@@ -473,7 +474,7 @@ export const antigravityCli = local({
       // Run headless, Antigravity refuses shell commands it can't ask about, and after a refusal it tends to stop
       // without a reply. Its own file tools still work, so it's told to use those (checked: a reviewer then reads and
       // answers, a builder reads and edits).
-      const args = ['-p', clip(`${system}\n\n${AGY_NO_COMMANDS}\n\n---\n\n${prompt}`), '--output-format', 'json', '--mode', access === 'edit' ? 'accept-edits' : 'plan'];
+      const args = ['-p', fitArg(`${system}\n\n${AGY_NO_COMMANDS}`, prompt), '--output-format', 'json', '--mode', access === 'edit' ? 'accept-edits' : 'plan'];
       return { args, input: null };
     },
     parser: () => ({
@@ -495,11 +496,38 @@ export const antigravityCli = local({
 
 // ── Shared by the CLIs that take the prompt as an argument (Copilot, Cursor) ─
 // Windows limits a command line to 32,767 characters, so long prompts keep their start and end.
-const ARG_LIMIT = 26_000;
-function clip(text) {
-  if (text.length <= ARG_LIMIT) return text;
-  const keep = ARG_LIMIT / 2 - 40;
-  return `${text.slice(0, keep)}\n\n[… ${text.length - 2 * keep} characters left out to fit …]\n\n${text.slice(-keep)}`;
+export const ARG_LIMIT = 26_000;
+const ARG_LIMIT_QUOTED = 30_000; // as Windows gets it, leaving room for the run's other arguments
+
+/** An argument's length on a Windows command line: every quote gets a backslash, and backslashes before one double. */
+export function argLength(text) {
+  let extra = 2;
+  let slashes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 92) slashes++;
+    else {
+      if (c === 34) extra += slashes + 1;
+      slashes = 0;
+    }
+  }
+  return text.length + extra + slashes;
+}
+
+/**
+ * The system prompt and the prompt as one argument. Only the prompt is shortened, keeping its start and end: the app's
+ * rules, and your standing instructions among them, are always whole.
+ */
+function fitArg(system, prompt) {
+  const head = `${system}\n\n---\n\n`;
+  const fits = (t) => t.length <= ARG_LIMIT && argLength(t) <= ARG_LIMIT_QUOTED;
+  let out = head + prompt;
+  let keep = Math.min(Math.floor(prompt.length / 2) - 1, Math.floor((ARG_LIMIT - head.length) / 2) - 40);
+  while (!fits(out) && keep > 200) {
+    out = `${head}${prompt.slice(0, keep)}\n\n[… ${prompt.length - 2 * keep} characters left out to fit …]\n\n${prompt.slice(-keep)}`;
+    keep = Math.floor(keep * 0.9);
+  }
+  return out;
 }
 const sys = (cmd) => ({ command: cmd, prefix: [], env: {} });
 const plainReply = (name, signInHint) => ({
@@ -600,12 +628,13 @@ export const copilotCli = local({
   readLogs: readCopilot,
   engine: {
     label: 'GitHub Copilot',
+    argPrompt: true,
     via: 'your GitHub account',
     modelArgs: (m) => [`--model=${m}`],
     modelHint: 'a model your Copilot plan offers',
     gitAccess: true,
     invocation({ system, prompt, mcp, access = 'none' }) {
-      const args = ['-p', clip(`${system}\n\n---\n\n${prompt}`), '-s', '--no-ask-user'];
+      const args = ['-p', fitArg(system, prompt), '-s', '--no-ask-user'];
       if (access === 'git') {
         // Only the listed git commands, nothing else on the command line; destructive ones are refused outright.
         // Copilot matches git by its subcommand: "shell(git push)" covers every `git push …`.
@@ -664,6 +693,7 @@ export const cursorCli = local({
   },
   engine: {
     label: 'Cursor',
+    argPrompt: true,
     via: 'your Cursor account',
     modelArgs: (m) => ['--model', m],
     modelHint: 'a model from agent models',
@@ -683,7 +713,7 @@ export const cursorCli = local({
       // there without them; other runs use this run's own folder, which has that file.
       const inFolder = access !== 'none' && Boolean(cwd);
       const runIn = inFolder ? cwd : mcp?.runDir ?? cwd;
-      const args = ['-p', clip(`${system}\n\n---\n\n${prompt}`), '--output-format', 'json', '--trust'];
+      const args = ['-p', fitArg(system, prompt), '--output-format', 'json', '--trust'];
       if (runIn) args.push('--workspace', runIn);
       if (mcp && !inFolder) args.push('--approve-mcps');
       else if (access !== 'edit') args.push('--mode', 'ask'); // read-only answers

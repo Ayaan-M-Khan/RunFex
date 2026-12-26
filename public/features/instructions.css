@@ -1,0 +1,14 @@
+/* RunFex feature styles: instructions. Uses the tokens in design/foundation.css; loads after the page files. */
+
+.stand-projects { margin-top: 18px; }
+.stand-projects .rows { margin: 6px 0; }
+.stand-folder { margin: 0; font: 12px/1.5 var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
+.stand-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stand-note { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); }
+.stand-note .pre { margin-top: 4px; max-height: 220px; overflow-y: auto; overflow-wrap: anywhere; }
+.stand-note code { font: 12px/1.5 var(--mono); overflow-wrap: anywhere; }
+#set-standing textarea, .panel textarea#stand-project { resize: vertical; }
+.proj-body > .form-actions:empty { display: none; }
+/* A long text needs the card's width, not the narrow right-hand column Settings gives a number or a key. */
+.page-settings #set-standing .form .field { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.page-settings #set-standing .form .field > * { width: 100%; max-width: none; margin: 0; }
