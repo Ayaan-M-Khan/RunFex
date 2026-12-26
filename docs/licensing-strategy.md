@@ -120,7 +120,7 @@ A contributor licence agreement is only worth its trouble if you plan to sell li
 
 MIT is about the software. It doesn't mention names or logos, and the OSI's [FAQ](https://opensource.org/faq) says open source is "not about identity". Someone may fork the code; that doesn't give them the right to call it RunFex in a way that suggests it is yours. How strong your right to the name is depends on use and on earlier users: see [trademark-review.md](trademark-review.md).
 
-A README line can make this clear without adding a condition to MIT: "The MIT License covers the code. It doesn't grant rights to the RunFex name or logo. If you publish a changed version, please give it another name."
+The README now says that the MIT License covers the code and doesn't grant rights to the RunFex name or logo. That explains MIT; it doesn't add a condition. You could also ask people who publish a changed version to give it another name.
 
 ## Your decisions
 
@@ -131,14 +131,11 @@ A README line can make this clear without adding a condition to MIT: "The MIT Li
 | Cover versions before v1.5.10 | Optional; one sentence |
 | `author` in `package.json` | Match `LICENSE` |
 | DCO | Later, if others start contributing |
-| Note about the name and logo | Add it to the README |
+| Note about the name and logo | Done, in the README |
 
 ## Needs professional legal review
 
-1. Any move to a dual licence, source-available or paid terms.
-2. GPLv3 or AGPLv3 with the Microsoft and WinShell files in the installer.
-3. How enforceable any licence is for AI-generated code.
-4. Whether anyone else could own part of the work, such as an employer or a school. No sign of that was found, but the repository can't show it.
+See [legal-review-questions.md](legal-review-questions.md), which gathers them from every document.
 
 ## Sources
 

@@ -1,7 +1,7 @@
 # RunFex privacy policy
 
 > **Draft, pending review by the owner and a lawyer.** Written from the source
-> code of RunFex 1.34.0 on 26 December 2026. It isn't legal advice and doesn't
+> code of RunFex 1.35.0 on 26 December 2026. It isn't legal advice and doesn't
 > claim compliance with any particular law.
 
 RunFex is a free, open-source app for running AI tools from one place. This page
@@ -37,7 +37,9 @@ RunFex keeps these in its own folder (`%APPDATA%\RunFex` on Windows):
   of earlier text for 30 days so you can undo it;
 - names and token counts of sessions from AI apps on this computer, read from
   their logs. You can turn session listing off;
-- usage, spending, alerts, activity and settings.
+- usage, spending, alerts, activity and settings;
+- backups you make or schedule on this computer, and **recovery points**: exact
+  copies of the whole database, made before a restore and before some updates.
 
 API keys and the two-step secret are encrypted. **The rest of the database
 isn't**, so protect your Windows account and consider disk encryption. The
@@ -48,10 +50,11 @@ encryption key is in the same folder unless you set your own.
 **To AI providers.** When you chat, start a task or an automation runs, RunFex
 sends the AI your request and what goes with it: earlier messages, attached
 files, standing instructions, and dashboard details the AI looks up, such as
-tool and account names, tasks and their results, usage and spending. If you give a task a
+tool names, how each is signed in (not whose account), tasks and their results, usage and spending. If you give a task a
 folder, the AI can read files there and send their contents to its provider.
 **Ask all** and **AI team** send your request to several providers. On
-**Automatic**, RunFex chooses which connected provider gets it.
+**Automatic**, RunFex chooses which connected provider gets it. GitHub Copilot
+and Cursor pass it on to the company whose model they use.
 
 RunFex shows a notice about this once, before your first request, or when you
 open it if you used an earlier version. In **Settings → What leaves this
@@ -61,12 +64,13 @@ another company by itself; or turn on **local-only mode**, which sends nothing
 to an AI or your Cloud Runner. What was already sent can't be called back.
 
 **The daily summary** is written by a connected AI every few hours by default,
-once you have pressed OK on that notice. Until then it is built on your computer.
+once you have pressed OK or Continue on that notice. Until then it is built on your computer.
 It sends tool names, task names, errors and spending. You can switch it to fixed
 rules in the notice or in Settings → Assistant, and then nothing is sent for it.
 
 **To usage services.** If you add an Anthropic or OpenAI Admin key, RunFex uses
-it to read your organization's usage and costs.
+it to read your organization's usage and costs. If you saved a Claude API key,
+checking it on the Diagnostics page asks Anthropic which models it can use.
 
 **To your Cloud Runner, if you connect one.** It is an app in your own Google AI
 Studio account, running on Google's servers.
@@ -113,7 +117,15 @@ Business accounts are often covered by a separate agreement with the provider.
 Finished work stays until you delete it, unless you choose a limit (30, 90, 180
 or 365 days) in Privacy & data. Pinned items and daily usage totals stay either
 way. RunFex keeps the 50 conversations you used last, plus pinned ones. Copies
-kept for undo go after 30 days. Providers keep what they receive for as long as
+kept for undo go after 30 days.
+
+**Backups and recovery points on this computer are separate.** Deleting a task
+or choosing a limit doesn't change them, so older work, including copies kept for
+undo, stays in them until you delete them in Settings → Backup. Recovery points
+are never removed by themselves, and they also hold your password's hash and your
+encrypted keys. If you schedule backups, you can choose how many to keep.
+
+Providers keep what they receive for as long as
 their own policies say.
 
 ## Your choices
@@ -126,9 +138,11 @@ their own policies say.
 - **Take a copy:** download a JSON backup. It leaves out your password and keys,
   but **the file isn't encrypted** and holds your prompts, results and file
   diffs. Keep it somewhere safe.
-- **Delete some of it:** delete a task, conversation, automation or tool.
+- **Delete some of it:** delete a task, conversation, automation or tool. Delete
+  older backups and recovery points too if they hold it.
 - **Delete everything:** Privacy & data → Delete everything clears RunFex's
-  database on this computer. If you use the Cloud Runner, delete its copies and
+  database, the backups and recovery points in its folder, and what the window
+  remembered. If you use the Cloud Runner, delete its copies and
   turn off usage stats first. To remove the remaining app files too, quit RunFex
   and delete its folder.
 
@@ -144,6 +158,11 @@ of files whose names suggest secrets, but that doesn't stop an AI from reading
 them.
 
 ## If you contact the project
+
+The report on the Diagnostics page is made on your computer and only copied when
+you press the button. It holds versions, counts, connection states and errors.
+RunFex takes out names, folders, addresses and keys it recognises, but it can miss
+some, so read the report before you share it.
 
 GitHub issues are **public** and are handled by GitHub under its own policy.
 Whatever you post there, the project and everyone else can see.
@@ -166,11 +185,3 @@ Ask questions on the
 [GitHub issues page](https://github.com/Ayaan-M-Khan/RunFex/issues). **Issues
 are public: don't post private data, keys, backups or logs.** To report a
 security problem, follow [SECURITY.md](SECURITY.md).
-
-## For the owner to decide before this stops being a draft
-
-- Who is named as responsible for the project, and whether to give a private
-  contact.
-- Whether any privacy law requires more than this. See
-  [docs/privacy-regulations.md](docs/privacy-regulations.md).
-- An effective date, once reviewed.

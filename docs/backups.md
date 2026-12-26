@@ -10,6 +10,8 @@ RunFex keeps copies of your data in three ways. None is on unless you use it, ex
 | When | When you press the button, or every day or week if you choose | After changes, and as RunFex quits | Before a restore, before going back, and before a version that changes how data is stored |
 | Deleted | By you, or the oldest scheduled ones past the number you choose to keep | The runner keeps the newest five, and one a day for the week before | By you |
 
+Deleting work in RunFex, or the retention setting, doesn't change copies made earlier. To remove that work completely, delete the older backups and recovery points too. If RunFex stops while a copy is being written, an unfinished `.part` file can stay in the folder; it isn't listed, and it can be deleted while RunFex is closed.
+
 "Delete everything" on the Privacy page also removes the backups and recovery points on this computer.
 
 ## Recovery points

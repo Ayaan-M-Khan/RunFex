@@ -57,5 +57,7 @@ Test only on your own computer and accounts.
   database isn't. See [docs/data-flow.md](docs/data-flow.md).
 - Updates are checked against the size and SHA-256 that GitHub publishes. The
   Windows installer isn't code-signed.
+- Recovery points are copies of the whole database, kept in RunFex's folder. Never
+  attach one, or a backup, to a report.
 - Earlier reviews are in [docs/](docs/). They describe the code at their date
   and don't prove that no other problem exists.

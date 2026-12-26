@@ -77,7 +77,7 @@ Each chat turn through an app on your computer is a run of that app's non-intera
 | --- | --- |
 | Supported authentication | A Claude API key. Usage reports need an Admin API key, which an individual Console account can't create. |
 | Official integration | Anthropic's SDK, and the Usage and Cost Analytics API. |
-| RunFex's mechanism | The official SDK, with keys you paste. Usage requests carry RunFex's name and version, as the documentation asks. |
+| RunFex's mechanism | The official SDK, with keys you paste. Usage requests carry RunFex's name and version, as the documentation asks. Checking a key in Diagnostics lists the models it can use. |
 | Interactive, background, scheduled, AI team | **Supported with conditions:** your own key, the Commercial Terms and the Usage Policy. |
 | Distributing RunFex | **Supported with conditions.** The terms allow products built on the API and ask that users are told output can be wrong. |
 | Third-party interface | **Supported with conditions.** API keys are the route Anthropic gives developers. |
@@ -131,7 +131,7 @@ Each chat turn through an app on your computer is a run of that app's non-intera
 | Third-party interface | No express permission found. Google says "Directly accessing the services powering Gemini CLI … using third-party software, tools, or services" is a violation, and its FAQ bars tools that "piggyback" on its sign-in. RunFex starts the official program and never takes the token. Whether that counts isn't answered. |
 | Credentials | RunFex checks that the sign-in file exists, without opening it, and reads the sign-in type and account email from Gemini's settings. |
 | Branding | Name in text only. |
-| Usage restrictions | Gemini API: 18 or over; unpaid use can improve Google's products.† An administrator may turn access off. |
+| Usage restrictions | Gemini API: 18 or over, and for professional or business purposes rather than consumer use; unpaid use can improve Google's products.† The CLI's README calls API and Vertex keys "legacy" access. An administrator may turn access off. |
 | Status | API or Vertex key: **Supported with conditions**. Google sign-in: **Requires clarification**. Personal, Pro and Ultra: **Unsupported**. |
 
 Plain Google Workspace accounts aren't on Google's current list, and Google's own pages disagree about them.
@@ -168,7 +168,7 @@ Plain Google Workspace accounts aren't on Google's current list, and Google's ow
 | Third-party interface | It is your own app; RunFex reads its feed. |
 | Credentials | The runner's key is encrypted on your computer and can be revoked in the runner. |
 | Branding | Name in text only. |
-| Usage restrictions | 18 or over. No sensitive, confidential or personal information on unpaid services. Only paid services if you make it available to users in the EEA, Switzerland or the UK.† |
+| Usage restrictions | 18 or over, for professional or business purposes rather than consumer use. No sensitive, confidential or personal information on unpaid services. Only paid services if you make it available to users in the EEA, Switzerland or the UK.† |
 | Status | Your own use: **Supported with conditions**. Sharing: **Requires legal review**. The runner's code isn't in this repository and wasn't reviewed. |
 
 ## GitHub: Copilot CLI
@@ -216,44 +216,10 @@ Cursor was renamed Grok Build on 30 November 2026.† RunFex works with the orig
 | Usage restrictions | The terms bar scrapers and bots.† RunFex has none. |
 | Status | **Supported with conditions** |
 
-## Questions for the providers
+## Open questions
 
-Nobody has been asked yet.
-
-**Anthropic**
-1. May a free, open-source desktop app start a user's own unmodified Claude Code with `claude -p` when they are signed in with a plan?
-2. Is that "routing requests through plan credentials on behalf of users" if the app never sees the credentials?
-3. Does the answer change for runs the user scheduled, chained runs, or one goal split over several?
-4. Does distributing such an app count as "running Claude Code in your products"? How would one maintainer accept the Commercial Terms?
-5. Is reading a user's own local logs for token counts acceptable, and is there a stable way to do it?
-
-**OpenAI**
-1. May such an app start a user's own Codex signed in with ChatGPT, or must it use Sign in with ChatGPT?
-2. Are runs the user scheduled in that app allowed on a ChatGPT plan?
-3. Is reading a user's own session files for usage acceptable?
-
-**Google**
-1. May a third-party app start the unmodified Gemini CLI signed in with a Code Assist licence, and on a schedule? Which Workspace editions still work?
-2. Are schedules a user sets on their own computer allowed with Antigravity on a personal plan? Is there a limit on parallel runs?
-3. Is text-only chat through Antigravity a "raw model proxy"?
-
-**GitHub**
-1. Is `copilot -p` from a third-party app treated the same as the Agent Client Protocol?
-2. Is there a limit on hourly schedules on individual plans?
-
-**Cursor and SpaceXSI**
-1. Which terms apply to an older Cursor account using `agent`?
-2. May a third-party app run it, and on a schedule?
-3. How long will the original CLI be served?
-
-## Needs professional legal review
-
-1. Whether distributing RunFex is "running Claude Code in your products", and what accepting the Commercial Terms would mean for an individual maintainer.
-2. Whether starting a user's plan-signed-in app is routing requests on their behalf, and whether Anthropic's rule on automated access covers scheduled `claude -p` runs.
-3. Whether RunFex could be a competing product under Anthropic's, OpenAI's or SpaceXSI's terms.
-4. Selling RunFex, or hosting it for other people's accounts, with any provider.
-5. A Cloud Runner offered to other people, above all in the EEA, Switzerland or the UK.
-6. How naming the providers fits their trademark rules, beyond identifying the tools.
+The questions for each provider, and those for a lawyer, are in
+[legal-review-questions.md](legal-review-questions.md). No provider has been asked yet.
 
 ## Corrected in this review
 

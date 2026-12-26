@@ -1,6 +1,6 @@
 # Third-party licence audit
 
-Reviewed on 26 December 2026 against RunFex 1.34.0. This is an engineering review, not legal advice, and it does not promise that RunFex meets every licence. Questions a lawyer should settle are listed at the end.
+Reviewed on 26 December 2026 against RunFex 1.34.0. This is an engineering review, not legal advice, and it does not promise that RunFex meets every licence. Questions a lawyer should settle are in [legal-review-questions.md](legal-review-questions.md).
 
 RunFex itself is under the [MIT License](../LICENSE).
 
@@ -20,7 +20,7 @@ Not covered: the programs RunFex starts but does not ship (Claude Code, Codex, A
 2. Facts that metadata gets wrong or leaves out are in `scripts/licenses/overrides.json`. Each has a source, a reason, a date and one exact version.
 3. The published 1.34.0 installer was unpacked. Its installer DLLs and `elevate.exe` were compared by SHA-256 with the files electron-builder downloads (`nsis-3.0.4.1.7z` and `nsis-resources-3.4.1.7z`). All eight match.
 4. The name tables of all 60 font files were read.
-5. An unpacked Windows app was built from this branch and passed `licenses:verify-package`. The published 1.34.0 fails it for the reasons under Findings.
+5. An unpacked Windows app was built from this branch, again after everything was merged, and passed `licenses:verify-package`. The published 1.34.0 fails it for the reasons under Findings.
 
 ## The files
 
@@ -68,7 +68,7 @@ Confirmed in 1.34.0:
 6. **The installer's parts were credited nowhere**: NSIS, StdUtils, Nsis7z, UAC, WinShell and `elevate.exe`.
 7. **`qrcode-svg` holds code from two other projects**, qrcodejs and QRCode for JavaScript (both MIT), and gives only its own licence.
 
-This branch adds the missing texts and notices. The About page and README are changed separately.
+This branch corrects all seven: the notices, the About page and the README now come from, or agree with, the generated inventory.
 
 Known, but not a fault: `partial-json-parser` says ISC in its metadata and MIT in its licence file. The file is used.
 
@@ -143,12 +143,7 @@ After an Electron upgrade, read `chromium_version` and `node_version` in that ve
 
 ## Needs professional legal review
 
-1. Whether linking to the authors' own source meets LGPL sections 4 and 6 for StdUtils, or the source should sit beside each release.
-2. What is needed for Nsis7z, whose exact source was not found.
-3. What is needed for `ffmpeg.dll`, and whether its video and audio decoders need patent licences.
-4. Whether "Freeware" with no text lets RunFex pass on `WinShell.dll`.
-5. Which Microsoft terms cover `d3dcompiler_47.dll`. Its own details call it "for Redistribution". Electron's notices do not mention it.
-6. Whether the statements on their authors' pages are enough for `UAC.dll` (zlib) and `elevate.exe` (MIT), which came with no licence file.
+See [legal-review-questions.md](legal-review-questions.md), which gathers them from every document.
 
 ## Sources
 
