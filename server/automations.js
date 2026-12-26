@@ -2,14 +2,16 @@ import { isUpdateInstalling, assertTaskStartAllowed } from './update-state.js';
 /**
  * Automations: saved prompts that run on a schedule, as an assistant task, an AI team task or Ask all.
  *
- * Schedules: every hour, day, weekday or week; once, on a date and at a time; or only when you run it (a saved prompt
- * you start with Run now or from Ctrl+P). Times are in this computer's local time. Runs happen while the app is running
+ * Schedules: every hour, day, weekday or week, on chosen days of the week, or monthly; once, on a date and at a time;
+ * or only when you run it (a saved prompt you start with Run now or from Ctrl+P), which can have blanks it asks you to
+ * fill in (blanks.js). Times are in this computer's local time. Runs happen while the app is running
  * (keep it in the tray to be sure). A run that was due while the app was closed is skipped and noted, instead of
  * firing late or many times at once. "Pause all" stops every scheduled run until you resume; runs that came due in
  * between are skipped, not caught up. Each run goes through smart routing like any other request, and its task
  * notifies you when it finishes.
  */
-import { db, getSettings, notify } from './db.js';
+import { checkBlanks, fillBlanks, fillBuiltIns, findBlanks, savedValues } from './blanks.js';
+import { db, getSettings, notify, tx } from './db.js';
 import { startClaudeTask } from './runner.js';
 import { finishedHooks } from './ingest.js';
 import { cleanFolder, startTeamTask } from './team.js';
@@ -18,7 +20,7 @@ import { mainRateable, ratingOf } from './ratings.js';
 import { adapters } from './adapters/index.js';
 
 export const MODES = { task: 'Assistant task', team: 'AI team', compare: 'Ask all' };
-export const EVERY = ['manual', 'once', 'hour', 'day', 'weekday', 'week'];
+export const EVERY = ['manual', 'once', 'hour', 'day', 'weekday', 'week', 'days', 'month'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const LATE_LIMIT_MS = 30 * 60_000;
 
@@ -42,6 +44,15 @@ export function cleanSchedule(s) {
     if (!d || d.getFullYear() > 2100) throw new HttpError(400, 'Choose the date it runs on.');
     return { every: 'once', at, date };
   }
+  if (s.every === 'days') {
+    const days = Array.isArray(s.days) && s.days.length <= 7 && s.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6) ? [...new Set(s.days)].sort((a, b) => a - b) : [];
+    if (!days.length) throw new HttpError(400, 'Choose at least one day of the week.');
+    return { every: 'days', at, days };
+  }
+  if (s.every === 'month') {
+    if (s.date !== 'last' && !(Number.isInteger(s.date) && s.date >= 1 && s.date <= 31)) throw new HttpError(400, 'Choose a day of the month, 1 to 31, or the last day.');
+    return { every: 'month', at, date: s.date };
+  }
   const day = Number(s.day);
   if (s.every === 'week' && !(Number.isInteger(day) && day >= 0 && day <= 6)) throw new HttpError(400, 'Choose a day of the week.');
   return { every: s.every, at, ...(s.every === 'week' ? { day } : {}) };
@@ -61,6 +72,15 @@ export function nextRun(schedule, after = new Date()) {
     if (d <= after) d.setHours(d.getHours() + 1);
     return d;
   }
+  if (schedule.every === 'month') {
+    for (let i = 0; i < 3; i++) {
+      // Day 0 of the month after is this one's last day, which stands in for a 29th, 30th or 31st it doesn't have.
+      const last = new Date(after.getFullYear(), after.getMonth() + i + 1, 0).getDate();
+      const d = new Date(after.getFullYear(), after.getMonth() + i, schedule.date === 'last' ? last : Math.min(schedule.date, last), h, m);
+      if (d > after) return d;
+    }
+    return null;
+  }
   for (let i = 0; i < 9; i++) {
     const d = new Date(after);
     d.setDate(d.getDate() + i);
@@ -69,10 +89,13 @@ export function nextRun(schedule, after = new Date()) {
     const wd = d.getDay();
     if (schedule.every === 'weekday' && (wd === 0 || wd === 6)) continue;
     if (schedule.every === 'week' && wd !== schedule.day) continue;
+    if (schedule.every === 'days' && !schedule.days.includes(wd)) continue;
     return d;
   }
   return null;
 }
+
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 
 export function describeSchedule(s) {
   if (s.every === 'manual') return 'When you run it';
@@ -83,6 +106,15 @@ export function describeSchedule(s) {
   if (s.every === 'hour') return `Every hour at :${s.at.slice(3)}`;
   if (s.every === 'day') return `Every day at ${s.at}`;
   if (s.every === 'weekday') return `Every weekday at ${s.at}`;
+  if (s.every === 'month') {
+    return s.date === 'last' ? `Monthly on the last day at ${s.at}` : `Monthly on the ${ordinal(s.date)}${s.date > 28 ? ' (or the last day)' : ''} at ${s.at}`;
+  }
+  if (s.every === 'days') {
+    if (s.days.length === 7) return `Every day at ${s.at}`;
+    if (s.days.length === 1) return `Every ${DAYS[s.days[0]]} at ${s.at}`;
+    const names = [...s.days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAYS[d].slice(0, 3)); // Monday first
+    return `Every ${names.slice(0, -1).join(', ')} and ${names.at(-1)} at ${s.at}`;
+  }
   return `Every ${DAYS[s.day]} at ${s.at}`;
 }
 
@@ -92,6 +124,16 @@ function clean({ name, prompt, mode, schedule, folder }) {
   if (!MODES[mode]) throw new HttpError(400, 'Choose how it runs.');
   // An assistant task or an AI team can work in a folder (a git request there runs git); Ask all gives a text result.
   return { name: name.trim(), prompt: prompt.trim(), mode, schedule: cleanSchedule(schedule), folder: mode === 'compare' ? null : cleanFolder(folder) };
+}
+
+/** A run that starts by itself can't ask you anything, so a prompt with blanks of its own only runs when you run it. */
+function checkCanAsk(prompt, schedule, id = null) {
+  const blanks = checkBlanks(prompt);
+  if (!blanks.length) return;
+  const named = blanks.map((b) => `{{${b}}}`).join(', ');
+  if (schedule.every !== 'manual') throw new HttpError(400, `A scheduled run can’t ask you to fill in ${named}. Choose “Only when I run it”, or take the blanks out.`);
+  const from = id == null ? null : db.prepare('SELECT name FROM automations WHERE then_id = ? LIMIT 1').get(id);
+  if (from) throw new HttpError(400, `“${from.name}” runs this one next, and a chained run can’t ask you to fill in ${named}. Take the blanks out, or end that chain first.`);
 }
 
 function row(id) {
@@ -147,6 +189,8 @@ const view = (r) => {
   return {
     id: r.id, name: r.name, prompt: r.prompt, mode: r.mode, mode_label: MODES[r.mode], folder: r.folder ?? null, schedule, schedule_text: describeSchedule(schedule),
     manual: schedule.every === 'manual',
+    // What it asks for when you run it, with what you last filled in.
+    blanks: (() => { const last = savedValues(r.blank_values, r.prompt); return findBlanks(r.prompt).map((name) => ({ name, last: last[name] ?? null })); })(),
     // A one-time automation that has had its run: kept, with its result, until you delete it or give it a new time.
     done: schedule.every === 'once' && !r.enabled && Boolean(r.last_run_at) && !(localTime(schedule.date, schedule.at) > new Date()),
     enabled: Boolean(r.enabled), next_run_at: r.enabled ? r.next_run_at : null, last_run_at: r.last_run_at, last_error: r.last_error,
@@ -170,21 +214,25 @@ const PASSED = 'Choose a time that hasn’t passed yet.';
 
 export function createAutomation(input) {
   const a = clean(input);
+  checkCanAsk(a.prompt, a.schedule);
   const now = nowIso();
   const next = nextRun(a.schedule)?.toISOString() ?? null;
   if (a.schedule.every === 'once' && !next) throw new HttpError(400, PASSED);
-  const { lastInsertRowid } = db
-    .prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 1, ?, ?)')
-    .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), next, now);
-  if ('then_id' in input) setChain(lastInsertRowid, input.then_id);
-  return view(row(lastInsertRowid));
+  // Together, so one whose chain is refused isn't left saved behind the message.
+  return tx(() => {
+    const { lastInsertRowid } = db
+      .prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 1, ?, ?)')
+      .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), next, now);
+    if ('then_id' in input) setChain(lastInsertRowid, input.then_id);
+    return view(row(lastInsertRowid));
+  });
 }
 
 const CHAIN_MAX = 5; // automations one finished run can set off in a row
 
 /**
  * "Then run": when one of this automation's runs completes, another automation starts. null removes it. Refused when
- * it would come back round to this one (a loop) or the chain would be longer than CHAIN_MAX.
+ * it would come back round to this one (a loop), the chain would be longer than CHAIN_MAX, or the next one has blanks.
  */
 export function setChain(id, thenId) {
   if (thenId == null) {
@@ -193,7 +241,9 @@ export function setChain(id, thenId) {
   }
   if (!Number.isInteger(thenId) || thenId <= 0) throw new HttpError(400, 'Choose one of your automations to run next.');
   if (thenId === Number(id)) throw new HttpError(400, 'An automation can’t run itself next.');
-  row(thenId); // it exists
+  const target = row(thenId); // it exists
+  const blanks = findBlanks(target.prompt);
+  if (blanks.length) throw new HttpError(400, `“${target.name}” asks you to fill in ${blanks.map((b) => `{{${b}}}`).join(', ')}, so it can’t run by itself after another one.`);
   // How many come before this one (the longest way in), and how many after: the whole chain stays short.
   const before = (at, seen = new Set()) => {
     if (seen.has(at)) return CHAIN_MAX;
@@ -225,7 +275,7 @@ function runChained(taskId, t) {
   // After the finishing task has settled, not inside it.
   setImmediate(() => {
     try {
-      const r = runAutomation(next.id);
+      const r = runAutomation(next.id, { chained: true });
       if (r.task_id) chainDepth.set(Number(r.task_id), depth + 1);
     } catch (err) {
       console.error('[acc] chain:', err.message); // runAutomation has already alerted and noted it on the card
@@ -259,15 +309,19 @@ export function updateAutomation(id, patch) {
   const cur = row(id);
   const merged = { name: cur.name, prompt: cur.prompt, mode: cur.mode, folder: cur.folder, schedule: JSON.parse(cur.schedule), ...patch };
   const a = clean(merged);
+  // Turning one off, or renaming it, always works, even one from before blanks existed.
+  if ('prompt' in patch || 'schedule' in patch || patch.enabled) checkCanAsk(a.prompt, a.schedule, cur.id);
   // Giving a one-time automation a new time schedules it again, even after it ran.
   const rescheduled = 'schedule' in patch && a.schedule.every === 'once';
   const enabled = 'enabled' in patch ? (patch.enabled ? 1 : 0) : rescheduled ? 1 : cur.enabled;
   const next = enabled ? nextRun(a.schedule)?.toISOString() ?? null : null;
   if (enabled && a.schedule.every === 'once' && !next) throw new HttpError(400, PASSED);
-  db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
-    .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), enabled, next, enabled && !cur.enabled ? 1 : 0, cur.id);
-  if ('then_id' in patch) setChain(cur.id, patch.then_id);
-  return view(row(cur.id));
+  return tx(() => {
+    db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
+      .run(a.name, a.prompt, a.mode, a.folder, JSON.stringify(a.schedule), enabled, next, enabled && !cur.enabled ? 1 : 0, cur.id);
+    if ('then_id' in patch) setChain(cur.id, patch.then_id);
+    return view(row(cur.id));
+  });
 }
 
 /**
@@ -308,20 +362,28 @@ export function deleteAutomation(id) {
   db.prepare('DELETE FROM automations WHERE id = ?').run(r.id);
 }
 
-/** Starts one run now. Scheduled runs also move the next run forward. */
-export function runAutomation(id, { scheduled = false, now = new Date() } = {}) {
+/**
+ * Starts one run now. Scheduled runs also move the next run forward. `values`: what you filled its blanks in with. A
+ * scheduled or chained run has nobody to ask: only the date is filled in, and any other {{…}} (in a prompt saved before
+ * blanks existed) stays as you wrote it.
+ */
+export function runAutomation(id, { scheduled = false, chained = false, values = null, now = new Date() } = {}) {
   assertTaskStartAllowed();
   const r = row(id);
   const schedule = JSON.parse(r.schedule);
   const next = scheduled ? nextRun(schedule, now)?.toISOString() ?? null : r.next_run_at;
+  // A blank you left out is for you to fix in the dialog, not a failed start to note on the card.
+  const filled = scheduled || chained ? null : fillBlanks(r.prompt, values, now);
   // A one-time automation is done once its scheduled run starts (Run now beforehand leaves its time as it is).
   const done = scheduled && schedule.every === 'once' ? 1 : 0;
   try {
+    const prompt = filled?.text ?? fillBuiltIns(r.prompt, now);
     const t = r.mode === 'task'
-      ? startClaudeTask({ name: r.name, instructions: r.prompt, folder: r.folder ?? null })
-      : startTeamTask({ goal: r.prompt, mode: r.mode, name: r.name, folder: r.mode === 'team' ? r.folder : null });
+      ? startClaudeTask({ name: r.name, instructions: prompt, folder: r.folder ?? null })
+      : startTeamTask({ goal: prompt, mode: r.mode, name: r.name, folder: r.mode === 'team' ? r.folder : null });
     db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = NULL, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
       .run(now.toISOString(), t.id, next, done, r.id);
+    if (filled && Object.keys(filled.used).length) db.prepare('UPDATE automations SET blank_values = ? WHERE id = ?').run(JSON.stringify(filled.used), r.id);
     db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id) VALUES(?, ?)').run(r.id, t.id);
     return { ok: true, task_id: t.id, status: t.status };
   } catch (err) {

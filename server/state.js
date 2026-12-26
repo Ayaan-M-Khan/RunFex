@@ -5,6 +5,7 @@ import { listEngines } from './engine-list.js';
 import { ROLES, lineupView, recentFolders, resumePoint, teamView } from './team.js';
 import { CATEGORIES } from './router.js';
 import { finishedRate, listAutomations } from './automations.js';
+import { comingUp } from './coming-up.js';
 import { updateView } from './updates.js';
 import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
@@ -260,6 +261,7 @@ export function buildState(now = new Date()) {
     .filter((t) => (t.status === 'scheduled' || t.status === 'queued') && enabledIds.has(t.integration_id))
     .sort((a, b) => (a.scheduled_for ?? '9999').localeCompare(b.scheduled_for ?? '9999'));
 
+  const automations = listAutomations();
   return {
     demo: false,
     generated_at: nowIso(),
@@ -279,7 +281,8 @@ export function buildState(now = new Date()) {
     ...engineState(settings),
     team: { lineup: lineupView({ settings }), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])) },
     task_kinds: CATEGORIES,
-    automations: listAutomations(),
+    automations,
+    coming_up: comingUp(automations, { paused: Boolean(settings.automations_paused), now }),
     automations_paused: Boolean(settings.automations_paused),
     recent_folders: recentFolders(),
     update: updateView(),

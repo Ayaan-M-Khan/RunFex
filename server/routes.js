@@ -306,7 +306,7 @@ export function apiRoutes(app) {
     deleteAutomation(req.params.id);
     res.json({ ok: true });
   });
-  app.post('/api/automations/:id/run', (req, res) => res.json(runAutomation(req.params.id)));
+  app.post('/api/automations/:id/run', (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null })));
   app.post('/api/automations/:id/skip', (req, res) => res.json(skipNextRun(req.params.id, { undo: req.body?.undo === true })));
 
   // ── Your data ──

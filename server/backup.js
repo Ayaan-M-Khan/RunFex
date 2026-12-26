@@ -11,6 +11,7 @@ import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
 import { HttpError, NOTE_MAX, nowIso, storedTags } from './util.js';
 import { cleanSchedule, setChain } from './automations.js';
+import { savedValues } from './blanks.js';
 import { cleanFolder } from './team.js';
 import { restoredSettings } from './settings-rules.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
@@ -35,7 +36,7 @@ export function makeBackup(appVersion = null) {
     ratings: db.prepare('SELECT * FROM ratings ORDER BY at').all(),
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
     notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
-    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, created_at FROM automations ORDER BY id').all(),
+    automations: db.prepare('SELECT id, name, prompt, mode, folder, schedule, enabled, then_id, blank_values, created_at FROM automations ORDER BY id').all(),
   };
 }
 
@@ -184,8 +185,8 @@ export function restoreBackup(b, { keep = [] } = {}) {
             folder = null;
           }
         }
-        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, 0, NULL, ?)')
-          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, JSON.stringify(schedule), a.created_at ?? now);
+        const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, schedule, enabled, next_run_at, blank_values, created_at) VALUES(?, ?, ?, ?, ?, 0, NULL, ?, ?)')
+          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, JSON.stringify(schedule), JSON.stringify(savedValues(a.blank_values, String(a.prompt).slice(0, 4000))), a.created_at ?? now);
         if (Number.isInteger(a.id)) newId.set(a.id, Number(lastInsertRowid));
         if (Number.isInteger(a.then_id)) chains.push([Number(lastInsertRowid), a.then_id]);
       } catch {

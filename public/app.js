@@ -1,4 +1,5 @@
 import { mountMap, buildMapModel, mapListHtml } from './map.js';
+import { blanksNote, comingUpCard, daysField, monthField, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1780,6 +1781,7 @@ const VIEWS = {
       ${!d.demo && !d.engine ? '<div class="callout warn">Connect an AI app or add a Claude API key first. Automations need one to run.</div>' : ''}
       ${paused ? `<div class="callout warn auto-paused">${ICON.pause}<span class="grow"><b>Automations are paused.</b> Nothing runs on a schedule until you resume them; runs that come due meanwhile are skipped. Saved prompts and Run now still work.</span>${canEdit ? '<button class="btn small" data-action="pause-automations">Resume all</button>' : ''}</div>` : ''}
       ${list.length ? `<p class="auto-summary">${[timed.length ? `${plural(timed.length, 'scheduled automation')} · ${paused ? 'all paused' : `${on} on`}${on && !paused ? ` · next run ${esc(rel(firstNext) ?? 'not scheduled')}` : ''}` : '', saved ? plural(saved, 'saved prompt') : ''].filter(Boolean).join(' · ')}</p>
+        ${comingUpCard(d.coming_up, { esc, plural })}
         <div class="autos">${list.map(autoCard).join('')}</div>` : ''}
       ${ideas.length ? `<section class="card">
         <div class="card-head"><h3>${list.length ? 'More ideas' : 'Start from an idea'}</h3><span class="aside">Edit any of them before saving</span></div>
@@ -3123,6 +3125,8 @@ const scheduleText = (s) => (s.every === 'manual' ? 'When you run it' : s.every 
 /** A day in this computer's local time, as a date box wants it ("2026-11-28"). */
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const AUTO_TEMPLATES = [
+  { name: 'Look into a topic', mode: 'task', schedule: { every: 'manual' },
+    prompt: 'Give me a short briefing on {{topic}} for {{audience}}: what it is, why it matters, the main options and their trade-offs, and what to read next.' },
   { name: 'Explain a project', mode: 'task', schedule: { every: 'manual' },
     prompt: 'Read the project in this folder and write a short guide to it: what it does, how it’s organized, how to run it, and anything that looks unfinished or risky.' },
   { name: 'Weekly usage report', mode: 'task', schedule: { every: 'week', at: '09:00', day: 1 },
@@ -3196,7 +3200,7 @@ function autoCard(a) {
     <div class="auto-actions">
       ${confirm
         ? `<span class="small err-text">Delete this automation? Tasks it already ran stay.</span><button class="btn small danger" data-action="confirm-delete-automation" data-id="${a.id}">Delete</button><button class="btn small ghost" data-action="cancel-delete-automation">Keep</button>`
-        : `<button class="btn small" data-action="run-automation" data-id="${a.id}" ${dis || (d.engine ? '' : 'disabled')}>${ICON.play}Run now</button>
+        : `<button class="btn small" data-action="run-automation" data-id="${a.id}" ${dis || (d.engine ? '' : 'disabled')}>${ICON.play}Run now${a.blanks?.length ? '…' : ''}</button>
            ${skip}
            ${a.run_ids?.length ? `<button class="btn small ghost" data-action="automation-history" data-id="${a.id}">${ICON.clock}History <span class="num faint">${a.run_ids.length}</span></button>` : ''}
            <button class="btn small ghost" data-action="edit-automation" data-id="${a.id}" ${dis}>${ICON.pencil}Edit</button>
@@ -3236,7 +3240,9 @@ function openAutomation(a = {}) {
     <form class="form" data-form="automation" ${a.id ? `data-id="${a.id}"` : ''}>
       <div class="field"><label for="au-name">Name</label><input class="input" id="au-name" name="name" maxlength="80" required value="${esc(a.name ?? '')}" placeholder="Weekly usage report"></div>
       <div class="field"><label for="au-prompt">What should it do each time?</label><textarea class="input" id="au-prompt" name="prompt" rows="5" maxlength="4000" required placeholder="Summarize last week’s AI usage and flag anything close to a limit.">${esc(a.prompt ?? '')}</textarea>
-        <span class="help">Write it as you would for a one-off task. The AI starts fresh each run. Each run sends this prompt, and any dashboard data the AI asks for, to the AI it goes to, while you’re away.</span></div>
+        <span class="help">Write it as you would for a one-off task. The AI starts fresh each run. Each run sends this prompt, and any dashboard data the AI asks for, to the AI it goes to, while you’re away.</span>
+        <span class="help">For a part that changes, write a blank like {{topic}}: you’re asked for it each time you run it. {{date}} and {{weekday}} fill themselves in.</span>
+        <span class="help au-found" id="au-found" aria-live="polite">${blanksNote(a.prompt ?? '', s.every, { esc })}</span></div>
       <div class="field"><label>How it runs</label>
         <div class="choice-row" role="radiogroup">${Object.entries(MODE_LABEL).map(([k, v]) => `<label class="choice"><input type="radio" name="mode" value="${k}" ${mode === k ? 'checked' : ''} data-auto-mode><span><b>${v}</b><span class="faint small block">${k === 'task' ? 'The best AI for it works alone' : k === 'team' ? 'Plan, build, review, fix' : 'Every AI answers, then a merge'}</span></span></label>`).join('')}</div></div>
       <div class="field" id="au-folder-field" ${mode === 'compare' ? 'hidden' : ''}><label for="au-folder">Folder to work in (optional)</label>
@@ -3245,23 +3251,34 @@ function openAutomation(a = {}) {
         <span class="help">With a folder, the AI can change files in it on every run; for git work (commit, push, pull), it runs git there instead, through GitHub Copilot or Claude Code. Use a folder you have a copy of, such as a git project.</span></div>
       <div class="form-row">
         <div class="field"><label for="au-every">When it runs</label><select class="input" id="au-every" name="every" data-auto-every>
-          ${opt('manual', 'Only when I run it', s.every)}${opt('once', 'Once, on a date', s.every)}${opt('hour', 'Every hour', s.every)}${opt('day', 'Every day', s.every)}${opt('weekday', 'Every weekday (Mon–Fri)', s.every)}${opt('week', 'Once a week', s.every)}</select></div>
+          ${opt('manual', 'Only when I run it', s.every)}${opt('once', 'Once, on a date', s.every)}${opt('hour', 'Every hour', s.every)}${opt('day', 'Every day', s.every)}${opt('weekday', 'Every weekday (Mon–Fri)', s.every)}${opt('week', 'Once a week', s.every)}${opt('days', 'On chosen days', s.every)}${opt('month', 'Once a month', s.every)}</select></div>
+        ${monthField(s)}
         <div class="field" id="au-day-field" ${s.every === 'week' ? '' : 'hidden'}><label for="au-day">On</label><select class="input" id="au-day" name="day">${WEEKDAYS.map((w, i) => opt(i, w, s.day ?? 1)).join('')}</select></div>
-        <div class="field" id="au-date-field" ${s.every === 'once' ? '' : 'hidden'}><label for="au-date">On</label><input class="input" id="au-date" name="date" type="date" min="${localDay()}" value="${esc(s.date ?? localDay())}"></div>
+        <div class="field" id="au-date-field" ${s.every === 'once' ? '' : 'hidden'}><label for="au-date">On</label><input class="input" id="au-date" name="date" type="date" min="${localDay()}" value="${esc(s.every === 'once' ? s.date : localDay())}"></div>
         <div class="field" id="au-at-field" ${s.every === 'manual' ? 'hidden' : ''}><label for="au-at" id="au-at-label">${s.every === 'hour' ? 'Minutes past the hour' : 'At'}</label><input class="input" id="au-at" name="at" type="time" value="${esc(s.at ?? '09:00')}"></div>
+        ${daysField(s)}
       </div>
       ${(() => {
         // Then run: another automation starts when a run of this one completes (not when it fails).
         const others = (S.data.automations ?? []).filter((x) => x.id !== a.id);
         if (!others.length) return '';
         return `<div class="field"><label for="au-then">When a run completes, then run</label><select class="input" id="au-then" name="then_id">
-          <option value="">Nothing</option>${others.map((x) => `<option value="${x.id}" ${a.then?.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+          <option value="">Nothing</option>${others.map((x) => `<option value="${x.id}" ${a.then?.id === x.id ? 'selected' : ''} ${x.blanks?.length ? 'disabled' : ''}>${esc(x.name)}${x.blanks?.length ? ' (has blanks to fill in)' : ''}</option>`).join('')}</select>
           <span class="help">Only after a run that completes, and only while automations aren’t paused. Up to 5 in a row; a chain can’t come back round to itself.</span></div>`;
       })()}
       <div class="form-actions"><button class="btn primary" type="submit">${a.id ? 'Save changes' : `${ICON.repeat}Save automation`}</button>${a.id ? '' : '<span class="faint small">It starts at the next scheduled time. Use Run now to try it first.</span>'}</div>
       <div class="error-text" data-error></div>
     </form>`, { center: true });
   $('#au-name')?.focus();
+}
+
+/** Starts an automation now, with its blanks filled in when it has any, and opens the task it started. */
+async function runAutomationNow(id, values = null) {
+  const r = await api(`/api/automations/${id}/run`, { method: 'POST', ...(values ? { body: { values } } : {}) });
+  if (values) closeModal();
+  toast(r.status === 'queued' ? 'Queued. It starts when a running task finishes.' : 'Started. Follow it in Tasks.');
+  await load({ force: true });
+  if (r.task_id) openTask(r.task_id);
 }
 
 function welcome() {
@@ -4663,7 +4680,7 @@ const FORMS = {
   },
   async automation(fd, form) {
     // An assistant task or an AI team can work in a folder; Ask all gives a text result.
-    const schedule = fd.every === 'manual' ? { every: 'manual' } : fd.every === 'once' ? { every: 'once', date: fd.date, at: fd.at } : { every: fd.every, at: fd.at, day: Number(fd.day) };
+    const schedule = readSchedule(form);
     const body = { name: fd.name, prompt: fd.prompt, mode: fd.mode, folder: fd.mode !== 'compare' ? fd.folder?.trim() || null : null, schedule };
     if ('then_id' in fd) body.then_id = fd.then_id ? Number(fd.then_id) : null;
     const id = form.dataset.id;
@@ -4672,6 +4689,9 @@ const FORMS = {
     toast(a.manual ? 'Saved. Run it from here or with Ctrl+P whenever you need it.' : a.enabled && a.next_run_at ? `Saved. ${S.data.automations_paused ? 'Automations are paused; once resumed, it' : 'It'} runs ${when(a.next_run_at)}` : 'Saved');
     if (S.page !== 'automations') location.hash = '#automations';
     await load({ force: true });
+  },
+  async 'run-blanks'(fd, form) {
+    await runAutomationNow(form.dataset.id, readBlanks(form));
   },
   async 'rename-thread'(fd, form) {
     const r = await api(`/api/assistant/threads/${form.dataset.id}`, { method: 'PATCH', body: { title: fd.title } });
@@ -4789,7 +4809,7 @@ async function onSubmit(e) {
   if (btn) {
     btn.disabled = true;
     btn.textContent = kind === 'add-tool' || kind === 'secret' ? 'Testing connection…' : kind === 'login' ? 'Signing in…' : kind === 'setup' ? 'Creating account…' : kind === 'verify' ? 'Verifying…'
-      : kind === 'cloud-on' ? 'Encrypting and uploading…' : kind === 'cloud-restore' ? 'Restoring…' : kind === 'runner-link' ? 'Opening your browser…' : 'Saving…';
+      : kind === 'cloud-on' ? 'Encrypting and uploading…' : kind === 'cloud-restore' ? 'Restoring…' : kind === 'runner-link' ? 'Opening your browser…' : kind === 'run-blanks' ? 'Starting…' : 'Saving…';
   }
   try {
     await FORMS[kind](Object.fromEntries(new FormData(form)), form);
@@ -5486,11 +5506,11 @@ const ACTIONS = {
     if (a) openAutomation(a);
   },
   async 'run-automation'(el) {
+    // A prompt with blanks asks for them first.
+    const a = S.data.automations?.find((x) => x.id === Number(el.dataset.id));
+    if (a?.blanks?.length) return openPanel(`Run ${a.name}`, runBlanksForm(a, { esc, ICON }), { center: true });
     el.disabled = true;
-    const r = await api(`/api/automations/${el.dataset.id}/run`, { method: 'POST' });
-    toast(r.status === 'queued' ? 'Queued. It starts when a running task finishes.' : 'Started. Follow it in Tasks.');
-    await load({ force: true });
-    if (r.task_id) openTask(r.task_id);
+    await runAutomationNow(el.dataset.id);
   },
   'delete-automation'(el) {
     S.confirmAuto = Number(el.dataset.id);
@@ -6179,10 +6199,8 @@ async function onChange(e) {
     return;
   }
   if ('autoEvery' in el.dataset) {
-    $('#au-day-field').hidden = el.value !== 'week';
-    $('#au-date-field').hidden = el.value !== 'once';
-    $('#au-at-field').hidden = el.value === 'manual';
-    $('#au-at-label').textContent = el.value === 'hour' ? 'Minutes past the hour' : 'At';
+    syncScheduleFields(el.form);
+    $('#au-found').innerHTML = blanksNote($('#au-prompt').value, el.value, { esc });
     return;
   }
   if ('desktopQuiet' in el.dataset) {
@@ -6352,6 +6370,7 @@ async function boot() {
         return searchInside();
       }
       if (e.target.id === 'chat-input') autosize(e.target);
+      else if (e.target.id === 'au-prompt') $('#au-found').innerHTML = blanksNote(e.target.value, $('#au-every').value, { esc });
       else if (e.target.id === 'tt-folder') refreshLineup();
       else if (e.target.id === 'tt-check') e.target.dataset.typed = '1';
       else if (e.target.dataset?.route) previewRoute(e.target);

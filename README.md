@@ -287,9 +287,13 @@ When an assistant task or an AI team works in a folder, its panel lists **What c
 
 The **Automations** page keeps prompts that run:
 
-- **On a schedule:** every hour, every day, every weekday or once a week, at a time you choose (this computer's local time).
+- **On a schedule:** every hour, every day, every weekday, once a week, on the days of the week you choose (say Monday, Wednesday and Friday), or once a month, at a time you choose (this computer's local time). A monthly one runs on a day from 1 to 31 or on the last day; a month without that day uses its last day.
 - **Once:** on a date and at a time you pick, for example a long AI team task tonight while you're away. After its run it's kept, marked as run once, until you delete it or give it a new time.
 - **Only when you run it:** a saved prompt you start with **Run now**, or from Ctrl+P (type its name). Useful for requests you repeat, like explaining a project or a release checklist.
+
+**Fill-in blanks:** a saved prompt can hold up to 8 blanks, written like `{{topic}}`. Running it asks for each one first, with what you used last time filled in. `{{date}}` and `{{weekday}}` fill themselves in with this computer's local day, in scheduled runs too. A scheduled run, or one started by another automation, can't ask you anything, so a prompt with blanks of its own only runs when you run it.
+
+**Coming up** lists the scheduled runs of the next 7 days by day, leaving out what's switched off, paused or skipped. One that runs every hour is a single line a day.
 
 Each one runs as an assistant task or an AI team task (either optionally in a project folder) or Ask all. An assistant task with a git repository's folder can, for example, commit and push your notes every evening; it runs as a git task (see **Git work**).
 
@@ -591,7 +595,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/search.js`: search inside everything for Ctrl+P: results, AI team and Ask all outputs, conversations, changed files and automations.
 - `server/folders.js`: which folders have work running in them, so tasks run side by side but never two in the same folder.
 - `server/backup.js`: backups as a JSON file (tools, tasks, conversations, alerts, automations and settings), without secrets, and restoring them.
-- `server/automations.js`: saved prompts that run on a schedule, once, or when you start them, and pausing them all; the scheduler in `server/sync.js` starts the ones that are due every minute.
+- `server/automations.js`: saved prompts that run on a schedule, once, or when you start them, and pausing them all; the scheduler in `server/sync.js` starts the ones that are due every minute. `server/blanks.js`: the fill-in blanks in their prompts. `server/coming-up.js`: the next 7 days of runs. `public/features/automations.js`: the form, dialog and list for these.
 - `server/changes.js`: what a task changed in its folder: reads the folder before and after the run (files only, no programs), keeps each changed file with a line diff, and puts the changes back when you ask.
 - `server/router.js`: smart routing: what kind of task a request is, and which ready AI suits it best, weighed for plan headroom, cost, recent failures, your ratings and spread.
 - `server/local/git-guard.js`: the push check for git tasks: a hook, set only in that run's environment, that refuses pushes which would overwrite or delete history on the remote, then runs the repository's own hook.
