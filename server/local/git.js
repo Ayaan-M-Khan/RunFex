@@ -7,6 +7,7 @@
  * - has every content filter (filter.<name>.clean, smudge, process) switched off, wherever it was set. Git has no single
  *   switch for that, so the names are read from the settings first, in the folder and on the branch the command is for,
  *   since a setting can apply to one branch only;
+ * - has the hooks that newer versions of Git read from settings (hook.<name>.command) switched off the same way;
  * - never fetches: objects a partial clone doesn't have are an error, not a download.
  *
  * The settings go in through the environment (GIT_CONFIG_COUNT), which git before 2.31 ignores, so an older git isn't used.
@@ -49,7 +50,7 @@ const noHooks = () => {
   return dir.replace(/\\/g, '/');
 };
 
-function safeEnv(filters, extra) {
+function safeEnv({ filters, hooks }, extra) {
   const set = [
     ['core.hooksPath', noHooks()], ['core.fsmonitor', 'false'], ['core.pager', 'cat'], ['core.editor', 'true'], ['core.askPass', ''],
     ['core.sshCommand', 'false'], ['core.gitProxy', ''], ['credential.helper', ''], ['protocol.allow', 'never'], ['diff.external', ''], ['commit.gpgSign', 'false'],
@@ -57,6 +58,7 @@ function safeEnv(filters, extra) {
     ['core.symlinks', 'false'], // a link would lead out of the copy
     ['core.longpaths', 'true'], ['worktree.useRelativePaths', 'false'], ['core.quotePath', 'false'],
     ...filters.flatMap((f) => [[`filter.${f}.clean`, ''], [`filter.${f}.smudge`, ''], [`filter.${f}.process`, ''], [`filter.${f}.required`, 'false']]),
+    ...hooks.flatMap((h) => [[`hook.${h}.enabled`, 'false'], [`hook.${h}.event`, '']]), // an empty event clears the ones before it
   ];
   const env = {
     ...baseEnv(), GIT_CONFIG_COUNT: String(set.length), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_LITERAL_PATHSPECS: '1',
@@ -69,8 +71,12 @@ function safeEnv(filters, extra) {
   return env;
 }
 
-const listFilters = ['config', '--null', '--name-only', '--get-regexp', '^filter\\.'];
-const filterNames = (out) => [...new Set(out.split('\0').map((k) => /^filter\.([\s\S]+)\.[^.]+$/i.exec(k)?.[1]).filter(Boolean))];
+const listPrograms = ['config', '--null', '--name-only', '--get-regexp', '^(filter|hook)\\.'];
+const namesOf = (kind, keys) => [...new Set(keys.map((k) => new RegExp(`^${kind}\\.([\\s\\S]+)\\.[^.]+$`, 'i').exec(k)?.[1]).filter(Boolean))];
+const programsIn = (out) => {
+  const keys = out.split('\0');
+  return { filters: namesOf('filter', keys), hooks: namesOf('hook', keys) };
+};
 
 /** git's own words, short, for a person to read. */
 const said = (stderr) => String(stderr ?? '').split('\n').map((l) => l.trim()).filter((l) => l && !/^(hint|warning):/i.test(l)).slice(0, 2).join(' ').replace(/^(fatal|error):\s*/i, '').slice(0, 300);
@@ -105,12 +111,12 @@ export async function git(cwd, args, { input, timeoutMs = 120_000, signal, allow
   const ready = gitReady();
   if (!ready.ok) throw new GitError(ready.why);
   const where = { ...env, ...(gitDir ? { GIT_DIR: gitDir } : {}), ...(workTree ? { GIT_WORK_TREE: workTree } : {}) };
-  const f = await once(listFilters, { cwd, env: safeEnv([], where), timeoutMs: 20_000, signal });
+  const f = await once(listPrograms, { cwd, env: safeEnv({ filters: [], hooks: [] }, where), timeoutMs: 20_000, signal });
   if (f.code > 1) {
     if (allowFail) return null;
     throw new GitError(plain(f.stderr, 'its settings couldn’t be read'));
   }
-  const r = await once(args, { cwd, env: safeEnv(filterNames(f.stdout), where), input, timeoutMs, signal });
+  const r = await once(args, { cwd, env: safeEnv(programsIn(f.stdout), where), input, timeoutMs, signal });
   if (r.code === 0) return r.stdout;
   if (allowFail) return null;
   throw new GitError(plain(r.stderr, `it stopped with code ${r.code}`));
