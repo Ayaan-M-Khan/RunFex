@@ -75,6 +75,7 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
 | 25 | Interface preferences | To restore the window as you left it | You use the app | The app's browser storage: theme, open tabs, filters, projects you had open | No | Until changed or erased; the open-project list is cleared when you sign out |
 | 26 | Backups on this computer | To undo a mistake | You press the button, or choose every day or every week (off by default) | `backups/backup-….json`, with a small details file beside each (date, size, checksum, counts) | No. Keys and password aren't in them | Until you delete them; scheduled ones past the number you choose to keep, if you choose one |
 | 27 | Recovery points | To go back after a restore or an update | Made by RunFex before a restore, before going back to an earlier point, and at the first start of a version that changes how data is stored. The first start of 1.35.0 over an older version makes one | `backups/recovery-….db`, with a details file | As in the live database: keys and the authenticator secret are encrypted, the rest isn't | Until you delete them or erase; never removed by themselves |
+| 28 | Limits and what counts toward them | To count work against limits you set | You set the limits. For each task RunFex starts it notes the AI, folder, automation and time, how many AI runs there were, and the tokens the AI reported, if any | `budgets` and `run_usage`. No names, prompts or results | No | Limits until you remove them. Counts for 62 days, also after the task is deleted |
 
 ## Inventory: who gets it, and your controls
 
@@ -111,12 +112,13 @@ you restore.
 | 25 | Interface preferences | No | No one | No | Erase, or delete the app's folder | Not included |
 | 26 | Backups on this computer | No | No one | They are files you can copy | Settings → Backup, or erase | This is the backup |
 | 27 | Recovery points | No | No one | No. Keep them on this computer | Settings → Backup, or erase | Not in backup files or cloud copies |
+| 28 | Limits and what counts toward them | No | No one | Backup | Remove the limit; erase for the counts | Yes. What's counted here already stays |
 
 "Backup" in the last column doesn't cover recovery points, which hold every row
 kept in the database.
 
 A restore replaces your tools, tasks, conversations, alerts, automations,
-settings, standing instructions and project settings. It checks the file's
+settings, standing instructions, project settings and limits. It checks the file's
 values first and keeps your account and Claude API key. A recovery point is made first; if that fails,
 nothing is replaced.
 

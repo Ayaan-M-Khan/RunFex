@@ -3,6 +3,7 @@ import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mou
 import { createMonths } from './features/months.js';
 import { createStatistics } from './features/statistics.js';
 import { createProjects } from './features/projects.js';
+import { createBudgets } from './features/budgets.js';
 import { createInstructions } from './features/instructions.js';
 import { SEARCH_HELP, createTasks, doneSteps, endNote, leftChanges, markTerms, reallyFailed, recovery, taskStatus } from './features/tasks.js';
 import { chatExtras } from './features/chat.js';
@@ -207,8 +208,8 @@ function routeFromHash() {
   return { page: PAGES[h] && h !== 'tool' ? h : 'dashboard', toolId: null };
 }
 
-async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0 } = {}) {
-  if (method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
+async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0, asked = false } = {}) {
+  if (!asked && method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
   const headers = { 'x-acc-request': '1' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   let res;
@@ -229,6 +230,11 @@ async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30
     S.user = null;
     await showAuth();
     throw new Error(json.error || 'Sign in to continue.');
+  }
+  // A run that would pass a limit you set: you're asked, and a yes sends it once more (features/budgets.js).
+  if (res.status === 409 && json.over_budget && !body?.over_budget) {
+    if (await budgets.confirm(json.over_budget)) return api(path, { method, body: { ...body, over_budget: true }, timeout, asked: true });
+    throw new Error('It wasn’t started.');
   }
   if (!res.ok) throw new Error(json.error || `Request failed (${res.status}).`);
   return json;
@@ -2113,6 +2119,8 @@ const VIEWS = {
             <div class="error-text" data-error></div>
           </form></section>
 
+        ${budgets.settingsCard(dis)}
+
         <section class="card" id="set-alerts" tabindex="-1"><div class="card-head">${ICON.bell}<h3>Alerts</h3></div>
           <div class="switch-grid">${Object.entries(NOTIFY_LABELS).map(([k, [label, help]]) => `<label class="switch"><span><span class="switch-label">${esc(label)}</span><span class="faint small">${esc(help)}</span></span><input type="checkbox" id="n-${k}" data-notify="${k}" ${st.notify[k] ? 'checked' : ''} ${dis}></label>`).join('')}</div>
         </section>
@@ -2165,7 +2173,7 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-limits', 'Limits'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
 
 /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
 async function jumpToSetting(id) {
@@ -2298,10 +2306,11 @@ function projectCard(p, searching) {
     ${open ? `<div class="proj-body">
       ${sending.projectNote(p)}
       ${projectSettings.projectNote(p)}
+      ${budgets.projectNote(p)}
       ${standing.projectNote(p)}
       <div class="rows">${p.items.map(projectItem).join('')}</div>
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
-      <div class="form-actions">${standing.projectButtons(p)}${projectSettings.projectButtons(p)}${sending.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
+      <div class="form-actions">${standing.projectButtons(p)}${projectSettings.projectButtons(p)}${budgets.projectButtons(p)}${sending.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
     </div>` : ''}
   </div>`;
 }
@@ -6321,6 +6330,10 @@ Object.assign(FORMS, projectSettings.forms);
 const sending = createDisclosure({ S, ICON, esc, api, toast, load, openPanel, closeModal });
 Object.assign(ACTIONS, sending.actions);
 Object.assign(FORMS, sending.forms);
+// Limits on what your AIs use (features/budgets.js).
+const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, closeModal, ask: sending.ask, bar, barCls });
+Object.assign(ACTIONS, budgets.actions);
+Object.assign(FORMS, budgets.forms);
 
 // About RunFex, the policies and the open-source licenses (features/about.js).
 const about = createAbout({ S, esc, ICON, md, api, toast, openPanel });
@@ -6409,7 +6422,7 @@ async function onChange(e) {
   }
   if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
   if (act === 'toggle-demo') return toggleDemo();
-  if (sending.change(el)) return;
+  if (sending.change(el) || budgets.change(el)) return;
   if (act === 'cloud-stats') {
     el.disabled = true;
     try {

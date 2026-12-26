@@ -311,7 +311,7 @@ export function createDisclosure(h) {
   };
 
   return {
-    before, onOpen, company, askAllNote, teamNote, automationNote, filesNote, redrawFiles, routeCompany, blocked, statusItem, engineTitle,
+    ask, before, onOpen, company, askAllNote, teamNote, automationNote, filesNote, redrawFiles, routeCompany, blocked, statusItem, engineTitle,
     settingsCard, projectNote, projectButtons, restoreNote,
     /** A switch or checkbox of the card. false: not one of these. */
     change(el) {

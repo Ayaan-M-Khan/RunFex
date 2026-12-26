@@ -1,0 +1,16 @@
+/* Limits (features/budgets.js): the card in Settings, a project's own, and the form. */
+.limit-list { list-style: none; margin: 0; padding: 0; }
+.limit-row { display: flex; align-items: flex-start; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--border-sub); }
+.limit-row:last-child { border-bottom: 0; }
+.limit-row .meter { flex: 1; min-width: 0; }
+.limit-row .meter-top { flex-wrap: wrap; }
+.limit-row .tag { margin-left: 6px; }
+.limit-row .num { white-space: nowrap; }
+.limit-warn, .limit-actions { border: 0; margin: 0; padding: 0; min-width: 0; }
+.limit-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; padding: 14px 0; font-size: 13px; }
+.limit-warn legend, .limit-actions legend { padding: 0; margin-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--text); }
+.limit-warn .check { display: inline-flex; align-items: center; gap: 6px; }
+.limit-actions { display: grid; gap: 10px; }
+.limit-action { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; cursor: pointer; }
+.limit-action input { margin-top: 3px; accent-color: var(--accent); }
+.limit-action > span { display: grid; gap: 2px; }
