@@ -1,0 +1,26 @@
+/* RunFex feature styles: Tasks (features/tasks.js): more filters, matches, and what to do about work that didn't finish.
+   Uses the tokens in design/foundation.css; loads after the page files. */
+
+.page-tasks > :is(#task-more, #task-tags):empty { display: none; }
+#task-filters { flex: none; }
+#task-filters .n { margin-left: 2px; color: var(--text-2); }
+.task-more-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.task-more .tf { display: flex; flex: 1 1 130px; flex-direction: column; gap: 4px; min-width: 0; max-width: 220px; font-size: 12px; color: var(--text-3); }
+.task-more .tf .input { width: 100%; min-width: 0; font-size: 12.5px; }
+.task-more-row > .btn { min-height: 32px; }
+.task-more-help { margin: 10px 0 0; line-height: 1.8; }
+.task-more-help code { white-space: nowrap; }
+
+#task-list { transition: opacity var(--dur) var(--ease); }
+#task-list[aria-busy="true"] { opacity: 0.7; }
+.task-row mark { background: color-mix(in srgb, var(--warn) 30%, transparent); color: var(--text); border-radius: 3px; padding: 0 1px; }
+.task-row .row-match { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-2); }
+.row-match > .faint { margin-right: 4px; }
+.task-foot { display: flex; align-items: center; gap: 10px; margin: 6px; }
+
+.recover { margin: 10px 0 14px; }
+.recover .btn svg, .recover-ask .btn svg { width: 14px; height: 14px; }
+.recover-ask { margin: 10px 0 14px; }
+.recover-ask p { margin: 0 0 10px; }
+
+.pal-how { margin-left: auto; font-size: inherit; }

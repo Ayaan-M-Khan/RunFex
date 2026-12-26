@@ -41,6 +41,48 @@ export function endNote(t, { esc }) {
   return `<div class="callout err">${esc(t.error)}</div>`;
 }
 
+/**
+ * Whether an attempt that didn't finish may have left changes in its folder that nobody put back: 'files' it's known to
+ * have changed, 'git' (it may have committed or pushed), 'unknown' when there's no list, or null.
+ */
+export function leftChanges(t, { resume = false } = {}) {
+  if (t.status !== 'failed' || !t.started_at || !t.folder || t.access === 'read') return null;
+  if (t.team) {
+    // Only the builder changes files. Picking up keeps the builds that finished, so only one cut short matters.
+    const ran = (s) => s.role === 'builder' && ['running', 'failed', ...(resume ? [] : ['done'])].includes(s.status);
+    if (!t.team.stages.some(ran)) return null;
+  }
+  if (t.access === 'git') return 'git';
+  if (!t.changes) return 'unknown';
+  return t.changes.files > t.changes.put_back ? 'files' : null;
+}
+
+/** The steps of an AI team, or answers in Ask all, that finished before the rest didn't. */
+export const doneSteps = (t) => (t.status === 'failed' ? (t.team?.stages ?? []).filter((s) => s.status === 'done') : []);
+
+/**
+ * What you can do about work that didn't finish, under what happened to it. `again` is the panel's own Run again
+ * controls; `asking` is set while it asks whether to run on top of what the last attempt may have changed.
+ */
+export function recovery(t, { esc, ICON, plural, again, asking }) {
+  if (t.status !== 'failed' || !t.runner) return '';
+  const id = `data-id="${t.id}"`;
+  const review = t.changes?.files ? `<button type="button" class="btn" data-action="task-review-files" ${id}>${ICON.file}Review changed files <span class="faint num">${t.changes.files}</span></button>` : '';
+  if (asking) {
+    const left = leftChanges(t, asking);
+    const why = left === 'git' ? 'This attempt may already have committed or pushed something. Running it again could do that twice, so check the repository first.'
+      : left === 'files' ? `This attempt already changed ${plural(t.changes.files - t.changes.put_back, 'file')} in its folder. A new one starts from the files as they are now. To start clean, put them back first.`
+        : 'This attempt may already have changed files in its folder, and RunFex has no list of them. A new one starts from the files as they are now, so look in the folder first.';
+    return `<div class="callout warn recover-ask" role="group" aria-label="Before it runs again"><p>${why}</p><div class="form-actions">
+      <button type="button" class="btn primary" data-action="${asking.resume ? 'task-resume' : 'task-retry'}" data-sure="1" ${id}>${asking.resume ? 'Pick up anyway' : 'Run again anyway'}</button>${review}<button type="button" class="btn ghost" data-action="task-retry-cancel" ${id}>Not now</button></div></div>`;
+  }
+  const steps = doneSteps(t);
+  const partial = !t.has_result && !steps.length ? ''
+    : `<button type="button" class="btn" data-action="task-partial" ${id}>${ICON.note}${t.has_result ? 'View partial result' : t.team.mode === 'compare' ? `View ${plural(steps.length, 'finished answer')}` : `View ${plural(steps.length, 'finished step')}`}</button>`;
+  const copy = t.description ? `<button type="button" class="btn ghost" data-action="task-copy-prompt" ${id}>${ICON.copy}Copy the prompt</button>` : '';
+  return `<div class="recover form-actions" role="group" aria-label="What you can do">${again}${partial}${review}${copy}</div>`;
+}
+
 /** `text` with every place a search's words appear marked, safe to put in the page. */
 export function markTerms(text, terms, esc) {
   const s = String(text ?? '');
@@ -49,8 +91,11 @@ export function markTerms(text, terms, esc) {
   return s.split(new RegExp(`(${list.join('|')})`, 'gi')).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
 }
 
-const SORTS = { updated: 'Latest activity', newest: 'Newest first', oldest: 'Oldest first', duration: 'Longest first', tokens: 'Most tokens first' };
+const SORTS = { updated: 'Latest activity', newest: 'Newest first', oldest: 'Oldest first', duration: 'Longest first', tokens: 'Most tokens first (sessions)' };
+const STATUSES = { '': 'Any status', running: 'Running', queued: 'Queued', scheduled: 'Scheduled', completed: 'Completed', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' };
 const WHEN = { '': 'Any time', today: 'Today', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', dates: 'Between dates…' };
+/** What the search boxes understand (server/query.js), as HTML. */
+export const SEARCH_HELP = 'several words, <code>"an exact phrase"</code>, <code>-without</code>, <code>status:cancelled</code>, <code>ai:codex</code>, <code>tag:client</code>, <code>folder:site</code>, <code>file:app.js</code>, <code>is:pinned</code>, <code>after:2026-11-01</code>, <code>before:2026-12-01</code>';
 const RATED = { '': 'Any rating', good: 'Rated Good', poor: 'Rated Not good', none: 'Not rated' };
 
 /**
@@ -74,10 +119,9 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
     const b = S.data?.demo ? null : older.get(Number(id)) ?? null;
     return b && (!a || b.updated_at > a.updated_at) ? b : a;
   }
-  /** A task by its id, asked for when it isn't here. Null when there's no such task. */
+  /** A task by its id as it is now: the state's, or for one it doesn't have, read from the server. Throws when it's gone. */
   async function find(id) {
-    const t = known(id);
-    if (t || S.data?.demo) return t;
+    if (S.data?.demo || S.data?.tasks?.some((t) => t.id === Number(id))) return known(id);
     const r = await api(`/api/tasks/${Number(id)}`);
     if (r.task) older.set(r.task.id, r.task);
     return r.task ?? null;
@@ -103,7 +147,7 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
     put('q', (S.taskQuery ?? '').trim());
     put('tag', S.taskTag);
     put('remind', S.taskRemind && '1');
-    for (const k of ['ai', 'folder', 'rated', 'automation', 'changed', 'sort']) put(k, f[k]);
+    for (const k of ['status', 'ai', 'folder', 'rated', 'automation', 'changed', 'sort']) put(k, f[k]);
     if (f.when === 'dates') {
       put('from', f.from && dayAt(f.from)?.toISOString());
       put('to', f.to && dayAt(f.to, 1)?.toISOString());
@@ -193,9 +237,10 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
   }
 
   const options = (all, now) => Object.entries(all).map(([v, l]) => `<option value="${esc(v)}" ${String(now ?? '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
-  const ACTIVE = ['ai', 'folder', 'when', 'rated', 'automation', 'changed', 'sort'];
+  const ACTIVE = ['status', 'ai', 'folder', 'when', 'rated', 'automation', 'changed', 'sort'];
   /** How many of the filters under the Filters button are set. */
   const active = () => ACTIVE.filter((k) => filters()[k]).length;
+  const narrowed = () => ACTIVE.some((k) => k !== 'sort' && filters()[k]);
 
   return {
     known,
@@ -203,19 +248,32 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
     sync,
     showMore,
     stale: () => { from = null; },
-    forget: (id) => older.delete(Number(id)),
+    /** It was deleted. */
+    forget(id) {
+      older.delete(Number(id));
+      list = { ...list, ids: list.ids.filter((x) => x !== Number(id)) };
+      from = null;
+    },
+    /** Everything was replaced (a restore): ids now mean other tasks. */
+    reset() {
+      seq++;
+      busy = false;
+      older.clear();
+      matches.clear();
+      about = null;
+      from = null;
+      list = { key: null, ids: [], next: null, total: null, terms: [], error: null };
+    },
     tasks: () => list.ids.map(known).filter(Boolean),
     counts: () => about?.counts ?? null,
     choices: () => about?.choices ?? null,
+    /** Whether the list and its filters are for the state as it is, so a tag that's not among them is gone. */
+    settled: () => !busy && from === S.data && list.key === query().toString() && !list.error,
     /** { ready, waiting, error, more, loadingMore, total, terms } of the list as it stands. */
     state: () => ({ ready: list.key !== null, waiting: list.key !== query().toString(), error: list.error, more: Boolean(list.next), loadingMore: more, total: list.total, terms: list.terms }),
     matchOf: (id) => matches.get(id) ?? null,
-    filtered: () => Boolean(active() || S.taskTag || S.taskRemind || (S.taskQuery ?? '').trim()),
-    /** An automation's runs that aren't here yet. */
-    async loadRuns(id) {
-      const r = await api(`/api/tasks?automation=${Number(id)}&sort=newest&limit=200`);
-      for (const t of [...r.pinned, ...r.tasks]) older.set(t.id, t);
-    },
+    /** Whether anything narrows the group you're in; `besides` leaves out the search. */
+    filtered: (besides = false) => Boolean(narrowed() || S.taskTag || S.taskRemind || (!besides && (S.taskQuery ?? '').trim())),
     setFilter(k, v) {
       filters()[k] = v || null;
       if (k === 'when' && v !== 'dates') Object.assign(filters(), { from: null, to: null });
@@ -224,7 +282,7 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
     clearFilters() { S.taskMore = {}; },
     button() {
       const n = active();
-      return `<button class="btn ghost" data-action="task-filters" aria-expanded="${Boolean(S.taskFiltersOpen)}" aria-controls="task-more">${ICON.sliders ?? ICON.list ?? ''}Filters${n ? ` <span class="n num">${n}</span>` : ''}</button>`;
+      return `<button class="btn ghost" data-action="task-filters" aria-expanded="${Boolean(S.taskFiltersOpen)}" aria-controls="task-more">${ICON.sliders}Filters${n ? ` <span class="n num">${n}</span>` : ''}</button>`;
     },
     /** The row under the page's tools: which AI, project, dates, rating, automation, files changed, and the order. */
     bar() {
@@ -236,25 +294,26 @@ export function createTasks({ S, api, esc, ICON, plural, redraw }) {
       const folders = Object.fromEntries(c.folders.map((x, i) => [x.folder, names.filter((n) => n === names[i]).length > 1 ? x.folder : names[i]]));
       // One you've chosen stays in its menu, even when nothing there has it any more.
       if (f.folder) folders[f.folder] ??= base(f.folder);
-      const pick = (k, label, all) => `<label class="tf"><span>${label}</span><select class="input" data-task-more="${k}">${options(all, f[k])}</select></label>`;
+      const pick = (k, label, all) => `<label class="tf"><span>${label}</span><select class="input" id="tf-${k}" data-task-more="${k}">${options(all, f[k])}</select></label>`;
       const map = (list, k, l) => list.map((x) => [`${x[k]}`, x[l]]);
       return `<div class="task-more-row" role="group" aria-label="More filters">
+        ${pick('status', 'Status', STATUSES)}
         ${pick('ai', 'AI', { '': 'Any AI', ...Object.fromEntries(map(c.ais, 'id', 'label')) })}
         ${pick('folder', 'Project', { '': 'Any project', ...folders })}
         ${pick('when', 'When', WHEN)}
-        ${f.when === 'dates' ? `<label class="tf"><span>From</span><input class="input" type="date" data-task-more="from" value="${esc(f.from ?? '')}"></label><label class="tf"><span>To</span><input class="input" type="date" data-task-more="to" value="${esc(f.to ?? '')}"></label>` : ''}
+        ${f.when === 'dates' ? `<label class="tf"><span>From</span><input class="input" type="date" id="tf-from" data-task-more="from" value="${esc(f.from ?? '')}"></label><label class="tf"><span>To</span><input class="input" type="date" id="tf-to" data-task-more="to" value="${esc(f.to ?? '')}"></label>` : ''}
         ${pick('rated', 'Rating', RATED)}
         ${c.automations.length || f.automation ? pick('automation', 'Automation', { '': 'Any or none', ...Object.fromEntries(map(c.automations, 'id', 'name')) }) : ''}
         ${pick('changed', 'Files', { '': 'Any', 1: 'Changed files' })}
         ${pick('sort', 'Order', SORTS)}
         ${active() ? '<button class="btn small ghost" data-action="task-filters-clear">Clear filters</button>' : ''}
       </div>
-      <p class="fine task-more-help">Search takes several words, <code>"an exact phrase"</code>, <code>-without</code>, and <code>tag:</code> <code>ai:</code> <code>folder:</code> <code>file:</code> <code>status:</code> <code>is:pinned</code> <code>before:2026-12-01</code> <code>after:2026-11-01</code>. Ctrl+P takes the same.</p>`;
+      <p class="fine task-more-help">In the search box: ${SEARCH_HELP}. Ctrl+P takes the same.</p>`;
     },
     /** Under the list: more of it, or why it couldn't be read. */
     foot() {
       const err = list.error ? `<div class="callout err inline task-foot"><span class="grow">${esc(list.error)}</span><button class="btn small" data-action="tasks-retry">Try again</button></div>` : '';
-      if (!list.next) return err;
+      if (!list.next || !list.ids.length) return err;
       const n = list.total == null ? null : list.total - list.ids.length;
       return `${err}<div class="task-foot"><button class="btn small ghost" data-action="tasks-more" ${more ? 'disabled' : ''}>${more ? 'Loading…' : 'Show more'}</button>${n > 0 ? `<span class="faint small">${plural(n, 'more task')}</span>` : ''}</div>`;
     },
