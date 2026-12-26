@@ -3924,9 +3924,10 @@ const lineCounts = (added, removed) => `<span class="chg-add">+${fmtNum(added)}<
  */
 function changesSection(c, t) {
   S.openChanges = c.list ?? [];
+  S.openChangesBlocked = Boolean(c.put_back_blocked);
   const files = S.openChanges;
   const demo = S.data.demo;
-  const head = c.files ? `${plural(c.files, 'file')} changed · ${lineCounts(c.added, c.removed)}` : 'No files changed';
+  const head = c.files ? `${plural(c.files, 'file')} changed · ${lineCounts(c.added, c.removed)}` : c.partial ? 'No changes found in the files checked' : 'No files changed';
   // Put back: one button for the whole task, after a plain-words confirmation; each file has its own inside its row.
   const asking = S.confirmPutBack === t?.id;
   const back = files.filter((f) => f.restored_at).length;
@@ -3947,7 +3948,7 @@ function changesSection(c, t) {
         <div class="chg-body"></div></details></li>`).join('')}</ul>` : ''}
     ${!demo && c.put_back_blocked && files.some((f) => f.can_put_back) ? `<p class="fine">${esc(c.put_back_blocked)}</p>` : ''}
     ${c.more ? `<p class="fine">${plural(c.more, 'more file')} changed too; the first ${files.length} are listed.</p>` : ''}
-    ${c.partial ? '<p class="fine">This folder has more files than the app reads, so some changes may not be listed.</p>' : ''}
+    ${c.partial ? '<p class="fine">RunFex couldn’t scan every file. Some paths were unreadable or the folder exceeded the scan limit.</p>' : ''}
     <p class="fine">${t?.status === 'running' ? 'Listed when the task ends. ' : ''}RunFex read the folder when the task started and again when it ended, without running anything in it. Changes you or other programs made there in that time are included. Earlier copies for putting files back are kept for 30 days.</p></div>`;
 }
 
@@ -3964,7 +3965,7 @@ async function putBackDone(id, r) {
 /** A changed file's own Put back, or why it can't be put back, above its diff. */
 function fileTools(f, i) {
   if (f.restored_at) return `<p class="faint small chg-note">Put back ${esc(rel(f.restored_at))}. ${f.diff ? 'The diff shows what the task had changed.' : ''}</p>`;
-  if (S.data.demo) return '';
+  if (S.data.demo || S.openChangesBlocked) return '';
   if (!f.can_put_back) return f.put_back_note ? `<p class="faint small chg-note">Can’t be put back: ${esc(f.put_back_note)}.</p>` : '';
   const verb = f.change === 'added' ? 'Delete this file' : f.change === 'deleted' ? 'Bring this file back' : 'Put back this file';
   return `<div class="chg-tools"><button class="btn small ghost" data-action="put-back-file" data-i="${i}">${ICON.undo}${verb}</button></div>`;
