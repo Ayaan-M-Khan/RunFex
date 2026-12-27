@@ -59,8 +59,6 @@ import { createToolsPage } from './features/tools-page.js';
 import { createUpdates } from './features/updates.js';
 import { createUsagePage } from './features/usage-page.js';
 
-// ── Helpers ──────────────────────────────────────────────────────────────
-
 // ── What the page knows ────────────────────────────────────────────────────
 const S = {
   user: null,
