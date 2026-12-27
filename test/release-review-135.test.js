@@ -136,3 +136,43 @@ test('a file the AI renamed only in upper and lower case isn’t lost when its n
   assert.deepEqual(fs.readdirSync(d), ['logo.png']);
   assert.ok(fs.readFileSync(path.join(d, 'logo.png')).equals(logo));
 });
+
+test('a folder where a file was, and a file where a folder was: accepting or rejecting all of it works', async () => {
+  const files = { 'z/q.md': 'q\n', 'z/r.md': 'r\n', page: 'page\n' };
+  const make = () => {
+    const d = folder({ page: files.page });
+    fs.mkdirSync(path.join(d, 'z'));
+    for (const f of ['z/q.md', 'z/r.md']) fs.writeFileSync(path.join(d, f), files[f]);
+    return d;
+  };
+  const ops = { delete: ['z', 'page'], write: {} };
+  // The scripted AI writes before it deletes, so the swap is made in the copy, as an AI's own edits would.
+  const swapped = async (d) => {
+    const { id, ws } = await work(d, { write: { 'z/q.md': 'Q\n' } });
+    const copy = (await R.getReview(ws)).copy;
+    for (const f of ops.delete) fs.rmSync(path.join(copy, f), { recursive: true });
+    fs.writeFileSync(path.join(copy, 'z'), 'a file now\n');
+    fs.mkdirSync(path.join(copy, 'page'));
+    fs.writeFileSync(path.join(copy, 'page', 'index.md'), 'index\n');
+    return { id, ws, r: await R.getReview(ws) };
+  };
+  const a = make();
+  const one = await swapped(a);
+  assert.deepEqual(one.r.files.map((f) => `${f.change} ${f.path}`), ['deleted page', 'added page/index.md', 'added z', 'deleted z/q.md', 'deleted z/r.md']);
+  const done = await R.decideAll(one.ws, { action: 'accept', rev: one.r.rev });
+  assert.deepEqual(done.left, []);
+  assert.deepEqual([read(a, 'z'), read(a, 'page', 'index.md')], ['a file now\n', 'index\n']);
+  assert.deepEqual(putBack(one.id).skipped, []);
+  for (const [f, text] of Object.entries(files)) assert.equal(read(a, f), text);
+
+  const b = make();
+  const two = await swapped(b);
+  const back = await R.decideAll(two.ws, { action: 'reject', rev: two.r.rev });
+  assert.deepEqual([back.left, back.files], [[], []]);
+  for (const [f, text] of Object.entries(files)) assert.equal(read(back.copy, f), text);
+
+  const three = await swapped(make());
+  const v = (p) => three.r.files.find((f) => f.path === p).v;
+  for (const p of ['z/q.md', 'page']) await assert.rejects(R.decide(three.ws, { path: p, v: v(p), action: 'reject' }), { status: 409, message: /in its place/ });
+  await R.discard(three.ws, { confirm: true });
+});

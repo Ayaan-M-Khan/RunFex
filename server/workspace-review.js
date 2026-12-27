@@ -12,7 +12,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Conflict, LIMITS, PROBLEMS, currentHash, describeChanges, diffText, forgetChanges, isBinary, isSecretFile, recordChanges, samePath, target, writeWhole } from './changes.js';
+import { Conflict, LIMITS, PROBLEMS, currentHash, describeChanges, diffText, forgetChanges, isBinary, isSecretFile, partOf, recordChanges, samePath, target, writeWhole } from './changes.js';
 import { addEvent, db, tx } from './db.js';
 import { listEngines } from './engine-list.js';
 import { claimFolder, folderBusy, releaseFolder } from './folders.js';
@@ -38,7 +38,15 @@ const parse = (s) => {
     return null;
   }
 };
-const lstat = (full) => fs.lstatSync(full, { throwIfNoEntry: false }) ?? null;
+/** What's at a path, or null: also when a file is where one of its folders would be. */
+const lstat = (full) => {
+  try {
+    return fs.lstatSync(full, { throwIfNoEntry: false }) ?? null;
+  } catch (err) {
+    if (err.code === 'ENOTDIR') return null;
+    throw err;
+  }
+};
 /** A file's text, when it's an ordinary text file whose every byte the text carries; else null. */
 function asText(buf) {
   if (!buf || buf.length > LIMITS.textBytes || isBinary(buf)) return null;
@@ -529,7 +537,7 @@ function dropEmptied(ws, rel, start) {
   const { work } = placeOf(ws);
   for (let i = rel.lastIndexOf('/'); i > 0; i = rel.lastIndexOf('/', i - 1)) {
     const d = rel.slice(0, i);
-    if (!start.dirs.has(d) || fs.existsSync(inside(work, d))) return;
+    if (!start.dirs.has(d) || lstat(inside(work, d))?.isDirectory()) return;
     try {
       const full = inside(ws.folder, d);
       if (!target(ws.folder, `${d}/x`) || fs.readdirSync(full).length) return;
@@ -545,6 +553,7 @@ function setBase(ws, start, rel, buf) {
   const p = placeOf(ws);
   const b = inside(p.base, rel);
   if (buf) {
+    if (lstat(b)?.isDirectory()) fs.rmSync(b, { recursive: true }); // a file where a folder was, which is empty by now
     fs.mkdirSync(path.dirname(b), { recursive: true });
     fs.writeFileSync(`${b}.runfex-new`, buf);
     fs.renameSync(`${b}.runfex-new`, b);
@@ -605,6 +614,8 @@ function applyFile(ws, start, f, expected) {
   return made;
 }
 function finishFile(ws, start, f, buf) {
+  const full = target(ws.folder, f.path);
+  if (full) fs.rmSync(partOf(full), { force: true }); // left when RunFex stopped just after writing it
   setBase(ws, start, f.path, buf);
   const r = rowOf(ws, f.path);
   decided(ws, f, r?.passed ? 'partly' : 'applied', { took: (r?.took ?? 0) + 1, passed: r?.passed ?? 0, undo: Boolean(r?.can_undo) });
@@ -615,7 +626,7 @@ function setAside(ws, rel) {
   const p = placeOf(ws);
   const from = inside(p.work, rel);
   const to = inside(p.rejected, rel);
-  if (!lstat(from) || lstat(to)) return;
+  if (!lstat(from)?.isFile() || lstat(to)) return;
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.copyFileSync(from, to);
 }
@@ -635,9 +646,23 @@ function writeCopy(ws, start, rel, buf) {
   for (let i = rel.indexOf('/'); i > 0; i = rel.indexOf('/', i + 1)) dropLink(inside(work, rel.slice(0, i)));
   dropLink(full);
   if (buf) {
+    // The AI can have put a file where one of its folders was, or a folder where the file was.
+    const parts = rel.split('/');
+    const inWay = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/')).find((d) => lstat(inside(work, d))?.isFile()) ?? (lstat(full)?.isDirectory() ? rel : null);
+    if (inWay) throw new HttpError(409, inWay === rel ? `A folder called ${rel} is in its place. Decide on what’s in it first.` : `A file called ${inWay} is in its place. Decide on that one first.`);
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, buf);
-  } else fs.rmSync(full, { force: true });
+  } else {
+    if (lstat(full)) fs.rmSync(full, { force: true });
+    // A folder that only held this goes too.
+    for (let i = rel.lastIndexOf('/'); i > 0 && !start.dirs.has(rel.slice(0, i)); i = rel.lastIndexOf('/', i - 1)) {
+      try {
+        fs.rmdirSync(inside(work, rel.slice(0, i)));
+      } catch {
+        break; // something else is in it
+      }
+    }
+  }
   if (start.files.has(rel)) start.files.set(rel, null); // compared by contents from here on
 }
 function rejectFile(ws, start, f, note = null) {
@@ -758,6 +783,10 @@ function part(ws, f, i) {
   return { t, h };
 }
 
+/** What has to go goes first, so a folder can take a file's place and the other way round. The other way round to undo that. */
+const ORDER = { deleted: 0, changed: 1, added: 2 };
+const goneFirst = (a, b) => ORDER[a.change] - ORDER[b.change] || (a.path < b.path ? -1 : 1);
+
 /** Accepts or rejects everything still waiting. `rev` is the review you were looking at. Conflicts stay for you to decide. */
 export function decideAll(id, { action, rev } = {}) {
   if (!['accept', 'reject'].includes(action)) throw new HttpError(400, 'Choose to accept or reject.');
@@ -768,10 +797,8 @@ export function decideAll(id, { action, rev } = {}) {
     const left = [];
     let done = 0;
     let made = [];
-    // What the AI deleted goes first, so a folder can take a file's place and the other way round.
-    const order = { deleted: 0, changed: 1, added: 2 };
     try {
-      for (const f of [...files].sort((a, b) => order[a.change] - order[b.change] || (a.path < b.path ? -1 : 1))) {
+      for (const f of [...files].sort(action === 'accept' ? goneFirst : (a, b) => goneFirst(b, a))) {
         try {
           if (action === 'reject') rejectFile(ws, start, f);
           else {
@@ -843,7 +870,7 @@ export function keepAsBranch(id) {
     const commit = (await git(tree, ['commit-tree', made, '-p', parent, '-F', '-'], { ...opts, input: message, env })).trim();
     await git(tree, ['update-ref', '-m', 'RunFex: keep as a branch', head, commit, parent], opts);
     Object.assign(d, { kept: true, commit });
-    for (const f of waiting) {
+    for (const f of [...waiting].sort(goneFirst)) {
       setBase(ws, start, f.path, f.after ? fs.readFileSync(inside(placeOf(ws).work, f.path)) : null);
       decided(ws, f, 'kept', { note: `In ${d.branch}` });
     }

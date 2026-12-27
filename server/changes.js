@@ -695,12 +695,16 @@ export const currentHash = (full) => {
   return !st ? null : st.isFile() ? sha1(fs.readFileSync(full)) : 'other';
 };
 
+/** Where a file is written before it's swapped in. Always the same for a file, so one left by a crash goes the next time. */
+export const partOf = (full) => path.join(path.dirname(full), `.runfex-${sha1(full).slice(0, 12)}.tmp`);
+
 /**
  * Swaps a file into one of your folders whole, so stopping partway never leaves half of it there. `expected`: the checksum
  * of what's there must still be this (null: nothing), looked at just before.
  */
 export function writeWhole(full, buf, expected, mode) {
-  const tmp = path.join(path.dirname(full), `.runfex-${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const tmp = partOf(full);
+  fs.rmSync(tmp, { force: true });
   const fd = fs.openSync(tmp, 'wx', mode);
   try {
     try {
@@ -760,8 +764,9 @@ function copyBack(from, to) {
 
 /** Carries out one step, looking at the file again just before. Returns null when done, else why it was left alone. */
 function carryOut(root, s, r, source) {
-  if (s.do === 'none' || s.do === 'moved') return null;
   const full = target(root, r.path);
+  if (full && r.change !== 'added') fs.rmSync(partOf(full), { force: true });
+  if (s.do === 'none' || s.do === 'moved') return null;
   if (!full) return 'its path could lead outside the folder';
   if (s.do === 'move') {
     const from = target(root, source.path);
@@ -897,7 +902,8 @@ export function putBack(taskId, { paths = null } = {}) {
 let copiesDropped = 0;
 /**
  * Earlier copies kept so a task's changes can be put back are dropped 30 days after it finished, or after you last
- * accepted some of them; its diffs stay. */
+ * accepted some of them; its diffs stay.
+ */
 export function dropOldCopies(now = Date.now()) {
   if (now - copiesDropped < 3_600_000) return 0;
   copiesDropped = now;
