@@ -107,7 +107,7 @@ export function teamSummary(t, { resume = null } = {}) {
   if (review?.pending) decide.push(`${n(review.pending, 'changed file')} ${review.pending === 1 ? 'waits' : 'wait'} for your review. Nothing reaches your folder until you accept it.`);
   if (review?.moved_to) decide.push(`The changes still waiting are now reviewed on “${review.moved_to.name}”.`);
   if (t.status === 'completed' && at >= 0 && stages[at].verdict === 'changes') {
-    const why = rounds >= cleanRounds(d.rounds) ? `The team used ${rounds === 1 ? 'its one fix round' : `all ${rounds} of its fix rounds`}` : 'The last fixes changed nothing, so the team stopped';
+    const why = rounds >= cleanRounds(d.rounds) ? `The team used ${rounds === 1 ? 'its one fix round' : rounds === 2 ? 'both of its fix rounds' : `all ${rounds} of its fix rounds`}` : 'The last fixes changed nothing, so the team stopped';
     decide.push(`${why}, and the reviewer still asks for changes. Continue from here to have them made, or leave the work as it is.`);
   } else if (t.status === 'completed' && check?.state === 'failed') decide.push('The check still fails. Continue from here to have it fixed, or look at it yourself.');
   if (check?.state === 'not_run' && t.status === 'completed') decide.push(`The check wasn’t run on the finished work. ${check.command ? `Run “${check.command}” yourself` : 'Run it yourself'} to know whether it passes.`);

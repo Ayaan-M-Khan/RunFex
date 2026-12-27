@@ -4024,7 +4024,7 @@ async function openTask(id, { refresh = false } = {}) {
     ${e ? `<div class="callout ${e.cls === 'err' ? 'err' : e.cls === 'warn' ? 'warn' : 'info'}"><b>${esc(e.text)}</b>${e.basis ? `, ${esc(e.basis)}` : ''}.</div>` : ''}
     <dl class="detail-grid">
       ${row('Tool', esc(t.tool_name))}
-      ${row('Folder', t.folder && `<code>${esc(t.folder)}</code>${S.data.desktop_app && !S.data.demo ? ` <button class="link" data-action="open-task-folder" data-id="${t.id}">${ICON.folder}Open</button>` : ''}${session ? '' : `<div class="faint small">${t.isolation ? esc(wayText(t.isolation, Boolean(t.team))) : t.team ? 'The builder may change files; the others only read them' : t.access === 'git' ? 'May read files and run git commands only' : 'May read and change files, no commands'}</div>`}`)}
+      ${row('Folder', t.folder && `<code>${esc(t.folder)}</code>${S.data.desktop_app && !S.data.demo ? ` <button class="link" data-action="open-task-folder" data-id="${t.id}">${ICON.folder}Open</button>` : ''}${session ? '' : `<div class="faint small">${t.isolation ? esc(wayText(t.isolation, Boolean(t.team))) : t.team ? t.team.stages.some((s) => ['tester', 'writer'].includes(s.role)) ? 'The builder and the extra roles may change files; the others only read them' : 'The builder may change files; the others only read them' : t.access === 'git' ? 'May read files and run git commands only' : 'May read and change files, no commands'}</div>`}`)}
       ${row('Why this AI', t.route_why && esc(t.route_why))}
       ${row('Handed over', t.handoff && esc(t.handoff))}
       ${row('Started', at(t.started_at))}
