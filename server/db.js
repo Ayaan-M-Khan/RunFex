@@ -469,6 +469,9 @@ export const DEFAULT_SETTINGS = {
 
   // Who does each part of an AI team task. 'auto' picks the best-suited AI that's ready.
   team_roles: { planner: 'auto', builder: 'auto', reviewer: 'auto', debugger: 'auto' },
+  // How many times an AI team may go back to fix what its review or check found (1 to 3), and its extra roles (team-roles.js).
+  team_fix_rounds: 1,
+  team_extras: { tester: false, writer: false },
   // The model each AI app uses for runs the app starts, by connection id ('claude-code': 'sonnet'). Empty: its default.
   engine_models: {},
   // Smart routing: your preferred AI per kind of task ('planning': 'codex'). Missing or 'auto': routing decides.
@@ -538,6 +541,7 @@ export function getSettings() {
     ...saved,
     notify: { ...DEFAULT_SETTINGS.notify, ...(saved.notify ?? {}) },
     team_roles: { ...DEFAULT_SETTINGS.team_roles, ...(saved.team_roles ?? {}) },
+    team_extras: { ...DEFAULT_SETTINGS.team_extras, ...(saved.team_extras ?? {}) },
     desktop: { ...DEFAULT_SETTINGS.desktop, ...(saved.desktop ?? {}) },
     privacy: { ...DEFAULT_SETTINGS.privacy, ...(saved.privacy ?? {}) },
     engine_models: cleanModels(saved.engine_models),

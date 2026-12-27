@@ -4,7 +4,7 @@ import { MODEL_NAME } from './db.js';
 import { HttpError, QUIET_HOURS } from './util.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { CATEGORIES } from './router.js';
-import { ROLES } from './team.js';
+import { EXTRA_ROLES, MAX_ROUNDS, ROLES } from './team-roles.js';
 import { RETENTION_CHOICES } from './privacy.js';
 
 export const ENGINE_CHOICES = ['auto', 'claude-code', 'codex', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli', 'claude-api'];
@@ -102,6 +102,10 @@ export function applySettings(s, body) {
       s.team_roles[role] = v;
     }
   }
+  if ('team_fix_rounds' in body) s.team_fix_rounds = intIn(body.team_fix_rounds, 1, MAX_ROUNDS, 'Fix rounds');
+  if (isObj(body.team_extras)) {
+    for (const role of Object.keys(EXTRA_ROLES)) if (role in body.team_extras) s.team_extras[role] = body.team_extras[role] === true;
+  }
   if (isObj(body.notify)) {
     for (const k of Object.keys(s.notify)) if (k in body.notify) s.notify[k] = Boolean(body.notify[k]);
   }
@@ -126,7 +130,7 @@ export function restoredSettings(current, saved) {
   for (const [k, v] of Object.entries(saved)) {
     if (['engine_models', 'route_prefs', 'team_roles'].includes(k) && isObj(v)) {
       for (const [id, x] of Object.entries(v)) tryApply({ [k]: { [id]: x } });
-    } else if (['desktop', 'privacy', 'notify'].includes(k) && isObj(v)) {
+    } else if (['desktop', 'privacy', 'notify', 'team_extras'].includes(k) && isObj(v)) {
       for (const [id, x] of Object.entries(v)) tryApply({ [k]: { [id]: x } });
     } else if (k === 'summary_mode' && s.summary_mode === 'rules') {
       // The summary goes to an AI by itself, so a file can turn that off but not on.

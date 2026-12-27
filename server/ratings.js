@@ -24,9 +24,11 @@ export const PARTS = {
   builder: { label: 'work' },
   reviewer: { label: 'review', kind: 'review' },
   debugger: { label: 'diagnosis', kind: 'debug' },
+  tester: { label: 'tests' },
+  writer: { label: 'documentation', kind: 'writing' },
   reply: { label: 'reply' },
 };
-const ROLE_PARTS = ['planner', 'builder', 'reviewer', 'debugger'];
+const ROLE_PARTS = ['planner', 'builder', 'reviewer', 'debugger', 'tester', 'writer'];
 
 /** Why something was Not good. Optional, and one at most. */
 export const REASONS = {

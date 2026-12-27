@@ -960,6 +960,18 @@ export async function changedInCopy(id) {
   return { paths: files.map((f) => f.path), partial };
 }
 
+/** Every change waiting in a copy, with the differences from what it started from, for an AI team's reviewer (team-diff.js). */
+export async function diffsInCopy(id) {
+  const ws = getWorkspace(id);
+  const { files, partial } = await pendingOf(ws);
+  const rows = files.slice(0, SHOWN).map((f) => {
+    const t = textsOf(ws, f);
+    const d = t ? diffText(t.before ?? '', t.after ?? '') : null;
+    return { path: f.path, change: f.change, diff: d?.diff ?? null, note: d ? d.note : f.secret ? 'contents left out: files like this often hold passwords or keys' : 'binary, or too large to compare line by line' };
+  });
+  return { rows, more: files.length - rows.length, partial, known: true, left_out: [] };
+}
+
 /** Hands a review over to the task that goes on in it. The earlier task keeps its record. */
 export function handTo(id, taskId) {
   const ws = getWorkspace(id);

@@ -442,6 +442,16 @@ export async function changedSoFar(taskId) {
   return { paths: list.map((c) => c.path), files, partial: isPartial(before, after) || leftOutOf(before, after).length > 0, unread: [...new Set([...before.unread, ...after.unread])], left_out: leftOutOf(before, after) };
 }
 
+/** What has changed since the task started, with the differences, for an AI team's reviewer (team-diff.js). `known`: whether it could be compared. */
+export async function diffSoFar(taskId) {
+  const before = active.get(taskId);
+  if (!before) return { rows: [], more: 0, partial: true, known: false, left_out: [] };
+  const after = await snapshot(before.root, LIMITS, before.skip);
+  const list = compare(before, after);
+  const { rows } = describeChanges(list.slice(0, LIMITS.listed));
+  return { rows, more: Math.max(0, list.length - LIMITS.listed), partial: isPartial(before, after), known: true, left_out: leftOutOf(before, after) };
+}
+
 /** Drops a reading without keeping anything, for a task that never ran (handed to another AI before it started). */
 export const forgetChanges = (taskId) => active.delete(taskId);
 
