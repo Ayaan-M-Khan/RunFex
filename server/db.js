@@ -383,6 +383,47 @@ db.exec(`CREATE TABLE IF NOT EXISTS reviews (
 db.exec('CREATE TRIGGER IF NOT EXISTS workspaces_task_gone AFTER DELETE ON tasks BEGIN UPDATE workspaces SET task_id = NULL WHERE task_id = OLD.id; END');
 //   automations.isolation: how its runs may change the folder (workspaces.js ISOLATION); NULL changes it directly.
 addColumns('automations', [['isolation', 'TEXT']]);
+// Work RunFex started, a row for each task ('' as engine) and each AI that worked on it (run-usage.js): how many runs, how
+// many reported their tokens, and those tokens. Limits are counted from it, so a row outlives its task, for 62 days.
+if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_usage'").get()) {
+  db.exec(`CREATE TABLE run_usage (
+    task_key TEXT NOT NULL,
+    engine TEXT NOT NULL,
+    folder TEXT,
+    automation_id INTEGER REFERENCES automations(id) ON DELETE SET NULL,
+    at TEXT NOT NULL,
+    runs INTEGER NOT NULL DEFAULT 0,
+    reported INTEGER NOT NULL DEFAULT 0,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    PRIMARY KEY (task_key, engine)
+  )`);
+  // Earlier tasks count as runs too. What they used wasn't noted then, so their tokens stay unreported.
+  const from = new Date(Date.now() - 62 * 86_400_000).toISOString();
+  const old = `FROM tasks t JOIN integrations i ON i.id = t.integration_id AND i.adapter = 'claude-assistant'
+    LEFT JOIN automation_runs ar ON ar.task_id = t.id WHERE t.kind IS NOT 'session' AND t.created_at >= ? GROUP BY t.external_id`;
+  const folder = "CASE WHEN json_valid(t.detail) AND json_type(t.detail, '$.folder') = 'text' THEN json_extract(t.detail, '$.folder') END";
+  db.prepare(`INSERT OR IGNORE INTO run_usage(task_key, engine, folder, automation_id, at) SELECT t.external_id, '', ${folder}, MIN(ar.automation_id), t.created_at ${old}`).run(from);
+  db.prepare(`INSERT OR IGNORE INTO run_usage(task_key, engine, folder, automation_id, at, runs) SELECT t.external_id, COALESCE(t.runner, 'claude-api'), ${folder}, MIN(ar.automation_id), t.created_at, 1 ${old}`).run(from);
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_run_usage_at ON run_usage(at)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_run_usage_automation ON run_usage(automation_id)');
+// Limits you set (budgets.js). scope: overall | tool | project | automation | team; period: day | month | task;
+// measure: runs | tokens | usd; action when it's reached: tell | pause | ask | stages.
+db.exec(`CREATE TABLE IF NOT EXISTS budgets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope TEXT NOT NULL,
+  folder TEXT,
+  automation_id INTEGER REFERENCES automations(id) ON DELETE CASCADE,
+  integration_id INTEGER REFERENCES integrations(id) ON DELETE CASCADE,
+  period TEXT NOT NULL,
+  measure TEXT NOT NULL,
+  amount REAL NOT NULL,
+  action TEXT NOT NULL,
+  created_at TEXT NOT NULL
+)`);
 // For the dashboard and Statistics, which count over every task (measured with 100,000: docs/performance.md).
 // SQLite uses idx_tasks_live only for a query that repeats its condition word for word (LIVE in state.js). A full index
 // on status would be chosen for finished work too, where reading by date is much faster. idx_tasks_finished also holds
@@ -417,6 +458,8 @@ export function tx(fn) {
 export const DEFAULT_SETTINGS = {
   usage_warn_pct: 75,
   monthly_ceiling_usd: null,
+  // When limits (budgets.js) warn, in percent. Reaching one is always said.
+  budget_warn: [75, 90],
   sync_minutes: 30,
   summary_interval_hours: 6,
   spike_multiplier: 2,
@@ -516,6 +559,11 @@ export function addEvent(integrationId, kind, message) {
  * Creates a notification once per dedupe key, if that kind is switched on. Returns true when created.
  * In the desktop app, a new one also becomes a Windows notification (see electron/main.js).
  */
+// Alerts about one task carry its id in their key ("mine:<task>:<time>"): see ingest.js, alerts.js, reminders.js, team.js.
+const ABOUT_TASK = /^(?:mine|done|failed|remind|sched|stall|overdue|check-wait):(\d+):/;
+/** The id of the task an alert is about, from its key, or null. */
+export const taskOfAlert = (key) => Number(ABOUT_TASK.exec(key ?? '')?.[1]) || null;
+
 export function notify({ kind, severity, title, body, dedupe }) {
   if (getSettings().notify[kind] === false) return false;
   const res = db
@@ -525,7 +573,7 @@ export function notify({ kind, severity, title, body, dedupe }) {
     .run(kind, severity, title, body, dedupe ?? null, nowIso());
   if (res.changes > 0 && typeof globalThis.accDesktopNotify === 'function') {
     try {
-      globalThis.accDesktopNotify({ kind, severity, title, body });
+      globalThis.accDesktopNotify({ kind, severity, title, body, task: taskOfAlert(dedupe) });
     } catch (err) {
       console.error('[acc] desktop notification:', err.message);
     }

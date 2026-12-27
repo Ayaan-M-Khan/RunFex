@@ -482,9 +482,10 @@ export function createReview(h) {
   let optTurn = 0;
   let optTimer = 0;
   /** `id`: the field's own id; `folderId`: the folder input it goes with. */
-  function modeField(id, folderId, value = null) {
+  function modeField(id, folderId, value = undefined) {
     options.delete(id);
-    return `<fieldset class="field rv-mode" id="${id}" data-rv-mode data-folder-input="${folderId}" hidden><legend>How it may change this folder</legend>
+    // Until you choose one yourself, it shows (and the server uses) the way this project is set to work.
+    return `<fieldset class="field rv-mode" id="${id}" data-rv-mode ${value === undefined ? '' : 'data-picked="1"'} data-folder-input="${folderId}" hidden><legend>How it may change this folder</legend>
       <div class="choice-row">${Object.entries(WAYS).map(([k, [name, text]]) => `<label class="choice" data-way="${k}"><input type="radio" name="isolation" value="${k}" ${(value ?? 'direct') === k ? 'checked' : ''}><span><b>${name}</b><span class="faint small block">${text}</span><span class="small block rv-why" hidden></span></span></label>`).join('')}</div>
       <div class="rv-include" aria-live="polite"></div></fieldset>`;
   }
@@ -513,6 +514,7 @@ export function createReview(h) {
     const apart = now === 'review' || now === 'branch';
     const keep = inc.querySelector('input')?.checked ?? true;
     const parts = [];
+    if (!field.dataset.picked && d?.usual && d.usual !== 'direct') parts.push('<p class="faint small">Chosen in this project’s settings.</p>');
     if (o?.error) parts.push(`<p class="warn-text small">${esc(o.error)}</p>`);
     if (apart && d?.note) parts.push(`<p class="faint small">${esc(d.note)} RunFex uses a plain copy here.</p>`);
     if (apart && d?.git && d.dirty?.files) {
@@ -545,7 +547,12 @@ export function createReview(h) {
       }
       if (mine !== optTurn || !field.isConnected) return;
       options.set(field.id, next);
+      const usual = next.data?.usual;
+      const input = !field.dataset.picked && usual ? field.querySelector(`[name="isolation"][value="${CSS.escape(usual)}"]`) : null;
+      const moved = Boolean(input) && !input.checked;
+      if (input) input.checked = true;
       paintMode(field);
+      if (moved) h.modeChanged(field.id);
     }, 350);
   }
   const mountMode = () => document.querySelectorAll('[data-rv-mode]').forEach(folderChanged);
@@ -555,12 +562,13 @@ export function createReview(h) {
     if (!field || field.hidden) return { isolation: null };
     const iso = chosen(field);
     const inc = field.querySelector('[name="include_changes"]');
-    return { isolation: iso === 'direct' ? null : iso, ...(id !== 'au-way' && inc ? { include_changes: inc.checked } : {}) };
+    return { isolation: !field.dataset.picked ? undefined : iso === 'direct' ? null : iso, ...(id !== 'au-way' && inc ? { include_changes: inc.checked } : {}) };
   }
   for (const type of ['input', 'change']) {
     document.addEventListener(type, (e) => {
       const field = e.target.name === 'isolation' ? e.target.closest('[data-rv-mode]') : e.target.id ? document.querySelector(`[data-rv-mode][data-folder-input="${CSS.escape(e.target.id)}"]`) : null;
       if (field) {
+        if (e.target.name === 'isolation') field.dataset.picked = '1';
         folderChanged(field);
         if (e.target.name === 'isolation' && type === 'change') h.modeChanged(field.id);
       } else if (type === 'change' && e.target.name === 'mode') mountMode();

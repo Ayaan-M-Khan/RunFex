@@ -12,10 +12,11 @@ import { runnerLinkCallback } from './cloud-link.js';
 import { noteChange } from './cloud-sync.js';
 import { finishGoingBack } from './disclosure.js';
 import { legalRoutes } from './legal.js';
+import { noteStart } from './updates.js';
 import { HttpError } from './util.js';
 
 /** Requests that change nothing a backup holds: signing in, cloud sync itself, and waiting on a sign-in. */
-const NOT_A_CHANGE = /^\/(auth|cloud-sync|cloud-stats|cloud-runner|desktop)(\/|$)|\/(poll|cancel|preview)$|^\/local-backups\/(?!restore$)/;
+const NOT_A_CHANGE = /^\/(auth|cloud-sync|cloud-stats|cloud-runner|desktop|update)(\/|$)|\/(poll|cancel|preview)$|^\/local-backups\/(?!restore$)/;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -107,7 +108,7 @@ export function createApp({ loopbackOnly = true } = {}) {
         : status >= 500
           ? 'Something went wrong on the server. Check its console for details.'
           : err.message;
-    res.status(status).json({ error: message });
+    res.status(status).json({ error: message, ...(err.over_budget ? { over_budget: err.over_budget } : {}) });
   });
   return app;
 }
@@ -127,6 +128,7 @@ export function startServer({ host = '127.0.0.1', port = 4317 } = {}) {
       setBridgeBase(`http://127.0.0.1:${server.address().port}`);
       if (!schedulerStarted) {
         schedulerStarted = true;
+        noteStart();
         recoverRuns();
         recoverWorkspaces().catch((err) => console.error('[acc] workspaces:', err)); // copies of runs that were cut off
         startScheduler();

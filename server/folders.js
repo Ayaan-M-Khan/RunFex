@@ -65,7 +65,7 @@ export const onFolderFree = (fn) => wakers.add(fn);
 
 // ── Projects: a setting kept per folder (standing.js, sending.js) ──
 const IS_WIN = process.platform === 'win32';
-/** The folder as cleanFolder (team.js) writes it, also for one that has since been deleted. */
+/** The folder as cleanFolder (clean-folder.js) writes it, also for one that has since been deleted. */
 export function realFolder(folder) {
   try {
     return fs.realpathSync.native(folder);

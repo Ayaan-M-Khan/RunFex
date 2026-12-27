@@ -35,6 +35,9 @@ RunFex keeps these in its own folder (`%APPDATA%\RunFex` on Windows):
   instructions;
 - project folders, and for folder tasks, what changed in each file plus a copy
   of earlier text for 30 days so you can undo it;
+- separate copies of a project folder, when you choose to review a task's changes
+  before they are applied. Files that may hold passwords and aren't in Git stay
+  out;
 - names and token counts of sessions from AI apps on this computer, read from
   their logs. You can turn session listing off;
 - usage, spending, alerts, activity and settings;
@@ -119,6 +122,9 @@ or 365 days) in Privacy & data. Pinned items and daily usage totals stay either
 way. RunFex keeps the 50 conversations you used last, plus pinned ones. Copies
 kept for undo go after 30 days.
 
+**A separate copy** stays until you have decided on every change in it, however
+long that takes, and keeps its task too. After that it goes within about a day.
+
 **Backups and recovery points on this computer are separate.** Deleting a task
 or choosing a limit doesn't change them, so older work, including copies kept for
 undo, stays in them until you delete them in Settings → Backup. Recovery points
@@ -137,12 +143,14 @@ their own policies say.
 - **See it:** Privacy & data shows counts of what is stored and opens the folder.
 - **Take a copy:** download a JSON backup. It leaves out your password and keys,
   but **the file isn't encrypted** and holds your prompts, results and file
-  diffs. Keep it somewhere safe.
+  diffs. Keep it somewhere safe. Statistics and task history also save as CSV
+  files, with names of tasks and projects but not what you asked or the results.
 - **Delete some of it:** delete a task, conversation, automation or tool. Delete
   older backups and recovery points too if they hold it.
 - **Delete everything:** Privacy & data → Delete everything clears RunFex's
-  database, the backups and recovery points in its folder, and what the window
-  remembered. If you use the Cloud Runner, delete its copies and
+  database, the backups, recovery points and separate copies in its folder
+  (with changes you haven't accepted), and what the window remembered. Branches
+  you kept stay in your repository. If you use the Cloud Runner, delete its copies and
   turn off usage stats first. To remove the remaining app files too, quit RunFex
   and delete its folder.
 

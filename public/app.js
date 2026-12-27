@@ -2,6 +2,8 @@ import { mountMap, buildMapModel, mapListHtml } from './map.js';
 import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mountPreview, previewBlock, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
 import { createStatistics } from './features/statistics.js';
+import { createProjects } from './features/projects.js';
+import { createBudgets } from './features/budgets.js';
 import { createInstructions } from './features/instructions.js';
 import { SEARCH_HELP, createTasks, doneSteps, endNote, leftChanges, markTerms, reallyFailed, recovery, taskStatus } from './features/tasks.js';
 import { chatExtras } from './features/chat.js';
@@ -14,6 +16,7 @@ import { createReview, reviewNote, reviewSig, wayText } from './features/review.
 import { createBackups } from './features/backups.js';
 import { createRoutePreview } from './features/routing-preview.js';
 import { createDiagnostics } from './features/diagnostics.js';
+import { createUpdates } from './features/updates.js';
 import { createRefresh, latest } from './core/refresh.js';
 import { setHtml } from './core/patch.js';
 
@@ -223,8 +226,16 @@ async function changing(work) {
 
 async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0 } = {}) {
   if (method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
-  const read = async () => (await request(path, { method, body, timeout })).json;
-  return method === 'GET' ? read() : changing(read);
+  const read = async (b) => (await request(path, { method, body: b, timeout })).json;
+  if (method === 'GET') return read(body);
+  try {
+    return await changing(() => read(body));
+  } catch (err) {
+    // A run that would pass a limit you set: you're asked, and a yes sends it once more (features/budgets.js).
+    if (!err.overBudget || body?.over_budget) throw err;
+    if (await budgets.confirm(err.overBudget)) return changing(() => read({ ...body, over_budget: true }));
+    throw new Error('It wasn’t started.');
+  }
 }
 
 async function request(path, { method = 'GET', body, timeout = 30_000, etag = null } = {}) {
@@ -249,7 +260,9 @@ async function request(path, { method = 'GET', body, timeout = 30_000, etag = nu
     await showAuth();
     throw new Error(json.error || 'Sign in to continue.');
   }
-  if (!res.ok && !(etag && res.status === 304)) throw new Error(json.error || `Request failed (${res.status}).`);
+  if (!res.ok && !(etag && res.status === 304)) {
+    throw Object.assign(new Error(json.error || `Request failed (${res.status}).`), { overBudget: res.status === 409 ? json.over_budget : undefined });
+  }
   return { res, json };
 }
 
@@ -2102,7 +2115,7 @@ const VIEWS = {
         <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a copy</button>
           ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
         ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">
-          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, and the backups and recovery points on this computer. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
+          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, the backups and recovery points on this computer, and separate copies with any changes you haven’t accepted. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
           <div class="form-row"><div class="field"><label for="er-pass">Your password</label><input class="input" id="er-pass" name="password" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="er-confirm">Type DELETE to confirm</label><input class="input" id="er-confirm" name="confirm" autocomplete="off" required pattern="DELETE" spellcheck="false"></div></div>
           <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
@@ -2207,6 +2220,8 @@ const VIEWS = {
             <div class="error-text" data-error></div>
           </form></section>
 
+        ${budgets.settingsCard(dis)}
+
         <section class="card" id="set-alerts" tabindex="-1"><div class="card-head">${ICON.bell}<h3>Alerts</h3></div>
           <div class="switch-grid">${Object.entries(NOTIFY_LABELS).map(([k, [label, help]]) => `<label class="switch"><span><span class="switch-label">${esc(label)}</span><span class="faint small">${esc(help)}</span></span><input type="checkbox" id="n-${k}" data-notify="${k}" ${st.notify[k] ? 'checked' : ''} ${dis}></label>`).join('')}</div>
         </section>
@@ -2232,7 +2247,7 @@ const VIEWS = {
           })()}
         </section>` : ''}
 
-        ${updateCard(d)}
+        ${updates.card(d)}
 
         <section class="card" id="set-backup" tabindex="-1"><div class="card-head">${ICON.download}<h3>Backup</h3></div>
           <p class="muted small">Save your tools, tasks and their results, conversations, alerts and settings to a file. Backups never include your password, API keys or ingest tokens, so a backup file is safe to keep, and you add keys again after restoring.</p>
@@ -2259,7 +2274,7 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-limits', 'Limits'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
 
 /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
 async function jumpToSetting(id) {
@@ -2391,10 +2406,12 @@ function projectCard(p, searching) {
     </button>
     ${open ? `<div class="proj-body">
       ${sending.projectNote(p)}
+      ${projectSettings.projectNote(p)}
+      ${budgets.projectNote(p)}
       ${standing.projectNote(p)}
       <div class="rows">${p.items.map(projectItem).join('')}</div>
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
-      <div class="form-actions">${standing.projectButtons(p)}${sending.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
+      <div class="form-actions">${standing.projectButtons(p)}${projectSettings.projectButtons(p)}${budgets.projectButtons(p)}${sending.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
     </div>` : ''}
   </div>`;
 }
@@ -2641,30 +2658,6 @@ async function confirmRetention(days) {
     };
     root.addEventListener('click', onPick, true);
   });
-}
-
-// ── Updates ──────────────────────────────────────────────────────────────
-function updateCard(d) {
-  const u = d.update ?? {};
-  const dis = d.demo ? 'disabled' : '';
-  const status = u.available
-    ? `<b>Version ${esc(u.latest)} is available.</b> You have ${esc(u.current)}.`
-    : u.latest && !u.error
-      ? `You have the newest version, ${esc(u.current)}.`
-      : `You have version ${esc(u.current ?? 'unknown')}.`;
-  const action = u.can_install
-    ? `<button class="btn primary" data-action="install-update" ${dis}>${ICON.download}Install ${esc(u.latest)} and restart</button>`
-    : u.available
-      ? `<a class="btn primary" href="${esc(u.url)}" target="_blank" rel="noopener">${ICON.external}Get ${esc(u.latest)} from GitHub</a>`
-      : '';
-  return `<section class="card" id="updates" tabindex="-1"><div class="card-head">${ICON.refresh}<h3>Updates</h3>${u.available ? '<span class="tag accent">New version</span>' : ''}</div>
-    <p class="small update-status">${status}</p>
-    ${u.error ? `<div class="callout warn small">Couldn’t check: ${esc(u.error)}</div>` : ''}
-    ${u.available && u.notes ? `<details class="release-notes"><summary>What’s new in ${esc(u.latest)}</summary><div class="md">${md(u.notes)}</div></details>` : ''}
-    <div class="form-actions">${action}<button class="btn" data-action="check-update" ${dis}>Check now</button>
-      <span class="faint small">${u.checked_at ? `Checked ${esc(rel(u.checked_at))}` : 'Not checked yet'}</span></div>
-    <p class="fine">Reads the public list of releases on GitHub; no account or data of yours is sent.${u.can_install ? ' Installing keeps your data and settings, and the app opens again by itself.' : d.desktop_app ? '' : ' Running as a server: download the new version and restart it yourself.'}</p>
-  </section>`;
 }
 
 // ── Cloud sync (Settings): an encrypted copy of your data in your Cloud Runner (server/cloud-sync.js) ──
@@ -3227,6 +3220,19 @@ window.accQuickAsk = () => {
   toggleDock(true);
 };
 
+/** The computer woke up (electron/main.js): what's on the page may be hours old. */
+window.accRefresh = () => {
+  if (S.user) load();
+};
+/** A Windows notification about a task was clicked. */
+window.accOpenTask = (id) => {
+  if (!S.user || !S.data) return;
+  const open = () => !S.data.demo && openTask(Number(id));
+  if (S.page === 'tasks') return open();
+  window.addEventListener('hashchange', open, { once: true }); // after the page's own handler has drawn Tasks
+  location.hash = '#tasks';
+};
+
 /** The folders you used last, under a folder box: one click fills it in. */
 function recentChips(target) {
   const list = (S.data?.recent_folders ?? []).slice(0, 5);
@@ -3496,7 +3502,7 @@ function openAutomation(a = {}) {
         <div class="folder-row"><input class="input" id="au-folder" name="folder" autocomplete="off" placeholder="Leave empty for a text result" value="${esc(a.folder ?? '')}"><button class="btn" type="button" data-action="pick-folder" data-target="au-folder">${ICON.folder}Choose…</button></div>
         ${recentChips('au-folder')}
         <span class="help">With a folder, the AI can change files in it on every run; for git work (commit, push, pull), it runs git there instead, through GitHub Copilot or Claude Code. Use a folder you have a copy of, such as a git project.</span></div>
-      ${reviews.modeField('au-way', 'au-folder', a.isolation)}
+      ${reviews.modeField('au-way', 'au-folder', a.id ? a.isolation ?? null : a.isolation)}
       <div class="form-row">
         <div class="field"><label for="au-every">When it runs</label><select class="input" id="au-every" name="every" data-auto-every>
           ${opt('manual', 'Only when I run it', s.every)}${opt('once', 'Once, on a date', s.every)}${opt('hour', 'Every hour', s.every)}${opt('day', 'Every day', s.every)}${opt('weekday', 'Every weekday (Mon–Fri)', s.every)}${opt('week', 'Once a week', s.every)}${opt('days', 'On chosen days', s.every)}${opt('month', 'Once a month', s.every)}</select></div>
@@ -3529,7 +3535,7 @@ function automationBody(form) {
   const fd = Object.fromEntries(new FormData(form));
   // An assistant task or an AI team can work in a folder; Ask all gives a text result.
   const body = { name: fd.name, prompt: fd.prompt, mode: fd.mode, folder: fd.mode !== 'compare' ? fd.folder?.trim() || null : null, schedule: readSchedule(form) };
-  body.isolation = body.folder ? reviews.modeOf('au-way').isolation : null;
+  body.isolation = body.folder ? reviews.modeOf('au-way').isolation : null; // undefined: the project's usual way
   if ('then_id' in fd) body.then_id = fd.then_id ? Number(fd.then_id) : null;
   return body;
 }
@@ -4643,7 +4649,8 @@ function refreshLineup() {
         .catch(() => {});
     }
     try {
-      const r = await api(`/api/team${folder ? `?folder=1&dir=${encodeURIComponent(folder)}&isolation=${reviews.modeOf('tt-way').isolation ?? ''}` : ''}`);
+      const way = reviews.modeOf('tt-way').isolation;
+      const r = await api(`/api/team${folder ? `?folder=1&dir=${encodeURIComponent(folder)}${way === undefined ? '' : `&isolation=${way ?? ''}`}` : ''}`);
       box.innerHTML = r.lineup ? teamStrip(r.lineup) : '<p class="fine err-text">Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor.</p>';
     } catch {
       /* keep the last lineup */
@@ -4951,7 +4958,7 @@ const FORMS = {
     forgetAll(); // the account is gone, and so is what this window remembered: who signed in, open projects, what you typed
     const next = r.setup_code ? `/?setup=${encodeURIComponent(r.setup_code)}` : '/';
     if (r.left?.length) { // said here, because the page after this one starts from nothing
-      form.innerHTML = `<div class="callout warn" role="alert"><b>Your backups are still there.</b> Everything else was erased, but another program was using the backups folder. Close it, then delete this folder yourself: ${esc(r.left.join(', '))}</div>
+      form.innerHTML = `<div class="callout warn" role="alert"><b>Some of your files are still there.</b> Everything else was erased, but another program was using ${r.left.length === 1 ? 'this folder' : 'these folders'}. Close it, then delete ${r.left.length === 1 ? 'it' : 'them'} yourself: ${esc(r.left.join(', '))}</div>
         <div class="form-actions"><a class="btn primary" href="${esc(next)}">Continue</a></div>`;
       return;
     }
@@ -5774,35 +5781,6 @@ const ACTIONS = {
     if (S.page !== 'settings') location.hash = '#settings';
     setTimeout(() => document.getElementById('updates')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
   },
-  async 'check-update'(el) {
-    el.disabled = true;
-    el.textContent = 'Checking…';
-    try {
-      const u = await api('/api/update/check', { method: 'POST' });
-      toast(u.error ? `Couldn’t check: ${u.error}` : u.available ? `Version ${u.latest} is available` : 'You have the newest version', Boolean(u.error));
-      await load({ force: true });
-    } finally {
-      if (el.isConnected) {
-        el.disabled = false;
-        el.textContent = 'Check now';
-      }
-    }
-  },
-  async 'install-update'(el) {
-    el.disabled = true;
-    el.textContent = 'Downloading…';
-    try {
-      const r = await api('/api/update/install', { method: 'POST' });
-      clearTimeout(S.timer);
-      openPanel('Updating', `<div class="updating"><span class="spin"></span><div><b>Installing version ${esc(r.version)}</b><p class="muted small">RunFex closes now and opens again by itself in a minute. Your data and settings stay as they are.</p></div></div>`, { center: true, focus: false });
-    } catch (err) {
-      if (el.isConnected) {
-        el.disabled = false;
-        el.innerHTML = `${ICON.download}Try the update again`;
-      }
-      throw err;
-    }
-  },
   'new-automation'(el) {
     const t = AUTO_TEMPLATES[Number(el.dataset.template)];
     openAutomation(t ? { ...t, schedule: { ...t.schedule } } : {});
@@ -6405,10 +6383,18 @@ const ACTIONS = {
 const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
 Object.assign(ACTIONS, standing.actions, routing.actions, diagnostics.actions);
 Object.assign(FORMS, standing.forms);
+// A project's own settings (features/projects.js).
+const projectSettings = createProjects({ S, esc, ICON, api, toast, load, openPanel, closeModal });
+Object.assign(ACTIONS, projectSettings.actions);
+Object.assign(FORMS, projectSettings.forms);
 // What may leave this computer: allowed AIs, local-only mode and the notices (features/disclosure.js).
 const sending = createDisclosure({ S, ICON, esc, api, toast, load, openPanel, closeModal });
 Object.assign(ACTIONS, sending.actions);
 Object.assign(FORMS, sending.forms);
+// Limits on what your AIs use (features/budgets.js).
+const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, closeModal, ask: sending.ask, bar, barCls });
+Object.assign(ACTIONS, budgets.actions);
+Object.assign(FORMS, budgets.forms);
 
 // About RunFex, the policies and the open-source licenses (features/about.js).
 const about = createAbout({ S, esc, ICON, md, api, toast, openPanel });
@@ -6424,6 +6410,8 @@ const reviews = createReview({
 });
 Object.assign(ACTIONS, reviews.actions);
 // Backups on this computer, and the preview before a restore (features/backups.js).
+const updates = createUpdates({ S, esc, ICON, api, toast, load, md, rel, fmtBytes, openPanel });
+Object.assign(ACTIONS, updates.actions);
 const localBackups = createBackups({ S, esc, ICON, api, toast, plural, rel, when, fmtBytes, dueIn, restored: afterRestore });
 Object.assign(ACTIONS, localBackups.actions);
 Object.assign(FORMS, localBackups.forms);
@@ -6497,7 +6485,7 @@ async function onChange(e) {
   }
   if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
   if (act === 'toggle-demo') return toggleDemo();
-  if (sending.change(el)) return;
+  if (sending.change(el) || budgets.change(el)) return;
   if (act === 'cloud-stats') {
     el.disabled = true;
     try {
@@ -6938,7 +6926,8 @@ async function boot() {
   try {
     st = await api('/api/auth/status');
   } catch (err) {
-    $('#root').innerHTML = `<div class="auth"><div class="auth-card"><div class="callout err">Can’t reach the server: ${esc(err.message)}</div></div></div>`;
+    $('#root').innerHTML = `<div class="auth"><div class="auth-card"><div class="callout err">Can’t reach the server: ${esc(err.message)}</div><div class="form-actions"><button class="btn primary" id="boot-again">Try again</button></div></div></div>`;
+    $('#boot-again').addEventListener('click', () => location.reload());
     return;
   }
   if (!st.user) return showAuth();
@@ -6951,6 +6940,7 @@ async function boot() {
   await load({ force: true });
   schedulePoll();
   sending.onOpen();
+  updates.announce();
 }
 
 boot();

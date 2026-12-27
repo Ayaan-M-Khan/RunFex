@@ -109,6 +109,7 @@ export function createChanges(h) {
     return `<div class="section changes"><div class="chg-head"><h4>${c.reviewed ? 'Applied to your folder' : 'What changed'}</h4>${back ? `<span class="tag">${back === files.length && !c.more ? 'All put back' : `${plural(back, 'file')} put back`}</span>` : ''}${button}</div>
       <p class="chg-sum"><b>${head}</b> <span class="faint small">in <code>${esc(c.folder)}</code>, ${esc(h.when(c.from))} to ${esc(h.when(c.to))}</span></p>
       ${c.partial ? `<div class="callout info chg-partial">${ICON.info}<span><b>This list may be incomplete.</b> Part of the folder couldn’t be read, was a link, or was past the scan limit. RunFex lists only what it’s sure of, and Put back touches nothing else.</span></div>` : ''}
+      ${c.left_out?.length ? `<p class="faint small">Not looked at, as this project is set up: ${c.left_out.map((x) => `<code>${esc(x)}</code>`).join(', ')}</p>` : ''}
       ${!demo && cur.blocked && files.some((f) => !f.restored_at) ? `<div class="callout info chg-blocked">${ICON.info}<span><b>Put back isn’t available.</b> ${esc(cur.blocked)}</span></div>` : ''}
       ${open ? previewHtml(id) : ''}${left}
       ${toolbar(files)}

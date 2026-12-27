@@ -18,6 +18,7 @@ import { HttpError, failureLimiter, nowIso } from './util.js';
 const bridgeFailures = failureLimiter({ max: 50 });
 import { markUnusable } from './blocked.js';
 import { LOCAL_ONLY_STOPPED, checkSend, cutSignal, localOnly, withCut } from './sending.js';
+import { projectModel } from './profiles.js';
 import { gitGuardEnv } from './local/git-guard.js';
 
 /** Notes a run in one of your folders (see app_runs in db.js). Keeps 40 days. */
@@ -139,8 +140,9 @@ export async function bridgeHandler(req, res) {
  * `folder` runs the CLI in a folder of yours instead of the app's own, with `access` 'read' or 'edit' there. `confine`:
  * it's a separate copy (workspaces.js), so folders you've allowed in the app's own settings aren't writable either.
  * `project`: your own folder that copy was made from, whose list of allowed AIs applies.
+ * onUsage(usage | null) is told what the AI reported using once it has run, however that ended (run-usage.js).
  */
-export async function runCliEngine(engineId, { system, prompt, tools = [], emit = () => {}, signal, timeoutMs = 10 * 60_000, access = 'none', folder = null, confine = false, project = folder }) {
+export async function runCliEngine(engineId, { system, prompt, tools = [], emit = () => {}, signal, timeoutMs = 10 * 60_000, access = 'none', folder = null, confine = false, project = folder, onUsage = null }) {
   // Every run of an AI app comes through here, whatever started it: the AIs you allow, and local-only mode (disclosure.js).
   checkSend(engineId, project);
   const cut = cutSignal();
@@ -156,7 +158,7 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
   const bridge = tools.length && adapter.engine.mcp !== false ? openBridge(tools, emit, engineId) : null;
   const parser = adapter.engine.parser(emit);
   try {
-    const model = getSettings().engine_models?.[engineId] || null;
+    const model = projectModel(engineId, project) ?? (getSettings().engine_models?.[engineId] || null);
     const inv = adapter.engine.invocation({ system, prompt, mcp: bridge, access: folder ? access : 'none', cwd, confine });
     if (model) inv.args.splice(adapter.engine.modelAt ?? 0, 0, ...adapter.engine.modelArgs(model));
     let run;
@@ -173,6 +175,8 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
     } finally {
       if (runId) db.prepare('UPDATE app_runs SET finished_at = ? WHERE id = ?').run(nowIso(), runId);
     }
+    const ended = () => onUsage?.(parser.usage?.() ?? null);
+    if (cut.aborted || run.aborted || run.timedOut) ended();
     if (cut.aborted && !signal?.aborted) throw new EngineError(LOCAL_ONLY_STOPPED);
     if (run.aborted) throw Object.assign(new Error('Stopped.'), { name: 'AbortError' });
     if (run.timedOut) throw new EngineError(`${adapter.name} took longer than ${Math.round(timeoutMs / 60_000)} minutes and was stopped.`);
@@ -182,6 +186,7 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
       markUnusable(engineId, out.error, st?.signin_id ?? null);
       throw new EngineError(out.error, { unusable: true });
     }
+    ended();
     if (out.error) throw new EngineError(out.error);
     // If the app's functions never reached the model, it may write imitation tool calls as text. That's not a reply.
     if (FAKE_CALLS.test(out.text ?? '')) throw new EngineError(`${adapter.name} couldn’t reach this app’s functions for that reply. Try again.`);

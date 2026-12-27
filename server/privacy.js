@@ -71,10 +71,10 @@ export const DATA_FLOWS = [
     terms: 'Each token works for one tool and can be replaced at any time.',
   },
   {
-    to: 'Nowhere by itself: backups, recovery points and the diagnostics report',
-    what: 'Backups and recovery points stay in RunFex’s folder. A recovery point is a copy of the whole database, with your encrypted keys. The diagnostics report has versions, counts, connection states and errors, without your prompts, results, names, accounts, keys or folders.',
+    to: 'Nowhere by itself: backups, recovery points, separate copies, CSV files and the diagnostics report',
+    what: 'Backups and recovery points stay in RunFex’s folder. A recovery point is a copy of the whole database, with your encrypted keys. A task you review before applying works in a copy of your folder, kept there too; the AI doing the work can read it, as it can your folder. CSV files are saved where you choose. The diagnostics report has versions, counts, connection states and errors, without your prompts, results, names, accounts, keys or folders.',
     when: 'Backups when you make or schedule them; recovery points before a restore and before some updates. The report is copied only when you press Copy diagnostics.',
-    terms: 'Deleting work, or keeping it for less time, doesn’t change older copies: delete those in Settings → Backup. Delete everything removes them too. Errors in the report can hold something RunFex didn’t recognise, so read it before you share it.',
+    terms: 'Deleting work, or keeping it for less time, doesn’t change older copies: delete those in Settings → Backup. Delete everything removes them too, and separate copies with any changes you haven’t accepted. Errors in the report can hold something RunFex didn’t recognise, so read it before you share it.',
   },
 ];
 
@@ -169,7 +169,8 @@ export function applySessionPrivacy(p) {
 
 /**
  * Erases everything the app stores: your account, tools and keys, usage, tasks and results, conversations, alerts,
- * automations, settings, the backups and recovery points on this computer, and the working folders of runs. The app starts over as if newly installed.
+ * automations, settings, the backups and recovery points on this computer, separate copies, and the working folders of
+ * runs. The app starts over as if newly installed.
  * The encryption key file stays, since it protects nothing once the data is gone and the running app still uses it.
  */
 export function eraseEverything() {
@@ -193,8 +194,9 @@ export function eraseEverything() {
     try {
       fs.rmSync(path.join(DATA_DIR, dir), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
     } catch {
-      // A run that still holds a file: its folder holds no data of yours once it ends. Backups do, so you're told.
-      if (dir === 'backups') left.push(path.join(DATA_DIR, dir));
+      // A run that still holds a file: its folder holds no data of yours once it ends. Backups and separate copies do,
+      // so you're told.
+      if (dir === 'backups' || dir === 'workspaces') left.push(path.join(DATA_DIR, dir));
     }
   }
   return { ok: true, at: nowIso(), tables: tables.length, left };

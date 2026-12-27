@@ -292,12 +292,13 @@ test('a copy that was cut off part-way is removed at the next start, and nothing
 
 test('erasing says so when the backups folder can’t be removed', () => {
   const rm = fs.rmSync;
+  const copies = path.join(path.dirname(DIR), 'workspaces');
   fs.rmSync = (p, ...a) => {
-    if (p === DIR) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    if (p === DIR || p === copies) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
     return rm(p, ...a);
   };
   try {
-    assert.deepEqual(eraseEverything().left, [DIR]);
+    assert.deepEqual(eraseEverything().left, [DIR, copies]);
   } finally {
     fs.rmSync = rm;
   }

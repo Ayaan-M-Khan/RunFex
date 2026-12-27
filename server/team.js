@@ -17,9 +17,8 @@ import { assertTaskStartAllowed } from './update-state.js';
  * Each task is a normal task row under the built-in assistant tool, so the ETA watcher and alerts cover it.
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { db, getSettings, notify, DATA_DIR } from './db.js';
+import { db, getSettings, notify } from './db.js';
 import { announce, notifyMine } from './ingest.js';
 import { recordProgress } from './eta.js';
 import { evaluateAlerts } from './alerts.js';
@@ -30,20 +29,21 @@ import { assistantIntegration, claudeClient, claudeErrorMessage, isAbort, record
 import { randomToken } from './crypto.js';
 import { changedSoFar, forgetChanges, trackChanges } from './changes.js';
 import { checkFor, definesCheck, parseCommand, runCheck, saveCheck } from './checks.js';
+import { ROLES } from './team-roles.js';
+import { cleanFolder } from './clean-folder.js';
 import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } from './folders.js';
 import { changedInCopy, enterCopy, folderToHold, handTo, keepResults, neverRan } from './workspace-review.js';
 import { cleanIsolation, createWorkspace, getWorkspace, isUnresolved, isolationProblem, notFor, quickBranchCheck } from './workspaces.js';
+import { profileFor, usualWay } from './profiles.js';
+import { checkBudgets, teamStop } from './budgets.js';
+import { noteRun, noteTask } from './run-usage.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
 import { STAYED, checkSend, stoppedByYou, stoppedLocally, mayMove, movedNote, whyNone, DisclosureError } from './sending.js';
 import { CANCELLED, throwIfStopped } from './outcome.js';
-import { HttpError, nowIso } from './util.js';
+import { HttpError, cleanUsage, nowIso } from './util.js';
 
-export const ROLES = {
-  planner: { title: 'Planner', does: 'Plans the work', prefer: ['codex', 'claude-code', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli', 'claude-api'] },
-  builder: { title: 'Builder', does: 'Does the work and applies fixes', prefer: ['claude-code', 'claude-api', 'cursor-cli', 'copilot-cli', 'codex', 'gemini-cli', 'antigravity-cli'] },
-  reviewer: { title: 'Reviewer', does: 'Checks the work', prefer: ['codex', 'claude-code', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'claude-api', 'cursor-cli'] },
-  debugger: { title: 'Debugger', does: 'Finds the cause of problems', prefer: ['gemini-cli', 'antigravity-cli', 'codex', 'claude-code', 'copilot-cli', 'cursor-cli', 'claude-api'] },
-};
+export { ROLES, cleanFolder }; // where they've always been imported from
+
 const MAX_HANDOFFS = 2;
 
 /**
@@ -126,7 +126,7 @@ function previousScans(d) {
       try {
         const summary = JSON.parse(task.changes ?? 'null');
         // One in a separate copy lists only what you accepted: nothing else of it reached the folder.
-        if ((!summary && !pd.workspace) || summary?.partial || summary?.more) partial = true;
+        if ((!summary && !pd.workspace) || summary?.partial || summary?.more || summary?.left_out?.length) partial = true;
       } catch {
         partial = true;
       }
@@ -183,11 +183,13 @@ export function teamLineup({ folder = false, dir = null, settings = getSettings(
   const pool = folder ? ready.filter((e) => e.kind === 'cli') : ready;
   if (!pool.length) return null;
   const cat = text ? classify(text).category : null;
+  const project = profileFor(dir);
   const pick = (role, avoid = []) => {
-    const choice = settings.team_roles?.[role] ?? 'auto';
-    if (choice !== 'auto') {
-      const chosen = pool.find((e) => e.id === choice);
-      if (chosen) return { ...chosen, chosen: true };
+    // The project's own choice, then yours in Settings; one that can't take part is passed over.
+    const here = project?.roles?.[role];
+    for (const [choice, by] of here === 'auto' ? [] : [[here, 'project'], [settings.team_roles?.[role], 'settings']]) {
+      const chosen = choice && choice !== 'auto' ? pool.find((e) => e.id === choice) : null;
+      if (chosen) return { ...chosen, chosen: true, by };
     }
     // With the goal known, each role goes to the AI best suited to that part of this kind of task,
     // weighed for plan headroom and recent failures like any routed request.
@@ -208,32 +210,8 @@ export function teamLineup({ folder = false, dir = null, settings = getSettings(
 export function lineupView(opts) {
   const l = teamLineup(opts);
   if (!l) return null;
-  return Object.fromEntries(Object.entries(l).map(([role, e]) => [role, { id: e.id, label: e.label, vendor: e.vendor, chosen: e.chosen }]));
+  return Object.fromEntries(Object.entries(l).map(([role, e]) => [role, { id: e.id, label: e.label, vendor: e.vendor, chosen: e.chosen, by: e.by ?? null }]));
 }
-
-export function cleanFolder(f) {
-  if (f == null || f === '') return null;
-  if (typeof f !== 'string') throw new HttpError(400, 'The folder must be a path.');
-  const raw = f.trim().replace(/^"(.*)"$/, '$1');
-  if (!path.isAbsolute(raw)) throw new HttpError(400, 'Use the folder’s full path, for example C:\\Users\\you\\projects\\site.');
-  const p = path.resolve(raw);
-  let st;
-  try {
-    st = fs.statSync(p);
-  } catch {
-    throw new HttpError(400, 'That folder doesn’t exist.');
-  }
-  if (!st.isDirectory()) throw new HttpError(400, 'That path is a file, not a folder.');
-  return checkFolder(fs.realpathSync.native(p));
-}
-
-const realPath = (q) => {
-  try {
-    return fs.realpathSync.native(q);
-  } catch {
-    return path.resolve(q);
-  }
-};
 
 let recent = { key: null, at: 0, list: [] };
 /**
@@ -263,13 +241,6 @@ export function recentFolders(limit = 6) {
   }
   recent = { key, at: Date.now(), list };
   return list;
-}
-
-function checkFolder(p) {
-  if (p === path.parse(p).root || p === realPath(os.homedir())) throw new HttpError(400, 'Choose a project folder, not a whole drive or your home folder.');
-  const data = realPath(DATA_DIR);
-  if (p.startsWith(data) || data.startsWith(p + path.sep)) throw new HttpError(400, 'Choose a folder outside the app’s own data folder.');
-  return p;
 }
 
 const taskRow = (id) => db.prepare('SELECT t.*, i.name AS tool_name FROM tasks t JOIN integrations i ON i.id = t.integration_id WHERE t.id = ?').get(id);
@@ -306,16 +277,17 @@ const MAX_COMPARE = 6;
 /**
  * Creates an AI team task and starts it, or queues it behind the one that's running.
  * mode 'team' splits the work by role; mode 'compare' ("Ask all") has every ready AI answer the same request on its
- * own, then the builder combines the answers into one.
+ * own, then the builder combines the answers into one. `by`, `agreed`: as for an assistant task (runner.js).
  */
-export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, retryOf = null, check = undefined, isolation: wanted = null, includeChanges = true, workspace = null }) {
+export function startTeamTask({ goal, folder, mode = 'team', name: givenName = null, previous = null, keep = [], resumedFrom = null, retryOf = null, check = undefined, isolation: wanted = undefined, includeChanges = true, workspace = null, by = 'you', agreed = false, automationId = null }) {
   assertTaskStartAllowed();
   if (typeof goal !== 'string' || !goal.trim()) throw new HttpError(400, 'Describe what the team should do.');
   if (goal.length > 4000) throw new HttpError(400, 'Keep the goal under 4,000 characters.');
   if (!['team', 'compare'].includes(mode)) throw new HttpError(400, 'Choose how the AIs work together.');
   const dir = cleanFolder(folder);
   if (dir && mode === 'compare') throw new HttpError(400, 'Asking all AIs works with text only. Leave the folder empty, or split the work instead.');
-  const isolation = cleanIsolation(wanted, { folder: Boolean(dir), team: mode === 'team' });
+  // When the request doesn't say, it's the way you usually work in this project (profiles.js).
+  const isolation = cleanIsolation(wanted === undefined ? usualWay(dir, { team: true }) : wanted, { folder: Boolean(dir), team: mode === 'team' });
   if (isolation === 'branch' && !workspace) quickBranchCheck(dir);
   // A check command runs in a folder. One given here is remembered for the folder (an empty one forgets it); without
   // one, the folder's remembered command runs, so follow-ups, new attempts and automations there run it too. It's
@@ -336,10 +308,11 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
   }
   const integ = assistantIntegration();
   if (!integ.enabled) throw new HttpError(409, 'The built-in assistant tool is turned off on the AI Tools page.');
+  const answering = (hooks.engines ?? listEngines()).filter((e) => e.ready).slice(0, MAX_COMPARE);
+  const passed = checkBudgets({ by, agreed, team: mode === 'team', engines: mode === 'team' ? Object.values(lineup).map((e) => e.id) : answering.map((e) => e.id), folder: dir, automationId });
   const text = goal.trim();
   const name = (givenName ?? text.split('\n')[0]).replace(/\s+/g, ' ').slice(0, 80);
   const copy = isolation ? workspace ?? createWorkspace({ folder: dir, isolation, include: includeChanges, name }) : null;
-  const answering = (hooks.engines ?? listEngines()).filter((e) => e.ready).slice(0, MAX_COMPARE);
   const prev = previous?.result ? { task_id: previous.task_id ?? null, name: String(previous.name ?? '').slice(0, 80), request: previous.request ?? null, result: previous.result } : undefined;
   const detail = mode === 'compare'
     ? {
@@ -369,16 +342,20 @@ export function startTeamTask({ goal, folder, mode = 'team', name: givenName = n
             ? { key: s.key, label: s.label, role: s.role, engine: k.engine, engine_label: k.engine_label, status: 'done', kept: true, started_at: k.started_at, finished_at: k.finished_at, verdict: k.verdict, output: k.output, note: 'Kept from the earlier attempt.' }
             : { key: s.key, label: s.label, role: s.role, engine: who.id, engine_label: who.label, status: 'pending' };
         }),
+        ...(passed.length ? { passed_limits: passed } : {}), // limits you agreed to pass when you started it
+        ...(automationId ? { automation_id: automationId } : {}),
         ...(resumedFrom ? { resumed_from: resumedFrom } : retryOf ? { retry_of: retryOf } : {}),
       };
   const now = nowIso();
+  const key = `team-${randomToken(6)}`;
   const { lastInsertRowid } = db
     .prepare(
       `INSERT INTO tasks(integration_id, external_id, name, description, status, progress, runner, kind, detail, category, created_at, updated_at)
        VALUES(?, ?, ?, ?, 'queued', NULL, 'team', 'team', ?, ?, ?, ?)`,
     )
-    .run(integ.id, `team-${randomToken(6)}`, name, dir ? `${text}\n\nFolder: ${dir}` : text, JSON.stringify(detail), kind.category, now, now);
+    .run(integ.id, key, name, dir ? `${text}\n\nFolder: ${dir}` : text, JSON.stringify(detail), kind.category, now, now);
   const id = Number(lastInsertRowid);
+  noteTask({ key, folder: dir, automationId, now });
   if (copy) handTo(copy, id);
   logRoute(mode === 'compare' ? 'compare' : 'team', {
     engine: lineup.builder,
@@ -472,17 +449,23 @@ function newlyChanged(before, after) {
   return (after.files ?? []).filter((f) => was.get(f.path) !== f.hash).length + [...was.keys()].filter((p) => !after.paths.includes(p)).length;
 }
 
-async function runStage(engineId, { system, prompt, access, folder, signal, confine = false, project = folder }) {
+async function runStage(engineId, { system, prompt, access, folder, signal, confine = false, project = folder, key = null }) {
   checkSend(engineId, project); // runCliEngine and claudeClient check it too: this also covers a stage run by a test
-  if (hooks.runStage) return hooks.runStage(engineId, { system, prompt, access, folder, signal });
+  const onUsage = (u) => key && noteRun(key, engineId, u);
+  if (hooks.runStage) return hooks.runStage(engineId, { system, prompt, access, folder, signal, onUsage });
   if (engineId !== 'claude-api') {
-    const out = await runCliEngine(engineId, { system, prompt, access, folder, signal, confine, project, timeoutMs: STAGE_TIMEOUT_MS });
+    const out = await runCliEngine(engineId, { system, prompt, access, folder, signal, confine, project, timeoutMs: STAGE_TIMEOUT_MS, onUsage });
     return out.text.trim();
   }
   // The Claude API engine: one request, no file access.
-  const msg = await claudeClient()
-    .messages.stream({ model: MODEL, max_tokens: 32000, system, messages: [{ role: 'user', content: prompt }], cache_control: { type: 'ephemeral' } }, { signal })
-    .finalMessage();
+  let msg = null;
+  try {
+    msg = await claudeClient()
+      .messages.stream({ model: MODEL, max_tokens: 32000, system, messages: [{ role: 'user', content: prompt }], cache_control: { type: 'ephemeral' } }, { signal })
+      .finalMessage();
+  } finally {
+    onUsage(cleanUsage(msg?.usage));
+  }
   recordUsage(msg.usage, msg.model);
   if (msg.stop_reason === 'refusal') throw new Error('Claude declined this part of the task.');
   return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
@@ -516,6 +499,9 @@ async function execute(id, lock) {
       recordProgress(id, def.to);
       return s.output;
     }
+    // Between two steps, never during one: a limit you set may say no further step starts (budgets.js).
+    const limit = teamStop({ key: t.external_id, engine: s.engine, folder: d.folder, automationId: d.automation_id, passed: d.passed_limits });
+    if (limit) throw Object.assign(new Error(limit), { limit: true });
     Object.assign(s, { status: 'running', started_at: nowIso() });
     save(id, { progress: def.from, step: `${def.verb} · ${s.engine_label}`, detail: d });
     recordProgress(id, def.from);
@@ -531,7 +517,7 @@ async function execute(id, lock) {
       try {
         throwIfStopped(ctrl.signal);
         stillReady(s, d.folder);
-        const output = await runStage(s.engine, { system, prompt: `${prompt}${begun}`, access, folder: cwd, project: d.folder, confine: Boolean(d.workspace), signal: ctrl.signal });
+        const output = await runStage(s.engine, { system, prompt: `${prompt}${begun}`, access, folder: cwd, project: d.folder, confine: Boolean(d.workspace), signal: ctrl.signal, key: t.external_id });
         if (!output) throw new Error(`${s.engine_label} returned nothing.`);
         Object.assign(s, { status: 'done', finished_at: nowIso(), output: output.slice(0, OUTPUT_LIMIT) });
         break;
@@ -612,7 +598,7 @@ async function execute(id, lock) {
       const unread = current.unread.filter((p) => definesCheck(p, d.check.args) && !risky.includes(p));
       if (unread.length || risky.length || current.partial || previous.partial) {
         const files = `${risky.slice(0, 4).join(', ')}${risky.length > 4 ? ` and ${risky.length - 4} more` : ''}`;
-        const reason = risky.length ? `The AI changed ${files}` : unread.length ? `RunFex couldn’t read ${unread.slice(0, 4).join(', ')}, which decides what the check runs` : 'RunFex couldn’t check every file for changes';
+        const reason = risky.length ? `The AI changed ${files}` : unread.length ? `RunFex couldn’t read ${unread.slice(0, 4).join(', ')}, which decides what the check runs` : current.left_out?.length ? `This project leaves ${current.left_out.slice(0, 3).join(', ')} out of change tracking, so RunFex can’t tell whether the check still runs what it did` : 'RunFex couldn’t check every file for changes';
         Object.assign(s, { status: 'waiting', note: risky.length
           ? `The AI changed ${files}, which decides what “${d.check.command}” runs. Run it anyway?`
           : `${reason}. Run “${d.check.command}” anyway?` });
@@ -686,9 +672,11 @@ async function execute(id, lock) {
     }
     const failed = d.stages.find((s) => s.status === 'failed');
     const stopped = isAbort(err) || ctrl.signal.aborted;
-    const error = stopped ? CANCELLED : `${failed ? `${failed.label} (${failed.engine_label}) failed: ` : ''}${claudeErrorMessage(err)}`;
+    const error = stopped ? CANCELLED : err.limit ? err.message : `${failed ? `${failed.label} (${failed.engine_label}) failed: ` : ''}${claudeErrorMessage(err)}`;
     await keepResults(id, d); // a stage that failed or was cancelled may have changed files already
-    if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error, outcome: stopped ? 'cancelled' : null, detail: d });
+    if (taskRow(id)) setStatus(id, 'failed', { step: null, finished_at: nowIso(), error, outcome: stopped || err.limit ? 'cancelled' : null, detail: d });
+    // Your limit stopped it, not a failure: nothing follows from it, but you're told.
+    if (err.limit && !stopped && taskRow(id)) notify({ kind: 'limit_reached', severity: 'warn', title: `AI team stopped at a limit: ${t.name}`, body: `${err.message} You can pick up where it stopped.`, dedupe: `budget-stop:${id}` });
   } finally {
     active.delete(id);
     pump();
@@ -708,6 +696,7 @@ export const straggleWait = (secondDoneAfterMs, minMs = MIN_GRACE_MS) => Math.ma
 async function executeCompare(id, d, ctrl, standing) {
   const answers = d.stages.filter((s) => s.key.startsWith('answer-'));
   const merge = d.stages.find((s) => s.key === 'merge');
+  const taskKey = taskRow(id)?.external_id ?? null;
   let finishedCount = 0;
   // Each answer can be stopped on its own, so one slow AI doesn't hold up the others' combined answer.
   const stops = new Map(answers.map((s) => [s.key, new AbortController()]));
@@ -724,7 +713,7 @@ async function executeCompare(id, d, ctrl, standing) {
       Object.assign(s, { status: 'running', started_at: nowIso() });
       save(id, { detail: d });
       try {
-        const out = await runStage(s.engine, { system: withStanding(ANSWER_SYSTEM, standing), prompt: `Request from the person:\n\n${goalText(d)}`, access: 'none', folder: null, signal: stops.get(s.key).signal });
+        const out = await runStage(s.engine, { system: withStanding(ANSWER_SYSTEM, standing), prompt: `Request from the person:\n\n${goalText(d)}`, access: 'none', folder: null, signal: stops.get(s.key).signal, key: taskKey });
         if (!out) throw new Error(`${s.engine_label} returned nothing.`);
         Object.assign(s, { status: 'done', finished_at: nowIso(), output: out.slice(0, OUTPUT_LIMIT) });
         answered += 1;
@@ -771,7 +760,7 @@ async function executeCompare(id, d, ctrl, standing) {
       for (;;) {
         try {
           stillReady(merge);
-          const out = await runStage(merge.engine, { system: withStanding(MERGE_SYSTEM, standing), prompt, access: 'none', folder: null, signal: ctrl.signal });
+          const out = await runStage(merge.engine, { system: withStanding(MERGE_SYSTEM, standing), prompt, access: 'none', folder: null, signal: ctrl.signal, key: taskKey });
           if (!out) throw new Error(`${merge.engine_label} returned nothing.`);
           Object.assign(merge, { status: 'done', finished_at: nowIso(), output: out.slice(0, OUTPUT_LIMIT) });
           break;
@@ -878,7 +867,7 @@ export function cancelTeamTask(id) {
  * it finished (say the plan and the build) are kept with what they wrote, and the rest run again, each with the AI
  * now best suited to it. Ask all always asks again.
  */
-export function retryTeamTask(id, { resume = false } = {}) {
+export function retryTeamTask(id, { resume = false, by = 'you', agreed = false } = {}) {
   const t = taskRow(id);
   const d = readDetail(t);
   if (!d) throw new HttpError(404, 'That team task no longer exists.');
@@ -891,7 +880,7 @@ export function retryTeamTask(id, { resume = false } = {}) {
     if (isUnresolved(ws) && ws.state === 'open' && ws.task_id === t.id) workspace = ws.id;
     else if (ws?.state !== 'applied') throw new HttpError(400, 'The separate copy with the finished steps’ work isn’t there to go on in. Start over instead.');
   }
-  const next = startTeamTask({ isolation: d.isolation ?? null, includeChanges: ws?.data.include !== false, workspace, goal: d.goal, folder: d.folder, mode: d.mode ?? 'team', name: t.name, previous: previousAgain(d.previous), keep, resumedFrom: keep.length ? t.id : null, retryOf: t.id });
+  const next = startTeamTask({ isolation: d.isolation ?? null, includeChanges: ws?.data.include !== false, workspace, goal: d.goal, folder: d.folder, mode: d.mode ?? 'team', name: t.name, previous: previousAgain(d.previous), keep, resumedFrom: keep.length ? t.id : null, retryOf: t.id, by, agreed });
   return { ok: true, task_id: next.id, status: next.status, kept: keep.map((s) => s.label) };
 }
 

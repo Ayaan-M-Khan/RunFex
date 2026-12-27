@@ -17,6 +17,8 @@ import { finishedHooks } from './ingest.js';
 import { cleanFolder, startTeamTask } from './team.js';
 import { HttpError, median, notCancelledSql, nowIso, runMs } from './util.js';
 import { ISOLATION, cleanIsolation, quickBranchCheck } from './workspaces.js';
+import { usualWay } from './profiles.js';
+import { BudgetError } from './budgets.js';
 import { mainRateable, ratingOf } from './ratings.js';
 import { adapters } from './adapters/index.js';
 import { skippedAutomation } from './disclosure.js';
@@ -250,10 +252,14 @@ function logMiss(id, kind, reason, { due = null, now = new Date() } = {}) {
   db.prepare('DELETE FROM automation_log WHERE automation_id = ? AND id NOT IN (SELECT id FROM automation_log WHERE automation_id = ? ORDER BY id DESC LIMIT ?)').run(id, id, LOG_KEPT);
 }
 
+/** A new automation that doesn't say how it may change its folder works the way that project usually does (profiles.js). */
+export const withUsualWay = (input) => (input.isolation !== undefined || typeof input.folder !== 'string' || !input.folder.trim() ? input
+  : { ...input, isolation: usualWay(cleanFolder(input.folder), { team: input.mode === 'team' }) });
+
 export const PASSED = 'Choose a time that hasn’t passed yet.';
 
 export function createAutomation(input) {
-  const a = clean(input);
+  const a = clean(withUsualWay(input));
   checkCanAsk(a.prompt, a.schedule);
   const now = nowIso();
   const next = nextRun(a.schedule)?.toISOString() ?? null;
@@ -430,7 +436,7 @@ export function deleteAutomation(id) {
  * scheduled or chained run has nobody to ask: only the date is filled in, and any other {{…}} (in a prompt saved before
  * blanks existed) stays as you wrote it.
  */
-export function runAutomation(id, { scheduled = false, chained = false, values = null, now = new Date() } = {}) {
+export function runAutomation(id, { scheduled = false, chained = false, values = null, agreed = false, now = new Date() } = {}) {
   assertTaskStartAllowed();
   const r = row(id);
   const schedule = JSON.parse(r.schedule);
@@ -449,9 +455,10 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
   if (scheduled) db.prepare('UPDATE automations SET next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?').run(next, done, r.id);
   try {
     const prompt = filled?.text ?? fillBuiltIns(r.prompt, now);
+    const by = { by: scheduled ? 'schedule' : chained ? 'chain' : 'you', agreed, automationId: r.id };
     const t = r.mode === 'task'
-      ? startClaudeTask({ name: r.name, instructions: prompt, folder: r.folder ?? null, isolation: r.isolation ?? null })
-      : startTeamTask({ goal: prompt, mode: r.mode, name: r.name, folder: r.mode === 'team' ? r.folder : null, isolation: r.mode === 'team' ? r.isolation ?? null : null });
+      ? startClaudeTask({ name: r.name, instructions: prompt, folder: r.folder ?? null, isolation: r.isolation ?? null, ...by })
+      : startTeamTask({ goal: prompt, mode: r.mode, name: r.name, folder: r.mode === 'team' ? r.folder : null, isolation: r.mode === 'team' ? r.isolation ?? null : null, ...by });
     db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = NULL, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
       .run(now.toISOString(), t.id, next, done, r.id);
     if (filled && Object.keys(filled.used).length) db.prepare('UPDATE automations SET blank_values = ? WHERE id = ?').run(JSON.stringify(filled.used), r.id);
@@ -459,6 +466,11 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
       .run(r.id, t.id, scheduled ? r.next_run_at : null, scheduled ? 'schedule' : chained ? 'chain' : 'you');
     return { ok: true, task_id: t.id, status: t.status };
   } catch (err) {
+    if (err instanceof BudgetError) {
+      if (!scheduled && !chained) throw err; // you're asked first
+      heldBack(r, err, { next, done, due: scheduled ? r.next_run_at : null, now });
+      return { ok: false, skipped: true };
+    }
     db.prepare('UPDATE automations SET last_run_at = ?, last_error = ?, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?')
       .run(now.toISOString(), err.message, next, done, r.id);
     logMiss(r.id, 'failed', err.message, { due: scheduled ? r.next_run_at : null, now });
@@ -466,6 +478,17 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
     if (!scheduled) throw err;
     return { ok: false, error: err.message };
   }
+}
+
+/**
+ * A scheduled or chained run that a limit held back (budgets.js). It isn't a failure: the automation stays on and runs
+ * again at its next time with room. One alert for each limit's period; every time is in its History.
+ */
+function heldBack(r, err, { next, done, due, now }) {
+  const note = `${err.message} ${done ? 'Give it a new time to run it.' : 'It stays on, and can run again once the limit has room.'}`;
+  db.prepare('UPDATE automations SET last_error = ?, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?').run(note, next, done, r.id);
+  logMiss(r.id, 'paused', err.message, { due, now });
+  notify({ kind: 'limit_reached', severity: 'warn', title: `Automation waiting for a limit: ${r.name}`, body: note, dedupe: `budget-held:${r.id}:${err.over_budget.map((b) => `${b.id}@${b.resets_at}`).join()}` });
 }
 
 /** The date and time an instant had on the clock in a time zone, as [year, month - 1, day, hour, minute]. */

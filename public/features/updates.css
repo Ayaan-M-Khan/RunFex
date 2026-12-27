@@ -1,0 +1,8 @@
+/* RunFex feature styles: the Updates card's progress. Uses the tokens in design/foundation.css; loads after the page
+   files. */
+
+.up-progress { display: grid; gap: 8px; margin: 12px 0; }
+.up-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
+.up-line b { font-weight: 500; color: var(--text); }
+.up-progress .fine { margin: 0; }
+.page-settings #updates .callout { margin: 10px 0; padding: 10px 13px; }

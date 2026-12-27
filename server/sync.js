@@ -241,6 +241,10 @@ async function tick() {
   pruneSessions();
 }
 
+let runNow = null;
+/** After the computer wakes: what came due while it slept is looked at now rather than within the minute. */
+export const wakeScheduler = () => runNow?.();
+
 export function startScheduler() {
   // A tick still syncing when the next minute comes isn't run twice; the clock's work still happens on time.
   let busy = false;
@@ -249,6 +253,7 @@ export function startScheduler() {
     busy = true;
     tick().catch((err) => console.error('[acc] scheduler:', err)).finally(() => { busy = false; });
   };
+  runNow = run;
   run();
   setInterval(run, 60_000).unref();
 }

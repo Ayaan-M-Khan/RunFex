@@ -144,3 +144,27 @@ export function rowTokens(r) {
 
 /** A network path (\\server\share): merely looking at one contacts that server, and Windows signs in to it. */
 export const isNetworkPath = (p) => typeof p === 'string' && /^\s*"?[\\/]{2}/.test(p);
+
+const tokenCount = (v) => (Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), COUNT_MAX) : null);
+
+/**
+ * One run's tokens as its AI reported them, in the four counts usage_daily keeps, or null when it reported none. Every
+ * AI app names them differently; `inclusive`: its input count already has the cached tokens in it (Codex).
+ */
+export function cleanUsage(u, { inclusive = false } = {}) {
+  if (!u || typeof u !== 'object') return null;
+  const read = tokenCount(u.cache_read_input_tokens ?? u.cached_input_tokens);
+  const input = tokenCount(u.input_tokens);
+  const out = {
+    input_tokens: input != null && inclusive ? Math.max(0, input - (read ?? 0)) : input,
+    output_tokens: tokenCount(u.output_tokens),
+    cache_read_tokens: read,
+    cache_write_tokens: tokenCount(u.cache_creation_input_tokens),
+  };
+  return out.input_tokens == null && out.output_tokens == null ? null : out;
+}
+
+/** Several counts from cleanUsage added up, or null for none. */
+export function addUsage(list) {
+  return list.length ? Object.fromEntries(TOKEN_FIELDS.map((f) => [f, sumField(list.filter(Boolean), f)])) : null;
+}

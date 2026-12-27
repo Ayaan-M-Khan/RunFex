@@ -17,6 +17,7 @@ import { HttpError } from './util.js';
 import { finishedRate } from './automations.js';
 import { projectEngines } from './disclosure.js';
 import { checkSend } from './sending.js';
+import { profileView, profiles } from './profiles.js';
 import { projectStanding } from './standing.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -135,6 +136,8 @@ export function listProjects() {
     g.rows.push({ r, d });
     groups.set(key, g);
   }
+  // A folder you've set up but not worked in yet, or whose work was deleted, is still one of your projects.
+  for (const p of profiles()) if (!groups.has(keyOf(p.folder))) groups.set(keyOf(p.folder), { key: keyOf(p.folder), folder: p.folder, rows: [] });
   // How you rated each task (any part of it). A finished task you haven't rated asks how it was, right in its project.
   const ratedBy = new Map(db.prepare('SELECT task_id, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE task_id IS NOT NULL GROUP BY task_id').all()
     .map((x) => [x.task_id, { up: Number(x.up), down: Number(x.down) }]));
@@ -178,6 +181,7 @@ export function listProjects() {
       folder: g.folder,
       exists,
       engines: g.folder ? projectEngines(g.folder) : null, // which AIs may work there, when it or a folder around it has a list
+      ...(g.folder ? profileView(g.folder) : { profile: null, check: null }), // your usual choices here, and the check command
       ...projectStanding(g.folder, exists), // whether a task can work there, and the standing instructions that apply
       sessions: items.filter((i) => i.kind === 'session').length,
       tasks: items.filter((i) => i.kind === 'task').length,

@@ -217,12 +217,15 @@ export async function inspectRepo(folder, { signal } = {}) {
     if (/must be run in a work tree/i.test(err.message)) return no('This is a repository’s own data folder, without files to work on.');
     return no(err.message);
   }
+  // Both by their full names: on Windows one of them can come in the short form (RUNNER~1) or through a mapped drive.
+  let here = folder;
   try {
     top = fs.realpathSync.native(top);
+    here = fs.realpathSync.native(folder);
   } catch {
     top = '';
   }
-  const rel = path.relative(top, folder);
+  const rel = path.relative(top, here);
   if (!top || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return no('This repository’s settings point Git at another folder.');
   const sub = rel.split(path.sep).join('/');
   const head = (await git(top, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { signal, allowFail: true }))?.trim();

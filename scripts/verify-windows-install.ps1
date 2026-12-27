@@ -1,9 +1,12 @@
-param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default','upgrade-interrupted','runfex-upgrade','public-update')][string]$Scenario)
+param([Parameter(Mandatory)][ValidateSet('fresh','upgrade','upgrade-default','upgrade-interrupted','runfex-upgrade','reinstall','public-update')][string]$Scenario)
 $ErrorActionPreference = 'Stop'
 # This script intentionally exercises the production installer identity. Never run it on a host install.
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
   throw 'Use only a disposable GitHub-hosted Windows runner.'
 }
+# For the published-update check at the end only: the installed app must not inherit it.
+$releaseToken = $env:RELEASE_API_TOKEN
+Remove-Item -LiteralPath 'Env:RELEASE_API_TOKEN' -ErrorAction SilentlyContinue
 # From 1.33.5 the profile lives under the RunFex name; earlier versions keep it under Meridian, which the new version
 # renames, whole, at its first start.
 $profilePath = Join-Path $env:APPDATA 'RunFex'
@@ -11,6 +14,7 @@ $legacyProfile = Join-Path $env:APPDATA 'Meridian'
 $movedProfileSince = [version]'1.33.5'
 $transitional = $false
 $key = 'HKCU:\Software\142f0647-14b0-5c03-a7de-b9cdb5cd6a52'
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\142f0647-14b0-5c03-a7de-b9cdb5cd6a52'
 if ((Test-Path -LiteralPath $profilePath) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $legacyProfile)) {
   throw 'Expected a clean runner with no app install or profile.'
 }
@@ -40,6 +44,28 @@ function Install-Checked([string]$File, [string]$Arguments, [switch]$LearnDefaul
     throw "Installed app did not stay at the expected location: $install (registered $registered)"
   }
 }
+# Every file of the user's data with its hash, to compare before and after.
+function Get-DataFiles {
+  $data = Join-Path $profilePath 'data'
+  @(Get-ChildItem -LiteralPath $data -File -Recurse -Force | Sort-Object FullName |
+    ForEach-Object { '{0} {1}' -f [IO.Path]::GetRelativePath($data, $_.FullName), (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash })
+}
+# Removes the app the way Windows' Installed apps list does, with the command the installer registered there.
+function Uninstall-Checked {
+  $command = Get-ItemPropertyValue -LiteralPath $uninstallKey -Name QuietUninstallString
+  if ($command -notmatch '^"([^"]+)"\s*(.*)$') { throw "Unexpected uninstall command: $command" }
+  $file = $Matches[1]
+  $arguments = $Matches[2]
+  if ([IO.Path]::GetDirectoryName($file) -ne $install) { throw "The uninstaller is not in the install folder: $file" }
+  $p = Start-Process -FilePath $file -ArgumentList $arguments -WindowStyle Hidden -PassThru
+  if (!$p.WaitForExit(120000)) { throw 'Uninstaller did not exit.' }
+  # The uninstaller goes on in a copy of itself in the temporary folder, so wait for what it does.
+  $deadline = (Get-Date).AddSeconds(90)
+  while ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $uninstallKey)) {
+    if ((Get-Date) -gt $deadline) { throw 'The app or its registration was still there after uninstalling.' }
+    Start-Sleep -Milliseconds 500
+  }
+}
 function Wait-App([string]$Version, [hashtable]$Headers = @{}) {
   $deadline = (Get-Date).AddSeconds(70)
   do {
@@ -66,6 +92,10 @@ try {
       $fixtureInstaller = (Resolve-Path 'dist-update-fixture/RunFex-Setup-1.33.0.exe').Path
       Install-Checked $fixtureInstaller '/S' -LearnDefault
       if ((Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'RunFex') { throw 'The update fixture must be RunFex.' }
+    } elseif ($Scenario -eq 'reinstall') {
+      $sourceVersion = $version
+      if ($install -notmatch ' ') { throw 'This scenario needs an install path with spaces.' }
+      Install-Checked $candidate "/S /D=$install"
     } elseif ($Scenario -eq 'runfex-upgrade') {
       $sourceVersion = '1.34.0'
       if ([version]$version -le [version]$sourceVersion) { throw 'The RunFex candidate must be newer than the source release.' }
@@ -138,12 +168,14 @@ db.close();
     if ($Scenario -eq 'public-update') {
       Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
       $null = Wait-App '1.33.0' $headers
-      for ($attempt = 1; $attempt -le 3; $attempt++) {
+      $waits = @(5, 15, 30, 60, 90)
+      for ($attempt = 0; $attempt -le $waits.Count; $attempt++) {
         $update = Invoke-RestMethod 'http://127.0.0.1:4317/api/update/check' -Method Post -Headers $headers -TimeoutSec 40
-        if (!$update.error -or $attempt -eq 3) { break }
+        if (!$update.error -or $attempt -eq $waits.Count) { break }
         # Public GitHub discovery can fail transiently on shared runner addresses.
         # Retry only a failed check; never bypass size/digest or installed-copy checks.
-        Start-Sleep -Seconds 3
+        Write-Host "$($update.error) Trying again in $($waits[$attempt]) seconds."
+        Start-Sleep -Seconds $waits[$attempt]
       }
       if (!$update.available -or !$update.can_install) {
         $diagnostic = $update | Select-Object current, latest, available, can_install, error | ConvertTo-Json -Compress
@@ -153,6 +185,19 @@ db.close();
       if (!$started.ok -or $started.version -ne $update.latest) { throw 'RunFex did not confirm that Setup started.' }
       $version = $started.version
       Write-Host "RunFex confirmed Setup launch for $version; waiting for automatic relaunch."
+    } elseif ($Scenario -eq 'reinstall') {
+      $before = Get-DataFiles
+      if (!($before -match '^acc\.db ')) { throw 'There is no database to keep.' }
+      Uninstall-Checked
+      foreach ($location in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))) {
+        if (Test-Path -LiteralPath (Join-Path $location 'RunFex.lnk')) { throw "Uninstalling left a shortcut in $location" }
+      }
+      $after = if (Test-Path -LiteralPath (Join-Path $profilePath 'data')) { Get-DataFiles } else { @() }
+      if (($before -join "`n") -ne ($after -join "`n")) { throw "Uninstalling changed the user's data. Before: $($before -join '; ') After: $($after -join '; ')" }
+      if (!(Test-Path -LiteralPath (Join-Path $profilePath 'Local Storage'))) { throw 'Uninstalling removed the browser session data.' }
+      Write-Host "Uninstalled from $install; all $($before.Count) data files are unchanged."
+      Install-Checked $candidate "/S /D=$install"
+      Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
     } else {
       if ($Scenario -eq 'runfex-upgrade') {
         Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
@@ -219,7 +264,8 @@ db.close();
   if ($Scenario -eq 'fresh') {
     if (!(Test-Path -LiteralPath (Join-Path $profilePath 'data\acc.db'))) { throw "A fresh install did not keep its profile in $profilePath." }
     if (Test-Path -LiteralPath $legacyProfile) { throw 'A fresh install created a Meridian profile folder.' }
-    node scripts/verify-published-update.mjs
+    $env:RELEASE_API_TOKEN = $releaseToken
+    try { node scripts/verify-published-update.mjs } finally { Remove-Item -LiteralPath 'Env:RELEASE_API_TOKEN' -ErrorAction SilentlyContinue }
     if ($LASTEXITCODE -ne 0) { throw 'The RunFex updater could not verify the published download.' }
   }
   Write-Host "RunFex $Scenario install, live endpoint, executable metadata and shortcut launches passed."

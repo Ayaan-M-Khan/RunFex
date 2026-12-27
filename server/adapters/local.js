@@ -27,7 +27,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { IS_WIN, resolveCli, runCli, systemExe } from '../local/cli.js';
 import { readClaudeCode, readCodex, readCopilot, readGemini, codexHome, copilotHome, geminiHome } from '../local/logs.js';
-import { AdapterError, nowIso } from '../util.js';
+import { AdapterError, cleanUsage, nowIso } from '../util.js';
 
 const STATUS_TTL_MS = 60_000;
 /**
@@ -232,6 +232,7 @@ export const claudeCode = local({
       let mcpProblem = null;
       const texts = [];
       return {
+        usage: () => cleanUsage(result?.usage), // reported also for a run that failed
         onLine(line) {
           const o = tryJson(line);
           if (!o) return;
@@ -339,7 +340,9 @@ export const codex = local({
       let failed = null;
       let lastError = null;
       let done = false;
+      let used = null;
       return {
+        usage: () => cleanUsage(used, { inclusive: true }),
         onLine(line) {
           const o = tryJson(line);
           if (!o) return;
@@ -349,7 +352,10 @@ export const codex = local({
             emit({ type: 'text', delta: o.item.text });
           } else if (o.type === 'turn.failed') failed = o.error?.message ?? 'Codex couldn’t finish.';
           else if (o.type === 'error') lastError = o.message ?? null;
-          else if (o.type === 'turn.completed') done = true;
+          else if (o.type === 'turn.completed') {
+            done = true;
+            used = o.usage ?? null;
+          }
         },
         finish(run) {
           if (failed) return { error: SIGN_IN_ERROR.test(failed) ? 'Codex isn’t signed in. Open Codex in the sidebar and choose Sign in.' : failed };
@@ -531,20 +537,25 @@ export const antigravityCli = local({
       const args = ['-p', fitArg(`${system}\n\n${AGY_NO_COMMANDS}`, prompt), '--output-format', 'json', '--mode', access === 'edit' ? 'accept-edits' : 'plan'];
       return { args, input: null };
     },
-    parser: () => ({
-      onLine() {},
-      finish(run) {
-        const start = run.stdout.indexOf('{');
-        const j = start >= 0 ? tryJson(run.stdout.slice(start).trim().split('\n').pop()) ?? tryJson(run.stdout.slice(start)) : null;
-        const all = `${run.stdout}\n${run.stderr}`;
-        if (/authentication required/i.test(all)) return { error: 'Gemini (Antigravity) isn’t signed in. Open it in the sidebar and choose Sign in.' };
-        if (j?.status === 'SUCCESS' && typeof j.response === 'string' && j.response.trim()) return { text: j.response, emitAll: true, usage: j.usage ?? null };
-        if (Array.isArray(j?.denied_actions) && j.denied_actions.length) {
-          return { error: `Antigravity stopped without a reply after it was refused ${j.denied_actions.map((a) => a.action).join(', ')} access, which runs from this app don’t have.` };
-        }
-        return { error: (typeof j?.error === 'string' ? j.error : j?.error?.message) ?? errorLine(run.stderr) ?? `Antigravity exited without a reply (status ${j?.status ?? run.code}).` };
-      },
-    }),
+    parser: () => {
+      let used = null;
+      return {
+        usage: () => cleanUsage(used),
+        onLine() {},
+        finish(run) {
+          const start = run.stdout.indexOf('{');
+          const j = start >= 0 ? tryJson(run.stdout.slice(start).trim().split('\n').pop()) ?? tryJson(run.stdout.slice(start)) : null;
+          used = j?.usage ?? null;
+          const all = `${run.stdout}\n${run.stderr}`;
+          if (/authentication required/i.test(all)) return { error: 'Gemini (Antigravity) isn’t signed in. Open it in the sidebar and choose Sign in.' };
+          if (j?.status === 'SUCCESS' && typeof j.response === 'string' && j.response.trim()) return { text: j.response, emitAll: true, usage: j.usage ?? null };
+          if (Array.isArray(j?.denied_actions) && j.denied_actions.length) {
+            return { error: `Antigravity stopped without a reply after it was refused ${j.denied_actions.map((a) => a.action).join(', ')} access, which runs from this app don’t have.` };
+          }
+          return { error: (typeof j?.error === 'string' ? j.error : j?.error?.message) ?? errorLine(run.stderr) ?? `Antigravity exited without a reply (status ${j?.status ?? run.code}).` };
+        },
+      };
+    },
   },
 });
 
