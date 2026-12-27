@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { pageSource } from './fixtures/page-source.js';
 import { fileURLToPath } from 'node:url';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-test-terms-'));
@@ -103,9 +104,11 @@ test('signing out forgets what you typed and opened; Delete everything forgets a
   assert.deepEqual(erased.names(), ['other'], 'and nothing that isn’t RunFex’s');
   assert.doesNotThrow(() => forgetAll(() => { throw new Error('blocked'); }));
 
-  const app = read('public/app.js');
-  assert.match(app.slice(app.indexOf('async erase(fd'), app.indexOf("async 'follow-up'(fd")), /\/api\/privacy\/erase[\s\S]*forgetAll\(\)/);
-  assert.match(app.slice(app.indexOf('async logout()'), app.indexOf("async 'refresh-summary'")), /forgetPersonal\(\)/);
+  const app = pageSource();
+  // One handler of the page, from its name to its closing brace.
+  const handler = (name) => app.match(new RegExp(`^( +)async ${name}\\([^\\n]*\\{\\n[\\s\\S]*?\\n\\1\\}`, 'm'))[0];
+  assert.match(handler('erase'), /\/api\/privacy\/erase[\s\S]*forgetAll\(\)/);
+  assert.match(handler('logout'), /forgetPersonal\(\)/);
 });
 
 test('the Cloud Runner’s notes own up to usage stats and backups', () => {
@@ -135,9 +138,11 @@ test('usage requests to Anthropic say they come from RunFex', async () => {
 });
 
 test('nothing claims a provider supports or approves RunFex, and Google’s button wording is Google’s', () => {
-  const app = read('public/app.js');
+  const app = pageSource();
+  assert.doesNotMatch(app, /is the supported way|No API key is needed/);
   for (const f of ['README.md', 'public/app.js', 'public/features/about.js', 'server/adapters/local.js']) assert.doesNotMatch(read(f), /is the supported way|No API key is needed/, f);
   for (const [, label] of app.matchAll(/\$\{GOOGLE_G\}<span>([^<]*)<\/span>/g)) assert.equal(label, 'Continue with Google');
+  assert.ok(app.includes('${GOOGLE_G}<span>Continue with Google</span>'));
   assert.equal(app.split('${GOOGLE_G}').length - 1, app.split('${GOOGLE_G}<span>Continue with Google</span>').length - 1, 'the G is never used alone');
   assert.match(read('public/features/about.js'), /haven’t reviewed or approved RunFex/);
 });

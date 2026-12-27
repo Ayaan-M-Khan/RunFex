@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { pageSource } from './fixtures/page-source.js';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 
@@ -117,7 +118,7 @@ test('About names the version, license, copyright, documents, source, issues and
 });
 
 test('no component list is written by hand: the panel reads the generated one', () => {
-  for (const f of ['public/app.js', 'public/features/about.js']) assert.doesNotMatch(read(f), /SIL Open Font|Anthropic SDK for TypeScript|\['Express'|pv-licenses/, f);
+  assert.doesNotMatch(pageSource(), /SIL Open Font|Anthropic SDK for TypeScript|\['Express'|pv-licenses/);
   assert.match(read('public/features/about.js'), /fetch\('\/licenses\/index\.json'\)/);
 });
 
@@ -141,7 +142,7 @@ test('policies written for GitHub read well in the app’s small Markdown render
 });
 
 test('the app no longer says that nothing leaves the computer', () => {
-  const app = read('public/app.js');
+  const app = pageSource();
   assert.doesNotMatch(app, /nothing leaves this computer|Your data stays on this computer|keeps stay on this computer|There’s no analytics or tracking|Data leaves this computer only/);
   assert.match(app, /RunFex has no analytics, advertising or crash reporting of its own/);
   // What that sentence rests on: nothing in RunFex's own code starts a crash reporter or a beacon.

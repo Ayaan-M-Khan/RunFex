@@ -1,4 +1,4 @@
-import { mountMap, buildMapModel, mapListHtml } from './map.js';
+import { mountMap, mapListHtml } from './map.js';
 import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mountPreview, previewBlock, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
 import { createStatistics } from './features/statistics.js';
@@ -1295,9 +1295,6 @@ function heroCommand(d) {
     <p class="hero-foot">Each AI does the part it’s best at, in the background. Follow it on the Tasks page. <button class="link" type="button" data-action="team-folder">${ICON.folder}Work on files in a folder</button> · <a href="#settings">Change who does what</a></p>`;
 }
 
-// Where a request would go, as you type it (features/routing-preview.js).
-const routing = createRoutePreview({ S, $, esc, api, engineById, engineLogo, lineupStrip: teamStrip });
-
 function routeNote(r) {
   return `<div class="route-note" title="${esc(r.why ?? '')}">${engineById(r.engine, r.engine_label)}<span>Automatic: ${esc(r.category_label ?? 'this request')} → <b>${esc(r.engine_label)}</b>${r.from ? ` <span class="faint">(switched from ${esc(r.from)})</span>` : ''}${r.handoff ? ` <span class="faint">· ${esc(r.handoff)}</span>` : ''}${sending.routeCompany(r)}</span></div>`;
 }
@@ -1314,9 +1311,6 @@ function replyRate(turn, r, label) {
     aria-pressed="${v === value}" aria-label="${esc(name)}" title="${esc(v === value ? `${now}. Press again to clear it.` : name)}">${ICON.thumb}</button>`;
   return btn(1, `Good reply${from}`, 'You rated this reply good') + btn(-1, `Not good reply${from}`, `You rated this reply not good${why}`);
 }
-
-// Attached files and "Ask another AI" (features/chat.js).
-const CHAT = chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, renderMsgs, company: (id) => sending.company(id), onFiles: () => sending.redrawFiles() });
 
 function chatItem(it, i) {
   if (it.role === 'user' && it.again) return CHAT.againLine(it);
@@ -2663,10 +2657,6 @@ function failureInsights(list) {
     <p class="fine">From the ${plural(failed.length, 'failed task')} listed.</p></div>`;
 }
 
-/**
- * The last 12 weeks of finished work, a day per square, darker for busier days (one hue, never a rainbow). Each square
- * says its day and counts; the line under it sums it up.
- */
 /** Whether a task has a tag, case aside. */
 const hasTag = (t, tag) => (t.tags ?? []).some((g) => g.toLowerCase() === tag.toLowerCase());
 
@@ -2678,6 +2668,10 @@ function tagCard(tags) {
     <div class="table-wrap"><table class="table-compact"><thead><tr><th>Tag</th><th class="r">Tasks</th><th class="r">Finished</th><th class="r">Failed</th><th class="r">Last</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
+/**
+ * The last 12 weeks of finished work, a day per square, darker for busier days (one hue, never a rainbow). Each square
+ * says its day and counts; the line under it sums it up.
+ */
 function activityCard(days) {
   if (!days?.length) return '';
   const total = days.reduce((a, d) => a + d.completed + d.failed, 0);
@@ -3821,13 +3815,6 @@ function chartBase(text, grid) {
   };
 }
 
-// Usage & Costs, month by month (features/months.js).
-const months = createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortDay, plural, tile, bar, barCls, logo, emptyBlock, focusSpot, saveFile, toast });
-// Statistics over a period you choose (features/statistics.js).
-const statistics = createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, plural, dur, rel, emptyBlock, engineById, logo, focusSpot, saveFile, toast });
-
-// Every task, a page at a time, for Tasks; and any one task by its ID (features/tasks.js).
-const TASKS = createTasks({ S, api, esc, ICON, plural, redraw: () => redrawTasks() });
 const taskOf = (id) => TASKS.known(id);
 const pickedTasks = () => [...S.selected].map(taskOf).filter(Boolean);
 
@@ -3838,9 +3825,6 @@ function showTasksWith(filters) {
   if (location.hash === '#tasks') renderPage();
   else location.hash = '#tasks';
 }
-
-// Diagnostics (features/diagnostics.js).
-const diagnostics = createDiagnostics({ S, esc, ICON, api, toast, renderPage, rel, when, plural, logo });
 
 const AFTER = {
   diagnostics: () => void diagnostics.read(),
@@ -4279,10 +4263,6 @@ function reasonChips(chosen, attrs) {
     .map(([k, text]) => `<button type="button" class="chip rate-reason" ${attrs} data-reason="${k}" aria-pressed="${chosen === k}">${esc(text)}</button>`).join('')}</span>`;
 }
 
-/**
- * Good / Not good for one AI's part of a task: an assistant task's result, an Ask all answer, or in an AI team its plan,
- * work, review or diagnosis. Automatic leans a little toward the AIs you rate well for that kind of work (ratings.js).
- */
 // ── Ratings as Statistics and each AI's page show them ──
 const signPct = (n) => (n > 0 ? `+${n}%` : n < 0 ? `−${-n}%` : '0%');
 /** A thin bar from the middle: right for Good, left for Not good, full length at the most ratings can move an AI. */
@@ -4620,6 +4600,10 @@ function nextToRateBtn(fromId) {
   return n ? `<div class="next-rate"><button type="button" class="btn small ghost" data-action="next-to-rate" data-from="${esc(String(fromId))}" title="${esc(`Next: ${n.name}`)}">Next to rate${ICON.chevron}</button></div>` : '';
 }
 
+/**
+ * Good / Not good for one AI's part of a task: an assistant task's result, an Ask all answer, or in an AI team its plan,
+ * work, review or diagnosis. Automatic leans a little toward the AIs you rate well for that kind of work (ratings.js).
+ */
 function rateRow(taskId, part, engine, label, current) {
   const v = current?.value ?? 0;
   const data = `data-id="${esc(String(taskId))}" data-part="${esc(part)}" data-engine="${esc(engine)}"`;
@@ -5302,6 +5286,7 @@ function syncTitleBar() {
 }
 
 const ACTIONS = {
+  'home-waiting': () => openTaskFilter('upcoming'),
   close: closeModal,
   overlay: (el, e) => e.target === el && closeModal(),
   reload: () => load({ force: true }),
@@ -5554,7 +5539,6 @@ const ACTIONS = {
     toast('Conversation deleted');
     renderChat();
   },
-  ...CHAT.actions,
   'ask-again': (el) => sendChat('', { again: el.dataset.engine }),
   async 'pin-chat'() {
     const th = S.chat.thread;
@@ -5572,8 +5556,6 @@ const ACTIONS = {
   async 'stop-chat'() {
     if (S.chat.thread) await api(`/api/assistant/threads/${S.chat.thread.id}/stop`, { method: 'POST' });
   },
-  ...months.actions,
-  ...statistics.actions,
   'usage-csv'() {
     // One row per tool per day for the last 30 days. Empty cells mean the tool didn't report that figure.
     const d = S.data;
@@ -6514,55 +6496,6 @@ const ACTIONS = {
   },
 };
 
-// Standing instructions and "New task here" (features/instructions.js).
-const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
-Object.assign(ACTIONS, standing.actions, routing.actions, diagnostics.actions);
-Object.assign(FORMS, standing.forms);
-// A project's own settings (features/projects.js).
-const projectSettings = createProjects({ S, esc, ICON, api, toast, load, openPanel, closeModal });
-Object.assign(ACTIONS, projectSettings.actions);
-Object.assign(FORMS, projectSettings.forms);
-// What may leave this computer: allowed AIs, local-only mode and the notices (features/disclosure.js).
-const sending = createDisclosure({ S, ICON, esc, api, toast, load, openPanel, closeModal });
-Object.assign(ACTIONS, sending.actions);
-Object.assign(FORMS, sending.forms);
-// AI teams: rounds, extra roles and a finished team's summary (features/team.js).
-const teams = createTeam({ S, ICON, esc, api, toast, load, fmtNum, renderPage: () => renderPage() });
-// Limits on what your AIs use (features/budgets.js).
-const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, closeModal, ask: sending.ask, bar, barCls });
-Object.assign(ACTIONS, budgets.actions);
-Object.assign(FORMS, budgets.forms);
-
-// The window around the pages: Back and Forward, what you viewed last, panel widths, copying (features/shell.js).
-const shell = createShell({ S, esc, ICON, toast, readStore, writeStore, openTask, openProject });
-Object.assign(ACTIONS, shell.actions);
-// Alerts (features/alerts.js).
-const alertsPage = createAlerts({ S, ICON, esc, api, toast, load, renderPage, emptyBlock, plural, rel, when, byDay, rateRow, severityIcon: SEVERITY_ICON, go: goTo, retryTask });
-Object.assign(ACTIONS, alertsPage.actions);
-// Overview: arranging it, what needs you, what just finished and the backups (features/home.js).
-const home = createHome({ S, ICON, esc, api, toast, load, openPanel, renderPage, emptyBlock, taskRow, plural, rel, syncStanding, go: goTo });
-Object.assign(ACTIONS, home.actions, { 'home-waiting': () => openTaskFilter('upcoming') });
-
-// About RunFex, the policies and the open-source licenses (features/about.js).
-const about = createAbout({ S, esc, ICON, md, api, toast, openPanel });
-Object.assign(ACTIONS, about.actions);
-
-// What a task changed in its folder, and Put back (features/changes.js).
-const changes = createChanges({ S, esc, ICON, api, toast, load, plural, fmtNum, rel, when, openTask });
-Object.assign(ACTIONS, changes.actions);
-// Working in a separate copy, and the review of what was changed there (features/review.js).
-const reviews = createReview({
-  S, esc, ICON, api, toast, load, plural, fmtNum, openTask, openPanel, saveFile, diffHtml: changes.diffHtml,
-  modeChanged: (id) => (id === 'tt-way' ? refreshLineup() : id === 'ct-way' ? routing.taskChanged() : null),
-});
-Object.assign(ACTIONS, reviews.actions);
-// Backups on this computer, and the preview before a restore (features/backups.js).
-const updates = createUpdates({ S, esc, ICON, api, toast, load, md, rel, fmtBytes, openPanel });
-Object.assign(ACTIONS, updates.actions);
-const localBackups = createBackups({ S, esc, ICON, api, toast, plural, rel, when, fmtBytes, dueIn, restored: afterRestore });
-Object.assign(ACTIONS, localBackups.actions);
-Object.assign(FORMS, localBackups.forms);
-
 /** After everything was replaced with a backup: nothing read earlier is kept, and the page is drawn again. */
 async function afterRestore(r) {
   localBackups.changed();
@@ -6642,126 +6575,107 @@ async function onClick(e) {
   if (spot && !el.isConnected && document.activeElement === document.body) (document.querySelectorAll(spot.sel)[spot.i] ?? $(spot.sel))?.focus({ preventScroll: true });
 }
 
-async function onChange(e) {
-  const el = e.target;
-  const act = el.dataset.actionChange;
-  if (el.dataset.selectTask != null) return toggleSelected(Number(el.dataset.selectTask));
-  if (el.dataset.taskMore) {
-    TASKS.setFilter(el.dataset.taskMore, el.value);
-    // A date being typed keeps its place in the field; anything else can change which fields there are.
-    redrawTasks({ bar: el.type !== 'date' });
-    return TASKS.sync();
+/** Whether your runner’s Overview page shows this computer’s usage stats. */
+async function changeCloudStats(el) {
+  el.disabled = true;
+  try {
+    const r = await api('/api/cloud-stats', { method: 'POST', body: { enabled: el.checked } });
+    S.cloudSync = r;
+    S.cloudSyncAt = Date.now();
+    const s = r.stats ?? {};
+    toast(!s.enabled
+      ? r.removed === false ? 'Usage stats are off. Your runner couldn’t remove what it already shows; remove it on its Overview page.'
+        : r.removed ? 'Usage stats are off, and your runner no longer shows this computer’s' : 'Usage stats are off'
+      : s.state === 'ok' ? 'Your runner’s Overview page shows this computer’s usage stats' : s.last_error ?? 'Usage stats are on', Boolean(s.enabled && s.state && s.state !== 'ok'));
+  } catch (err) {
+    el.checked = !el.checked;
+    toast(err.message, true);
   }
-  if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
-  if (act === 'toggle-demo') return toggleDemo();
-  if (sending.change(el) || budgets.change(el) || teams.change(el) || home.change(el)) return;
-  if (act === 'cloud-stats') {
-    el.disabled = true;
-    try {
-      const r = await api('/api/cloud-stats', { method: 'POST', body: { enabled: el.checked } });
-      S.cloudSync = r;
-      S.cloudSyncAt = Date.now();
-      const s = r.stats ?? {};
-      toast(!s.enabled
-        ? r.removed === false ? 'Usage stats are off. Your runner couldn’t remove what it already shows; remove it on its Overview page.'
-          : r.removed ? 'Usage stats are off, and your runner no longer shows this computer’s' : 'Usage stats are off'
-        : s.state === 'ok' ? 'Your runner’s Overview page shows this computer’s usage stats' : s.last_error ?? 'Usage stats are on', Boolean(s.enabled && s.state && s.state !== 'ok'));
-    } catch (err) {
-      el.checked = !el.checked;
-      toast(err.message, true);
-    }
-    redrawCloudSync();
+  redrawCloudSync();
+}
+
+/** The AI or the kind of work the list of ratings is narrowed to. */
+async function filterRatings(el, act) {
+  if (!S.allRatings) return;
+  S.allRatings.filter = { ...S.allRatings.filter, [act === 'ratings-filter-kind' ? 'kind' : 'engine']: el.value || null };
+  try {
+    await loadAllRatings();
+  } catch (err) {
+    return toast(err.message, true);
+  }
+  renderPage();
+  $(`[data-action-change="${act}"]`)?.focus();
+}
+
+/** The AI chosen for the chat, there or in Settings. */
+async function pickEngine(el) {
+  try {
+    await useEngine(el.value);
+  } catch (err) {
+    toast(err.message, true);
+  }
+  renderPage();
+  if (S.page !== 'assistant') renderDock();
+}
+
+/** A backup file was chosen: what’s in it, and whether to go on. */
+async function chooseRestore(el) {
+  const file = el.files?.[0];
+  el.value = '';
+  if (!file) return;
+  try {
+    const b = JSON.parse(await file.text());
+    if (b?.format !== 'ai-command-center-backup') throw new Error('That file isn’t a RunFex backup.');
+    S.pendingRestore = b;
+    $('#restore-confirm').innerHTML = `<div class="callout warn restore-box">
+      <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
+      It has ${plural(b.integrations?.length ?? 0, 'tool')}, ${plural(b.tasks?.length ?? 0, 'task')} and ${plural(b.assistant_threads?.length ?? 0, 'conversation')}.
+      They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
+      <div data-preview></div>
+      ${standing.restoreNote(b.standing)}${sending.restoreNote(b.disclosure)}
+      <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
+      <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
+    localBackups.previewFile($('#restore-confirm [data-preview]'), b);
+  } catch (err) {
+    toast(err instanceof SyntaxError ? 'That file isn’t valid JSON.' : err.message, true);
+  }
+}
+
+/** One of the choices on Privacy & data. */
+async function changePrivacy(el) {
+  const k = el.dataset.privacy;
+  const value = k === 'retention_days' ? Number(el.value) : el.checked;
+  if (k === 'retention_days' && value && !(await confirmRetention(value))) {
+    el.value = String(S.privacyInfo?.settings?.retention_days ?? 0);
     return;
   }
-  if (act === 'ratings-filter-engine' || act === 'ratings-filter-kind') {
-    if (!S.allRatings) return;
-    S.allRatings.filter = { ...S.allRatings.filter, [act === 'ratings-filter-kind' ? 'kind' : 'engine']: el.value || null };
-    try {
-      await loadAllRatings();
-    } catch (err) {
-      return toast(err.message, true);
-    }
-    renderPage();
-    $(`[data-action-change="${act}"]`)?.focus();
-    return;
+  try {
+    await api('/api/settings', { method: 'PUT', body: { privacy: { [k]: value } } });
+    toast(k === 'retention_days' ? (value ? `Finished work older than ${value === 365 ? 'a year' : `${value} days`} is now deleted daily` : 'Finished work is kept until you delete it')
+      : k === 'read_sessions' ? (value ? 'Sessions from AI apps are listed again after the next sync' : 'Sessions from AI apps are no longer listed')
+        : value ? 'Sessions are named after their first message from the next sync' : 'Sessions no longer show what you typed');
+    S.privacyInfo = null;
+    await load({ force: true });
+  } catch (err) {
+    if (k !== 'retention_days') el.checked = !el.checked;
+    toast(err.message, true);
   }
-  if (act === 'chat-files') {
-    const picked = [...el.files];
-    el.value = '';
-    return CHAT.add(picked);
+}
+
+/** An automation’s own switch. */
+async function toggleAutomation(el) {
+  try {
+    const a = await api(`/api/automations/${el.dataset.autoToggle}`, { method: 'PATCH', body: { enabled: el.checked } });
+    toast(a.enabled ? `On. Next run ${when(a.next_run_at)}` : 'Paused');
+    await load({ force: true });
+  } catch (err) {
+    el.checked = !el.checked;
+    toast(err.message, true);
   }
-  if (act === 'pick-thread') {
-    if (el.value) openThread(el.value).catch((err) => toast(err.message, true));
-    return;
-  }
-  if (act === 'pick-engine' || act === 'set-engine') {
-    try {
-      await useEngine(el.value);
-    } catch (err) {
-      toast(err.message, true);
-    }
-    renderPage();
-    if (S.page !== 'assistant') renderDock();
-    return;
-  }
-  if (act === 'backup-file') {
-    const file = el.files?.[0];
-    el.value = '';
-    if (!file) return;
-    try {
-      const b = JSON.parse(await file.text());
-      if (b?.format !== 'ai-command-center-backup') throw new Error('That file isn’t a RunFex backup.');
-      S.pendingRestore = b;
-      $('#restore-confirm').innerHTML = `<div class="callout warn restore-box">
-        <b>Restore the backup from ${esc(String(b.exported_at ?? '').slice(0, 10) || 'an unknown date')}?</b>
-        It has ${plural(b.integrations?.length ?? 0, 'tool')}, ${plural(b.tasks?.length ?? 0, 'task')} and ${plural(b.assistant_threads?.length ?? 0, 'conversation')}.
-        They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
-        <div data-preview></div>
-        ${standing.restoreNote(b.standing)}${sending.restoreNote(b.disclosure)}
-        <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
-        <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
-      localBackups.previewFile($('#restore-confirm [data-preview]'), b);
-    } catch (err) {
-      toast(err instanceof SyntaxError ? 'That file isn’t valid JSON.' : err.message, true);
-    }
-    return;
-  }
-  if (el.dataset.privacy) {
-    const k = el.dataset.privacy;
-    const value = k === 'retention_days' ? Number(el.value) : el.checked;
-    if (k === 'retention_days' && value && !(await confirmRetention(value))) {
-      el.value = String(S.privacyInfo?.settings?.retention_days ?? 0);
-      return;
-    }
-    try {
-      await api('/api/settings', { method: 'PUT', body: { privacy: { [k]: value } } });
-      toast(k === 'retention_days' ? (value ? `Finished work older than ${value === 365 ? 'a year' : `${value} days`} is now deleted daily` : 'Finished work is kept until you delete it')
-        : k === 'read_sessions' ? (value ? 'Sessions from AI apps are listed again after the next sync' : 'Sessions from AI apps are no longer listed')
-          : value ? 'Sessions are named after their first message from the next sync' : 'Sessions no longer show what you typed');
-      S.privacyInfo = null;
-      await load({ force: true });
-    } catch (err) {
-      if (k !== 'retention_days') el.checked = !el.checked;
-      toast(err.message, true);
-    }
-    return;
-  }
-  if (el.dataset.autoToggle) {
-    try {
-      const a = await api(`/api/automations/${el.dataset.autoToggle}`, { method: 'PATCH', body: { enabled: el.checked } });
-      toast(a.enabled ? `On. Next run ${when(a.next_run_at)}` : 'Paused');
-      await load({ force: true });
-    } catch (err) {
-      el.checked = !el.checked;
-      toast(err.message, true);
-    }
-    return;
-  }
-  if ('autoEvery' in el.dataset) {
-    syncScheduleFields(el.form);
-    $('#au-found').innerHTML = blanksNote($('#au-prompt').value, el.value, { esc });
-    return;
-  }
+}
+
+/** One of the switches and lists on Settings. */
+async function changeSetting(el) {
   if ('desktopQuiet' in el.dataset) {
     try {
       await api('/api/settings', { method: 'PUT', body: { desktop: { quiet: el.value } } });
@@ -6783,10 +6697,6 @@ async function onChange(e) {
       toast(err.message, true);
     }
     if (S.page === 'settings') renderPage();
-    return;
-  }
-  if ('autoMode' in el.dataset) {
-    $('#au-folder-field').hidden = el.value === 'compare';
     return;
   }
   if ('summaryMode' in el.dataset) {
@@ -6856,6 +6766,95 @@ async function onChange(e) {
     }
   }
 }
+
+async function onChange(e) {
+  const el = e.target;
+  const act = el.dataset.actionChange;
+  if (el.dataset.selectTask != null) return toggleSelected(Number(el.dataset.selectTask));
+  if (el.dataset.taskMore) {
+    TASKS.setFilter(el.dataset.taskMore, el.value);
+    // A date being typed keeps its place in the field; anything else can change which fields there are.
+    redrawTasks({ bar: el.type !== 'date' });
+    return TASKS.sync();
+  }
+  if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
+  if (act === 'toggle-demo') return toggleDemo();
+  if (sending.change(el) || budgets.change(el) || teams.change(el) || home.change(el)) return;
+  if (act === 'cloud-stats') return changeCloudStats(el);
+  if (act === 'ratings-filter-engine' || act === 'ratings-filter-kind') return filterRatings(el, act);
+  if (act === 'chat-files') {
+    const picked = [...el.files];
+    el.value = '';
+    return CHAT.add(picked);
+  }
+  if (act === 'pick-thread') {
+    if (el.value) openThread(el.value).catch((err) => toast(err.message, true));
+    return;
+  }
+  if (act === 'pick-engine' || act === 'set-engine') return pickEngine(el);
+  if (act === 'backup-file') return chooseRestore(el);
+  if (el.dataset.privacy) return changePrivacy(el);
+  if (el.dataset.autoToggle) return toggleAutomation(el);
+  if ('autoEvery' in el.dataset) {
+    syncScheduleFields(el.form);
+    $('#au-found').innerHTML = blanksNote($('#au-prompt').value, el.value, { esc });
+    return;
+  }
+  if ('autoMode' in el.dataset) {
+    $('#au-folder-field').hidden = el.value === 'compare';
+    return;
+  }
+  return changeSetting(el);
+}
+
+// ── The parts of the page ────────────────────────────────────────────────
+// Where a request would go, as you type it (features/routing-preview.js).
+const routing = createRoutePreview({ S, $, esc, api, engineById, engineLogo, lineupStrip: teamStrip });
+// Attached files and "Ask another AI" (features/chat.js).
+const CHAT = chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, renderMsgs, company: (id) => sending.company(id), onFiles: () => sending.redrawFiles() });
+// Usage & Costs, month by month (features/months.js).
+const months = createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortDay, plural, tile, bar, barCls, logo, emptyBlock, focusSpot, saveFile, toast });
+// Statistics over a period you choose (features/statistics.js).
+const statistics = createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, plural, dur, rel, emptyBlock, engineById, logo, focusSpot, saveFile, toast });
+// Every task, a page at a time, for Tasks; and any one task by its ID (features/tasks.js).
+const TASKS = createTasks({ S, api, esc, ICON, plural, redraw: () => redrawTasks() });
+// Diagnostics (features/diagnostics.js).
+const diagnostics = createDiagnostics({ S, esc, ICON, api, toast, renderPage, rel, when, plural, logo });
+// Standing instructions and "New task here" (features/instructions.js).
+const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
+// A project's own settings (features/projects.js).
+const projectSettings = createProjects({ S, esc, ICON, api, toast, load, openPanel, closeModal });
+// What may leave this computer: allowed AIs, local-only mode and the notices (features/disclosure.js).
+const sending = createDisclosure({ S, ICON, esc, api, toast, load, openPanel, closeModal });
+// AI teams: rounds, extra roles and a finished team's summary (features/team.js).
+const teams = createTeam({ S, ICON, esc, api, toast, load, fmtNum, renderPage: () => renderPage() });
+// Limits on what your AIs use (features/budgets.js).
+const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, closeModal, ask: sending.ask, bar, barCls });
+// The window around the pages: Back and Forward, what you viewed last, panel widths, copying (features/shell.js).
+const shell = createShell({ S, esc, ICON, toast, readStore, writeStore, openTask, openProject });
+// Alerts (features/alerts.js).
+const alertsPage = createAlerts({ S, ICON, esc, api, toast, load, renderPage, emptyBlock, plural, rel, when, byDay, rateRow, severityIcon: SEVERITY_ICON, go: goTo, retryTask });
+// Overview: arranging it, what needs you, what just finished and the backups (features/home.js).
+const home = createHome({ S, ICON, esc, api, toast, load, openPanel, renderPage, emptyBlock, taskRow, plural, rel, syncStanding, go: goTo });
+// About RunFex, the policies and the open-source licenses (features/about.js).
+const about = createAbout({ S, esc, ICON, md, api, toast, openPanel });
+// What a task changed in its folder, and Put back (features/changes.js).
+const changes = createChanges({ S, esc, ICON, api, toast, load, plural, fmtNum, rel, when, openTask });
+// Working in a separate copy, and the review of what was changed there (features/review.js).
+const reviews = createReview({
+  S, esc, ICON, api, toast, load, plural, fmtNum, openTask, openPanel, saveFile, diffHtml: changes.diffHtml,
+  modeChanged: (id) => (id === 'tt-way' ? refreshLineup() : id === 'ct-way' ? routing.taskChanged() : null),
+});
+// Updates of RunFex itself (features/updates.js).
+const updates = createUpdates({ S, esc, ICON, api, toast, load, md, rel, fmtBytes, openPanel });
+// Backups on this computer, and the preview before a restore (features/backups.js).
+const localBackups = createBackups({ S, esc, ICON, api, toast, plural, rel, when, fmtBytes, dueIn, restored: afterRestore });
+Object.assign(ACTIONS,
+  routing.actions, CHAT.actions, months.actions, statistics.actions, diagnostics.actions, standing.actions,
+  projectSettings.actions, sending.actions, budgets.actions, shell.actions, alertsPage.actions, home.actions, about.actions,
+  changes.actions, reviews.actions, updates.actions, localBackups.actions,
+);
+Object.assign(FORMS, standing.forms, projectSettings.forms, sending.forms, budgets.forms, localBackups.forms);
 
 // ── Boot ─────────────────────────────────────────────────────────────────
 let wired = false;

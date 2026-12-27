@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { pageSource } from './fixtures/page-source.js';
 
 const read = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const css = read('public/design/foundation.css');
-const app = read('public/app.js');
+const app = pageSource();
 
 /** The colors a block of foundation.css sets, by name. */
 function colors(block) {
