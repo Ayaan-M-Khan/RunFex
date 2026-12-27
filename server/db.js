@@ -29,7 +29,7 @@ if (process.platform !== 'win32') {
 // How the data is stored. Raise it with any change below that rewrites, moves or drops existing data, or adds tables or
 // columns: the first start of that version then keeps an exact copy of the database first (recovery.js). Older versions
 // of the app ignore this number.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 const storedVersion = db.prepare('PRAGMA user_version').get().user_version;
 if (storedVersion < SCHEMA_VERSION && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tasks'").get()) {
   try {
@@ -243,7 +243,15 @@ addColumns('task_changes', [['before_hash', 'TEXT']]);
 //   sessions: when it started and was last used, the browser it's in, how you signed in, and "keep me signed in".
 addColumns('users', [['google_sub', 'TEXT'], ['google_email', 'TEXT'], ['totp_secret_enc', 'TEXT'], ['totp_last_step', 'INTEGER'], ['recovery_hashes', 'TEXT'], ['password_changed_at', 'TEXT']]);
 addColumns('sessions', [['created_at', 'INTEGER'], ['last_seen', 'INTEGER'], ['user_agent', 'TEXT'], ['method', 'TEXT'], ['persistent', 'INTEGER']]);
+//   users, since schema 2: who issued the Google identity (always Google), the name to show, your last sign-in, and your
+//   Google picture: its address, and (only if you asked for it) the picture itself. An account made with Google and no
+//   password has 'none' for pass_hash, which no password matches (auth.js).
+//   sessions.confirmed_at: when you last proved with Google that it's you.
+addColumns('users', [['google_iss', 'TEXT'], ['display_name', 'TEXT'], ['last_sign_in_at', 'TEXT'], ['google_picture', 'TEXT'], ['avatar', 'TEXT']]);
+addColumns('sessions', [['confirmed_at', 'INTEGER']]);
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google ON users(google_sub) WHERE google_sub IS NOT NULL');
+// Links made before schema 2, or by an older version since, are Google's too.
+db.prepare("UPDATE users SET google_iss = 'https://accounts.google.com' WHERE google_sub IS NOT NULL AND google_iss IS NULL").run();
 // Sessions from before 0.10 had no "keep me signed in" choice; they were 30-day sessions.
 db.prepare('UPDATE sessions SET persistent = 1 WHERE persistent IS NULL').run();
 db.prepare("UPDATE integrations SET name = 'Assistant (built in)' WHERE adapter = 'claude-assistant' AND name = 'Claude assistant'").run();

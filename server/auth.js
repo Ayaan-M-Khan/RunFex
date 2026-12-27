@@ -7,6 +7,8 @@
  * - Ten tries per address per 15 minutes; twenty wrong passwords lock the account for 15 minutes from everywhere.
  * - Session cookies are HttpOnly, SameSite=Strict, and Secure over HTTPS. Without "keep me signed in", a session
  *   ends when the app closes or after 12 hours without use; with it, after 30 days.
+ * - An account made with Google can go without a password. Whatever asks others for their password then asks for a fresh
+ *   Google sign-in instead, and Google can't be unlinked until there is a password.
  * - Each new sign-in raises a "New sign-in" alert, and you can see and end your sessions.
  */
 import crypto from 'node:crypto';
@@ -18,7 +20,7 @@ import { noteNewInstall } from './disclosure.js';
 import { APP_VERSION } from './version.js';
 import { findRecovery, newRecoveryCodes, newSecret, otpauthUri, qrSvg, verifyCode } from './totp.js';
 import {
-  cancelGoogleFlow, callbackPage, endGoogleFlows, finishGoogleFlow, googleStatus, pollGoogleFlow, removeGoogleClient, saveGoogleClient, startGoogleFlow,
+  cancelGoogleFlow, callbackPage, endGoogleFlows, fetchGooglePicture, finishGoogleFlow, GOOGLE_ISSUER, googleFlowUrl, googleRegistration, googleStatus, pollGoogleFlow, removeGoogleClient, saveGoogleClient, startGoogleFlow,
 } from './google-auth.js';
 
 const scrypt = promisify(crypto.scrypt);
@@ -47,6 +49,13 @@ function parseHash(stored) {
   if (!salt || !hash || !Number.isInteger(Math.log2(N)) || N < OLD_COST || N > COST) return null;
   return { N, salt, hash };
 }
+
+/** An account made with Google may have no password: this in place of a hash, which nothing you type matches. */
+const NO_PASSWORD = 'none';
+const hasPassword = (u) => parseHash(u?.pass_hash) !== null;
+
+/** The account here was made with Google and has no password, so the sign-in page doesn't ask for one. */
+const googleOnly = () => Boolean(db.prepare('SELECT 1 FROM users WHERE pass_hash = ?').get(NO_PASSWORD));
 
 /** True when a stored hash is below today's cost, so the next sign-in should redo it. */
 export const needsRehash = (stored) => (parseHash(stored)?.N ?? 0) < COST;
@@ -140,9 +149,13 @@ export function deviceOf(ua = '') {
 export function startSession(req, res, userId, { method = 'password', remember = false } = {}) {
   const token = randomToken();
   const now = Date.now();
+  // Signing in always makes a new session; one this browser already had ends.
+  const old = tokenOf(req);
+  if (old) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(old));
   db.prepare('INSERT INTO sessions(token_hash, user_id, expires_at, created_at, last_seen, user_agent, method, persistent) VALUES(?, ?, ?, ?, ?, ?, ?, ?)').run(
     sha256(token), userId, now + (remember ? LONG_DAYS * 86_400_000 : SHORT_HOURS * 3_600_000), now, now, String(req.get('user-agent') ?? '').slice(0, 300), method, remember ? 1 : 0,
   );
+  db.prepare('UPDATE users SET last_sign_in_at = ? WHERE id = ?').run(nowIso(), userId);
   // Without "keep me signed in", the cookie lasts until the app or browser closes.
   setCookie(req, res, token, remember ? LONG_DAYS * 86_400 : null);
   const where = deviceOf(req.get('user-agent'));
@@ -155,7 +168,7 @@ export function currentUser(req) {
   const token = tokenOf(req);
   if (!token) return null;
   const hash = sha256(token);
-  const row = db.prepare('SELECT u.id, u.username, s.expires_at, s.last_seen, s.persistent, s.method, s.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?').get(hash);
+  const row = db.prepare('SELECT u.id, u.username, u.display_name, s.expires_at, s.last_seen, s.persistent, s.method, s.created_at, s.confirmed_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?').get(hash);
   const now = Date.now();
   if (!row || row.expires_at < now) return null;
   // Short sessions stay alive while you use them; record use at most once a minute.
@@ -163,7 +176,7 @@ export function currentUser(req) {
     const expires = row.persistent ? row.expires_at : now + SHORT_HOURS * 3_600_000;
     db.prepare('UPDATE sessions SET last_seen = ?, expires_at = ? WHERE token_hash = ?').run(now, expires, hash);
   }
-  return { id: row.id, username: row.username, session: hash, method: row.method ?? 'password', started: row.created_at ?? 0 };
+  return { id: row.id, username: row.username, display_name: row.display_name ?? null, session: hash, method: row.method ?? 'password', started: row.created_at ?? 0, confirmed: row.confirmed_at ?? 0 };
 }
 
 export function requireAuth(req, res, next) {
@@ -188,11 +201,12 @@ function sweep(now) {
   swept = now;
   for (const m of [attempts, failures]) for (const [k, times] of m) if (!times.some((t) => now - t < WINDOW)) m.delete(k);
 }
-function throttle(key, max = 10) {
+function throttle(key, max = 10, { count = true } = {}) {
   const now = Date.now();
   sweep(now);
   const recent = (attempts.get(key) ?? []).filter((t) => now - t < WINDOW);
   if (recent.length >= max) throw new HttpError(429, 'Too many sign-in attempts. Wait 15 minutes, then try again.');
+  if (!count) return;
   recent.push(now);
   attempts.set(key, recent);
 }
@@ -254,19 +268,27 @@ function newChallenge(userId, remember, via) {
   return token;
 }
 
+const RECENT_MS = 10 * 60_000;
 /** Signed in with Google (and its second factor, when that's on) in the last 10 minutes: may set a forgotten password. */
-const viaGoogleRecently = (user) => ['google', 'google+2fa'].includes(user.method) && Date.now() - user.started < 10 * 60_000;
+const viaGoogleRecently = (user) => ['google', 'google+2fa'].includes(user.method) && Date.now() - user.started < RECENT_MS && Boolean(userRow(user.id)?.google_sub);
+/** For an account without a password: signed in, or confirmed it's them, with Google in the last 10 minutes. */
+const confirmedRecently = (user) => viaGoogleRecently(user) || Date.now() - user.confirmed < RECENT_MS;
 
 /** For other routes that ask for your password again: throttled, and wrong ones count toward the lockout. */
-export async function confirmPassword(userId, password) {
-  const u = userRow(userId);
+export async function confirmPassword(user, password) {
+  const u = userRow(user.id);
   if (!u) throw new HttpError(403, 'That password isn’t right.');
-  await requirePassword(u, password);
+  await requirePassword(u, password, user);
 }
 
-async function requirePassword(user, password) {
+/** `session` is the signed-in user (req.user): an account without a password proves itself with a recent Google sign-in. */
+async function requirePassword(user, password, session) {
   throttle(`confirm:${user.id}`);
   if (lockedOut(user.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
+  if (!hasPassword(user)) {
+    if (confirmedRecently(session)) return;
+    throw new HttpError(403, 'Confirm it’s you with Google first. Your account has no password.');
+  }
   if (typeof password !== 'string' || !(await verifyPassword(password, user.pass_hash))) {
     failed(user.id);
     throw new HttpError(403, 'That password isn’t right.');
@@ -274,28 +296,73 @@ async function requirePassword(user, password) {
   if (!sameCredentials(user)) throw new HttpError(409, 'Your sign-in settings just changed. Try again.');
 }
 
+/** Wrong setup codes are throttled; without the right one, nobody can make the account. */
+function requireSetupCode(req, code) {
+  if (userCount() > 0) throw new HttpError(409, 'An account already exists. Sign in instead.');
+  const key = `setup:${req.ip}`;
+  throttle(key, 10, { count: false });
+  if (setupCode && safeEqual(code ?? '', setupCode)) return;
+  throttle(key);
+  throw new HttpError(403, 'That setup code is wrong. Copy it from the server console.');
+}
+
+/**
+ * Makes the one account, in a single statement that does nothing if there is one by now: two requests at once, one with
+ * a password and one with Google, can't both succeed.
+ */
+function createAccount({ username, passHash, displayName = null, google = null }) {
+  const at = nowIso();
+  const made = setupCode && db.prepare(`INSERT INTO users(username, pass_hash, created_at, password_changed_at, display_name, google_iss, google_sub, google_email, google_picture)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)`).run(username, passHash, at, passHash === NO_PASSWORD ? null : at, displayName, google ? GOOGLE_ISSUER : null, google?.sub ?? null, google?.email ?? null, google?.picture ?? null);
+  if (!made?.changes) throw new HttpError(409, 'An account already exists. Sign in instead.');
+  setupCode = null;
+  noteNewInstall(); // nothing goes to an AI by itself before you've seen what's sent
+  return Number(made.lastInsertRowid);
+}
+
+/** The name shown in RunFex, cleaned of control characters and anything that reorders text. Null when there's none. */
+export function cleanDisplayName(v) {
+  if (v == null) return null;
+  if (typeof v !== 'string') throw new HttpError(400, 'Your name must be text.');
+  const s = v.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if ([...s].length > 60) throw new HttpError(400, 'Use at most 60 characters for your name.');
+  return s || null;
+}
+
+/** A username to start from, made from the part of an email before the @. */
+export function usernameFrom(email) {
+  const s = String(email ?? '').split('@')[0].replace(/[^\w.-]/g, '').slice(0, 64);
+  return s.length >= 3 ? s : 'owner';
+}
+
+async function keepGooglePicture(userId, address) {
+  const p = await fetchGooglePicture(address);
+  db.prepare('UPDATE users SET avatar = ? WHERE id = ? AND google_picture = ?').run(`${p.type};${p.data}`, userId, address);
+}
+
 // ── Public routes: status, setup, sign-in, Google ────────────────────────────────────────────────────────────────
 export function authRoutes(app) {
+  /** What the page needs to ask for a password, or for Google instead, and to show your picture. */
+  const signsInWith = (u, session) => ({ has_password: hasPassword(u), confirmed: !hasPassword(u) && confirmedRecently(session), picture: Boolean(u.avatar) });
   app.get('/api/auth/status', (req, res) => {
     const g = googleStatus();
-    res.json({ setupRequired: userCount() === 0, user: currentUser(req) ? { username: currentUser(req).username } : null, google: g.configured && g.linked, version: APP_VERSION });
+    const user = currentUser(req);
+    const setup = userCount() === 0;
+    res.json({
+      setupRequired: setup, user: user && { username: user.username, display_name: user.display_name, ...signsInWith(userRow(user.id), user) }, version: APP_VERSION,
+      // Continue with Google is offered on the first run, then only to an account that has linked one.
+      google: g.configured && (setup || g.linked), google_reason: g.reason, google_only: googleOnly(), desktop: Boolean(globalThis.accDesktop),
+    });
   });
 
   app.post('/api/auth/setup', async (req, res) => {
-    if (userCount() > 0) throw new HttpError(409, 'An account already exists. Sign in instead.');
-    throttle(`setup:${req.ip}`);
     const { username, password, setupCode: code, remember } = req.body ?? {};
-    if (!setupCode || !safeEqual(code ?? '', setupCode)) throw new HttpError(403, 'That setup code is wrong. Copy it from the server console.');
+    requireSetupCode(req, code);
     validateUsername(username);
     const problem = passwordProblem(password, username.trim());
     if (problem) throw new HttpError(400, problem);
-    const passHash = await hashPassword(password);
-    // Checked again after hashing: two setup requests at once would otherwise both pass the check above.
-    if (userCount() > 0 || !setupCode) throw new HttpError(409, 'An account already exists. Sign in instead.');
-    const { lastInsertRowid } = db.prepare('INSERT INTO users(username, pass_hash, created_at, password_changed_at) VALUES(?, ?, ?, ?)').run(username.trim(), passHash, nowIso(), nowIso());
-    setupCode = null;
-    noteNewInstall(); // nothing goes to an AI by itself before you've seen what's sent
-    startSession(req, res, Number(lastInsertRowid), { remember: Boolean(remember) });
+    const id = createAccount({ username: username.trim(), passHash: await hashPassword(password) });
+    startSession(req, res, id, { remember: Boolean(remember) });
     res.json({ ok: true });
   });
 
@@ -306,7 +373,7 @@ export function authRoutes(app) {
     // Wrong passwords count against a username that doesn't exist too, so being locked out doesn't show that one does.
     const who = row?.id ?? (typeof username === 'string' && username.trim() ? `name:${username.trim().toLowerCase().slice(0, 64)}` : null);
     if (who && lockedOut(who)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
-    const ok = typeof password === 'string' && (await verifyPassword(password, row?.pass_hash ?? (await dummy()))) && Boolean(row);
+    const ok = typeof password === 'string' && (await verifyPassword(password, hasPassword(row) ? row.pass_hash : await dummy())) && hasPassword(row);
     if (!ok) {
       failed(who);
       throw new HttpError(401, 'Username or password is incorrect.');
@@ -360,12 +427,43 @@ export function authRoutes(app) {
   });
 
   // Google: start from the sign-in page, finish in the browser, collect the session in the window that started it.
-  app.post('/api/auth/google/start', (req, res) => {
+  // On the first run it makes the account instead of signing in, which needs the setup code like any other way.
+  app.post('/api/auth/google/start', async (req, res) => {
     throttle(`google:${req.ip}`, 20);
-    sendGoogleFlow(req, res, startGoogleFlow(req, { purpose: 'login', remember: Boolean(req.body?.remember) }));
+    const first = userCount() === 0;
+    if (first) requireSetupCode(req, req.body?.setupCode);
+    sendGoogleFlow(req, res, await startGoogleFlow(req, { purpose: first ? 'register' : 'login', remember: Boolean(req.body?.remember) }));
+  });
+  /** The desktop app opens Google's page in your default browser. `opened: false` when Windows couldn't. */
+  app.post('/api/auth/google/open', async (req, res) => {
+    const url = googleFlowUrl(req.body?.flow);
+    if (!url || typeof globalThis.accOpenSignIn !== 'function') throw new HttpError(400, 'That sign-in has ended. Start again.');
+    res.json({ opened: await globalThis.accOpenSignIn(url).then(() => true, () => false) });
+  });
+  /** Finishes a first run with Google: the identity Google confirmed, a name, and a password if you want one. */
+  app.post('/api/auth/google/register', async (req, res) => {
+    throttle(`register:${req.ip}`, 30);
+    const { flow, username, password, display_name: name, use_picture: usePicture, remember } = req.body ?? {};
+    const who = googleRegistration(flow);
+    if (!who) throw new HttpError(401, 'That took too long. Continue with Google again.');
+    const user = typeof username === 'string' && username.trim() ? username.trim() : usernameFrom(who.email);
+    validateUsername(user);
+    const displayName = cleanDisplayName(name);
+    let passHash = NO_PASSWORD;
+    if (password) {
+      const problem = passwordProblem(password, user);
+      if (problem) throw new HttpError(400, problem);
+      passHash = await hashPassword(password);
+    }
+    if (!googleRegistration(flow)) throw new HttpError(401, 'That took too long. Continue with Google again.');
+    const id = createAccount({ username: user, passHash, displayName, google: who });
+    endGoogleFlows();
+    startSession(req, res, id, { method: 'google', remember: Boolean(remember) });
+    if (usePicture === true && who.picture) await keepGooglePicture(id, who.picture).catch(() => {}); // it can be added later
+    res.json({ ok: true });
   });
   app.get('/api/auth/google/callback', async (req, res) => {
-    const out = await finishGoogleFlow({ state: req.query.state, code: req.query.code, error: req.query.error, browser: parseCookies(req.headers.cookie)[FLOW_COOKIE] });
+    const out = await finishGoogleFlow({ state: req.query.state, code: req.query.code, error: req.query.error, iss: req.query.iss, browser: parseCookies(req.headers.cookie)[FLOW_COOKIE] });
     res.status(out.ok ? 200 : 400).type('html').send(callbackPage(out));
   });
   app.post('/api/auth/google/poll', (req, res) => {
@@ -376,7 +474,8 @@ export function authRoutes(app) {
       startSession(req, res, r.userId, { method: 'google', remember: r.remember });
       return res.json({ status: 'done' });
     }
-    if (r.status === 'done') return res.json({ status: 'linked', email: r.email });
+    if (r.status === 'done' && r.purpose === 'register') return res.json({ status: 'register', email: r.email, name: r.name, picture: r.picture, username: usernameFrom(r.email) });
+    if (r.status === 'done') return res.json({ status: r.purpose === 'confirm' ? 'confirmed' : 'linked', email: r.email });
     res.json({ status: r.status, error: r.error });
   });
   app.post('/api/auth/google/cancel', (req, res) => {
@@ -392,8 +491,14 @@ export function securityRoutes(app) {
     const sessions = db.prepare('SELECT token_hash, created_at, last_seen, user_agent, method, persistent, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen DESC').all(u.id, Date.now());
     res.json({
       username: u.username,
+      display_name: u.display_name,
+      created_at: u.created_at,
+      last_sign_in_at: u.last_sign_in_at,
+      has_password: hasPassword(u),
+      confirmed: !hasPassword(u) && confirmedRecently(req.user), // without a password: Google said it's you just now
+      picture: { shown: Boolean(u.avatar), available: Boolean(u.google_picture) },
       can_reset_without_password: viaGoogleRecently(req.user),
-      password_changed_at: u.password_changed_at ?? u.created_at,
+      password_changed_at: hasPassword(u) ? u.password_changed_at ?? u.created_at : null,
       two_factor: Boolean(u.totp_secret_enc),
       recovery_left: u.totp_secret_enc ? JSON.parse(u.recovery_hashes ?? '[]').length : null,
       google: googleStatus(u.id),
@@ -416,7 +521,7 @@ export function securityRoutes(app) {
     const { current, next } = req.body ?? {};
     // A forgotten password: right after signing in with your linked Google account, you can set a new one without it.
     const viaGoogle = viaGoogleRecently(req.user) && !current;
-    if (!viaGoogle) await requirePassword(u, current);
+    if (!viaGoogle) await requirePassword(u, current, req.user);
     const problem = passwordProblem(next, u.username);
     if (problem) throw new HttpError(400, problem);
     if (await verifyPassword(next, u.pass_hash)) throw new HttpError(400, 'Choose a password you haven’t used here.');
@@ -426,7 +531,7 @@ export function securityRoutes(app) {
     endGoogleFlows();
     // Everyone else signed in with the old password is signed out.
     const ended = db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?').run(u.id, req.user.session).changes;
-    notify({ kind: 'security', severity: 'info', title: 'Password changed', body: ended ? `${ended} other session${ended === 1 ? ' was' : 's were'} signed out.` : 'Your other sessions, if any, were signed out.', dedupe: `pw:${Date.now()}` });
+    notify({ kind: 'security', severity: 'info', title: hasPassword(u) ? 'Password changed' : 'You added a password', body: ended ? `${ended} other session${ended === 1 ? ' was' : 's were'} signed out.` : 'Your other sessions, if any, were signed out.', dedupe: `pw:${Date.now()}` });
     res.json({ ok: true, signed_out: Number(ended) });
   });
 
@@ -435,6 +540,12 @@ export function securityRoutes(app) {
     if (!/^[0-9a-f]{16}$/.test(id)) throw new HttpError(400, 'Unknown session.');
     if (req.user.session.startsWith(id)) throw new HttpError(400, 'To end this session, sign out.');
     const r = db.prepare('DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, 16) = ?').run(req.user.id, id);
+    res.json({ ok: true, ended: Number(r.changes) });
+  });
+  app.post('/api/security/sessions/end-all', (req, res) => {
+    const r = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(req.user.id);
+    endGoogleFlows();
+    setCookie(req, res, '', 0);
     res.json({ ok: true, ended: Number(r.changes) });
   });
   app.post('/api/security/sessions/end-others', (req, res) => {
@@ -456,7 +567,7 @@ export function securityRoutes(app) {
     const u = userRow(req.user.id);
     const p = pendingTotp.get(u.id);
     if (!p || Date.now() - p.created > 15 * 60_000) throw new HttpError(400, 'Start again: the setup expired.');
-    await requirePassword(u, req.body?.password);
+    await requirePassword(u, req.body?.password, req.user);
     const step = verifyCode(p.secret, req.body?.code);
     if (step == null) throw new HttpError(400, 'That code doesn’t match. Check the time on your phone, and use the newest code.');
     const { codes, hashes } = newRecoveryCodes();
@@ -469,7 +580,7 @@ export function securityRoutes(app) {
     throttle(`2fa:${req.user.id}`);
     const u = userRow(req.user.id);
     if (!u.totp_secret_enc) throw new HttpError(400, 'Two-step verification is already off.');
-    await requirePassword(u, req.body?.password);
+    await requirePassword(u, req.body?.password, req.user);
     if (!checkSecondFactor(userRow(u.id), req.body?.code)) throw new HttpError(400, 'That code isn’t right.');
     db.prepare('UPDATE users SET totp_secret_enc = NULL, totp_last_step = NULL, recovery_hashes = NULL WHERE id = ?').run(u.id);
     notify({ kind: 'security', severity: 'warn', title: 'Two-step verification is off', body: 'Signing in now needs only your password.', dedupe: `2fa-off:${Date.now()}` });
@@ -479,7 +590,7 @@ export function securityRoutes(app) {
     throttle(`2fa:${req.user.id}`);
     const u = userRow(req.user.id);
     if (!u.totp_secret_enc) throw new HttpError(400, 'Turn on two-step verification first.');
-    await requirePassword(u, req.body?.password);
+    await requirePassword(u, req.body?.password, req.user);
     // New codes can turn two-step verification off, so making them needs the second step too.
     if (!checkSecondFactor(userRow(u.id), req.body?.code)) {
       failed(u.id);
@@ -493,11 +604,17 @@ export function securityRoutes(app) {
 
   // Sign in with Google: your OAuth client, then linking your Google account.
   // Both need your password: the client decides which Google sign-in this app trusts.
+  // Without a password, Google is the only way in: the client can't change until there is one, so a mistake in it can't
+  // lock you out.
+  const needsPasswordFirst = (u, what) => {
+    if (!hasPassword(u)) throw new HttpError(400, `Set a password first. ${what}, and without a password Google is your only way in.`);
+  };
   app.put('/api/security/google-client', async (req, res) => {
     throttle(`gclient:${req.user.id}`);
     const u = userRow(req.user.id);
     if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
-    await requirePassword(u, req.body?.password);
+    await requirePassword(u, req.body?.password, req.user);
+    needsPasswordFirst(u, 'This changes how Google sign-in works');
     saveGoogleClient(req.body ?? {});
     endGoogleFlows();
     res.json(googleStatus(req.user.id));
@@ -506,7 +623,8 @@ export function securityRoutes(app) {
     throttle(`gclient:${req.user.id}`);
     const u = userRow(req.user.id);
     if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
-    await requirePassword(u, req.body?.password);
+    await requirePassword(u, req.body?.password, req.user);
+    needsPasswordFirst(u, 'This changes how Google sign-in works');
     removeGoogleClient();
     endGoogleFlows();
     res.json(googleStatus(req.user.id));
@@ -516,15 +634,53 @@ export function securityRoutes(app) {
     throttle(`glink:${req.user.id}`);
     const u = userRow(req.user.id);
     if (lockedOut(u.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
-    await requirePassword(u, req.body?.password);
-    sendGoogleFlow(req, res, startGoogleFlow(req, { purpose: 'link', userId: u.id }));
+    await requirePassword(u, req.body?.password, req.user);
+    sendGoogleFlow(req, res, await startGoogleFlow(req, { purpose: 'link', userId: u.id, session: req.user.session }));
+  });
+  /** An account without a password proves it's you with the linked Google account. Lasts 10 minutes, for this session. */
+  app.post('/api/security/google/confirm', async (req, res) => {
+    throttle(`gconfirm:${req.user.id}`);
+    if (hasPassword(userRow(req.user.id))) throw new HttpError(400, 'Use your password to confirm it’s you.');
+    sendGoogleFlow(req, res, await startGoogleFlow(req, { purpose: 'confirm', userId: req.user.id, session: req.user.session, hint: userRow(req.user.id).google_email }));
   });
   app.post('/api/security/google/unlink', async (req, res) => {
     const u = userRow(req.user.id);
-    await requirePassword(u, req.body?.password);
-    db.prepare('UPDATE users SET google_sub = NULL, google_email = NULL WHERE id = ?').run(u.id);
+    needsPasswordFirst(u, 'This removes Google sign-in');
+    await requirePassword(u, req.body?.password, req.user);
+    db.prepare('UPDATE users SET google_iss = NULL, google_sub = NULL, google_email = NULL, google_picture = NULL, avatar = NULL WHERE id = ?').run(u.id);
+    db.prepare("DELETE FROM sessions WHERE user_id = ? AND method LIKE 'google%' AND token_hash != ?").run(u.id, req.user.session);
     endGoogleFlows();
+    notify({ kind: 'security', severity: 'info', title: 'Your Google account was unlinked', body: 'It can no longer sign in to RunFex here, and other sessions it opened were signed out.', dedupe: `gunlink:${Date.now()}` });
     res.json(googleStatus(u.id));
   });
-}
 
+  // ── Your account: the name and picture shown here, and a copy of what's kept about it ──
+  app.put('/api/account', (req, res) => {
+    db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(cleanDisplayName(req.body?.display_name), req.user.id);
+    res.json({ ok: true, display_name: userRow(req.user.id).display_name });
+  });
+  app.get('/api/account/picture', (req, res) => {
+    const m = /^(image\/(?:jpeg|png|webp));(.+)$/s.exec(userRow(req.user.id).avatar ?? '');
+    if (!m) throw new HttpError(404, 'There’s no picture.');
+    res.type(m[1]).send(Buffer.from(m[2], 'base64'));
+  });
+  /** Your Google picture, downloaded once and kept here, or removed. Only when you ask. */
+  app.put('/api/account/picture', async (req, res) => {
+    throttle(`picture:${req.user.id}`, 20);
+    if (req.body?.use === true) await keepGooglePicture(req.user.id, userRow(req.user.id).google_picture);
+    else db.prepare('UPDATE users SET avatar = NULL WHERE id = ?').run(req.user.id);
+    res.json({ ok: true });
+  });
+  app.post('/api/account/export', async (req, res) => {
+    const u = userRow(req.user.id);
+    await requirePassword(u, req.body?.password, req.user);
+    const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+    res.json({
+      format: 'runfex-account', exported_at: nowIso(), username: u.username, display_name: u.display_name, created_at: u.created_at, last_sign_in_at: u.last_sign_in_at,
+      password: hasPassword(u) ? { set: true, changed_at: u.password_changed_at } : { set: false },
+      two_step_verification: Boolean(u.totp_secret_enc),
+      google: u.google_sub ? { issuer: u.google_iss, account_id: u.google_sub, email: u.google_email, picture_address: u.google_picture, picture_kept: Boolean(u.avatar) } : null,
+      sessions: db.prepare('SELECT * FROM sessions WHERE user_id = ?').all(u.id).map((t) => ({ device: deviceOf(t.user_agent), method: t.method, started_at: iso(t.created_at), last_seen_at: iso(t.last_seen), expires_at: iso(t.expires_at) })),
+    });
+  });
+}
