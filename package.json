@@ -21,7 +21,8 @@
     "licenses:generate": "node scripts/licenses/generate.mjs",
     "licenses:check": "node scripts/licenses/generate.mjs --check",
     "licenses:verify-package": "node scripts/licenses/verify-package.mjs",
-    "google:client": "node --env-file-if-exists=.env scripts/google-client.mjs"
+    "google:client": "node --env-file-if-exists=.env scripts/google-client.mjs",
+    "site": "node scripts/build-site.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",

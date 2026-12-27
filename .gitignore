@@ -9,3 +9,4 @@ tmp-dev/
 !.env.example
 server/google-client.json
 client_secret*.json
+dist-site/
