@@ -56,8 +56,11 @@ use it in place of advice from a qualified person.
 
 RunFex is free. Providers may charge you, or count runs against your plan. Ask
 all, AI teams, automations, retries and the daily summary each use more. Figures
-in RunFex come from what tools report and can be late or missing. Budgets and
-ceilings give warnings and can pause automations; **they aren't spending caps**.
+in RunFex come from what tools report and can be late or missing. Budgets, limits
+and ceilings can warn you, ask first, pause automations or skip an AI team's later
+steps; **they aren't spending caps**. A limit is checked before a task starts and
+between an AI team's steps, so work under way can pass it, and it can't count
+what an AI doesn't report.
 Set hard limits with the provider. Your bill is what the provider says it is.
 
 ## Automated runs

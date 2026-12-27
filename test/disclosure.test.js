@@ -633,3 +633,19 @@ test('diagnostics: an AI your settings hold back isn’t called available, and i
   await assert.rejects(runDiagnostics('claude-api'), { message: LOCAL_ONLY });
   assert.equal(p('claude-api').state, 'unknown', 'not “Key not accepted”');
 });
+
+test('the question before several AIs names the team for the way of working you chose', async (t) => {
+  const had = globalThis.document;
+  globalThis.document = { addEventListener() {} };
+  t.after(() => { globalThis.document = had; });
+  const { createDisclosure } = await import('../public/features/disclosure.js');
+  const asked = [];
+  const S = { data: { disclosure: { seen: true, confirm_many: true, companies: {} }, engines: [], automations: [{ id: 3, mode: 'team', folder: '/p', prompt: 'x', isolation: 'review' }], tasks: [{ id: 4, kind: 'team', folder: '/p', description: 'x', isolation: null }] } };
+  const page = createDisclosure({ S, esc: String, ICON: {}, api: async (url) => (asked.push(new URL(url, 'http://x').searchParams.get('isolation')), { lineup: { builder: { id: 'codex' } } }) });
+  await page.before('/api/team-tasks', { goal: 'x', folder: '/p', isolation: 'review' });
+  await page.before('/api/team-tasks', { goal: 'x', folder: '/p', isolation: null });
+  await page.before('/api/team-tasks', { goal: 'x', folder: '/p' });
+  await page.before('/api/automations/3/run', {});
+  await page.before('/api/tasks/4/retry', {});
+  assert.deepEqual(asked, ['review', '', null, 'review', ''], '"" is directly in the folder; left out is the project’s usual way');
+});

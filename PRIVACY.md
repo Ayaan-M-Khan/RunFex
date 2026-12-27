@@ -40,7 +40,12 @@ RunFex keeps these in its own folder (`%APPDATA%\RunFex` on Windows):
   out;
 - names and token counts of sessions from AI apps on this computer, read from
   their logs. You can turn session listing off;
-- usage, spending, alerts, activity and settings;
+- usage, spending, alerts, activity and settings, including settings and limits
+  you give a project;
+- for each task RunFex starts, a count of AI runs and the tokens they reported,
+  with the folder and time, to measure against your limits;
+- in the window's own storage, the names of the last 12 tasks and projects you
+  viewed;
 - backups you make or schedule on this computer, and **recovery points**: exact
   copies of the whole database, made before a restore and before some updates.
 
@@ -55,7 +60,11 @@ sends the AI your request and what goes with it: earlier messages, attached
 files, standing instructions, and dashboard details the AI looks up, such as
 tool names, how each is signed in (not whose account), tasks and their results, usage and spending. If you give a task a
 folder, the AI can read files there and send their contents to its provider.
-**Ask all** and **AI team** send your request to several providers. On
+**Ask all** and **AI team** send your request to several providers. In an AI
+team each AI also gets what the others wrote, and the reviewer gets the changes
+made in the folder, up to about 40,000 characters. RunFex leaves out the contents
+of files whose names suggest secrets and blanks values that look like keys, but it
+can miss some. On
 **Automatic**, RunFex chooses which connected provider gets it. GitHub Copilot
 and Cursor pass it on to the company whose model they use.
 
@@ -121,6 +130,10 @@ Finished work stays until you delete it, unless you choose a limit (30, 90, 180
 or 365 days) in Privacy & data. Pinned items and daily usage totals stay either
 way. RunFex keeps the 50 conversations you used last, plus pinned ones. Copies
 kept for undo go after 30 days.
+
+**Counts for limits** are kept for 62 days, also after you delete the task, and
+older ones go when you next start a task. They hold no names, prompts or results.
+What you viewed last is forgotten when you sign out, restore or erase.
 
 **A separate copy** stays until you have decided on every change in it, however
 long that takes, and keeps its task too. After that it goes within about a day.
