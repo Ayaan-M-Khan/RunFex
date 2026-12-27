@@ -129,7 +129,8 @@ Business accounts are often covered by a separate agreement with the provider.
 Finished work stays until you delete it, unless you choose a limit (30, 90, 180
 or 365 days) in Privacy & data. Pinned items and daily usage totals stay either
 way. RunFex keeps the 50 conversations you used last, plus pinned ones. Copies
-kept for undo go after 30 days.
+kept for undo go 30 days after the task finished, or after you last accepted some
+of its changes in a review.
 
 **Counts for limits** are kept for 62 days, also after you delete the task, and
 older ones go when you next start a task. They hold no names, prompts or results.
