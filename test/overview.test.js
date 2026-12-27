@@ -188,3 +188,10 @@ test('every move changes what you see, and the ends stop', () => {
   const up = moved(l, 'recent', -1).map((s) => s.id);
   assert.ok(up.indexOf('recent') < up.indexOf('attention'), 'past the hidden one, to the next it can be seen to pass');
 });
+
+test('the count of connected tools leaves out the built-in assistant', () => {
+  const s = buildState();
+  const builtin = s.tools.filter((t) => t.kind === 'builtin' && t.enabled !== false).length;
+  assert.ok(builtin >= 1);
+  assert.equal(s.stats.connected, s.tools.filter((t) => t.enabled !== false).length - builtin);
+});

@@ -1,6 +1,6 @@
 /**
  * Test stand-in for the Claude Code CLI that works on files: the task's instructions hold a line
- *   OPS:{"write":{"a.txt":"…"},"delete":["b.txt"],"wait":"/path/to/file","fail":"message"}
+ *   OPS:{"write":{"a.txt":"…"},"rename":{"A.txt":"a.txt"},"delete":["b.txt"],"wait":"/path/to/file","fail":"message"}
  * and it does that in the folder it runs in, as its edits would, when it was allowed to edit. `wait`: it goes on once
  * that file exists.
  */
@@ -29,6 +29,7 @@ if (args.includes('acceptEdits')) {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
     fs.writeFileSync(file, text);
   }
+  for (const [from, to] of Object.entries(ops.rename ?? {})) fs.renameSync(from, to);
   for (const file of ops.delete ?? []) fs.rmSync(file, { recursive: true });
 }
 if (ops.hang) await new Promise((r) => setTimeout(r, 60_000));

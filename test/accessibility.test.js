@@ -64,3 +64,9 @@ test('a question on top of a form has the keyboard to itself, so Escape keeps wh
   assert.ok(keys.length > 1 && keys.indexOf("$('dialog[open]')") < keys.indexOf('closeModal()'));
   assert.match(read('public/features/disclosure.js'), /if \(e\.key === 'Tab'\) keepTabIn\(box, e\)/);
 });
+
+test('a list keeps its arrow while it’s pointed at or has focus', () => {
+  // "background" in a rule that outranks select.input takes away the arrow drawn as its background.
+  for (const [, rule] of css.matchAll(/^\s*\.input:(?:hover|focus) \{([^}]*)\}/gm)) assert.doesNotMatch(rule, /background:/);
+  assert.doesNotMatch(read('public/styles.css'), /\.input:(?:hover|focus) \{[^}]*background:/);
+});

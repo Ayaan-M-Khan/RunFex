@@ -110,8 +110,7 @@ test('after a restore, a follow-up to an assistant task can still be run again',
 test('a file the AI renamed only in upper and lower case isn’t lost when its new name is accepted first, as Windows sees names', async (t) => {
   const logo = Buffer.from([0, 1, 2, 3, 0]);
   const d = folder({ 'Logo.png': logo });
-  // The scripted AI writes text, so the picture is a file with a NUL in it.
-  const { ws } = await work(d, { delete: ['Logo.png'], write: { 'logo.png': logo.toString('latin1') } });
+  const { ws } = await work(d, { rename: { 'Logo.png': 'logo.png' } });
   const list = fs.readdirSync;
   const fold = (p) => {
     if (path.dirname(String(p)) !== d) return p;

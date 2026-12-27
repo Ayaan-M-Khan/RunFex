@@ -281,8 +281,9 @@ export function buildState(now = new Date()) {
 
   const toRate = toRateCounts(now);
   const stats = {
-    connected: enabled.length,
-    active: enabled.filter((t) => t.active).length,
+    // The tools you connected, as the sidebar lists them: not the built-in assistant.
+    connected: enabled.filter((t) => t.kind !== 'builtin').length,
+    active: enabled.filter((t) => t.kind !== 'builtin' && t.active).length,
     needs_attention: enabled.filter((t) => ['error', 'signin', 'missing'].includes(t.status)).length,
     ...live,
     ...finished,
