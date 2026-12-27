@@ -18,7 +18,7 @@ After that, the sign-in page asks for your username and password, or offers **Co
   - You get ten recovery codes (like `7KQ4-M2XP-R9TB`), each working once, for when you don't have your phone. They're shown once, and only salted scrypt hashes of them are kept. Making new ones asks for your password and a code.
   - The authenticator secret is encrypted on this computer.
 - **Your account.** The name shown, your Google picture if you want it, when the account was made and when you last signed in. **Download account data** saves what's kept about it.
-- **Google.** Link a Google account, change which one is linked, or unlink it. Each asks for your password.
+- **Google.** Link a Google account, change which one is linked, or unlink it with **Disconnect Google**. Each asks for your password.
   - Only the linked account can sign in. An account with the same email isn't enough: RunFex goes by Google's own account ID.
   - Without a password you can't unlink Google, because nothing else would let you in. Set one first.
   - After unlinking, Google may still list RunFex in [your Google Account](https://myaccount.google.com/connections). Remove it there too.

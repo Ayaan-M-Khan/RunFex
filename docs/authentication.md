@@ -105,6 +105,19 @@ Install the older version again. It ignores the new columns and works with the s
 
 To undo the data change as well, install the older version **first**, then open its **Settings → Backup** and go back to the recovery point. (The newer version would update it again as it starts.) Work done since then isn't in it, though RunFex keeps another recovery point of what was there.
 
+## How it was checked
+
+On 27 December 2026, for this change:
+
+| What | How |
+| --- | --- |
+| Forged, expired, foreign or replayed answers; wrong state, nonce, audience, issuer or key; unverified email; two sign-ins at once; outages; cancelling; two people claiming the first account | `test/google-accounts.test.js`, with a stand-in for Google |
+| First run, waiting, cancelling, coming back, restarting, signing out and in again, in the real Electron window | By hand-written script on Linux, with the same stand-in |
+| Updating a 1.35.0 database, opening it in 1.35.0 again, and updating once more | Both versions run on the same data |
+| Keyboard, names, contrast and small windows on the sign-in screens | `node scripts/check-accessibility.mjs` |
+| Installing on Windows, and Google sign-in offered or switched off in the installed app | `.github/workflows/windows.yml` |
+| **A real Google account** | **Not checked.** It needs the owner's client |
+
 ## Known limits
 
 - One account per computer.
