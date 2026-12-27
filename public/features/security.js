@@ -1,7 +1,8 @@
 /** The Sign-in & security page: your password, two-step verification, Google and where you’re signed in. */
 import { $, saveFile, toast } from '../core/dom.js';
 import { esc, plural, rel } from '../core/format.js';
-import { EYE, GOOGLE_G, ICON, svg } from '../core/icons.js';
+import { GOOGLE_G, ICON, svg } from '../core/icons.js';
+import { pwField } from './parts.js';
 
 export function createSecurity({ S, api, renderPage, ACTIONS, googleFlow, stopGoogleFlow }) {
   async function loadSecurity({ render = true } = {}) {
@@ -24,7 +25,6 @@ export function createSecurity({ S, api, renderPage, ACTIONS, googleFlow, stopGo
       const head = `<div class="page-head"><div><h2>Sign-in &amp; security</h2><p>How you sign in to RunFex, and who is signed in.</p></div></div>`;
       if (d.demo) return `${head}<div class="callout warn">Exit the demo to change how you sign in.</div>`;
       if (!x) return `${head}<section class="card"><div class="empty">Loading…</div></section>`;
-      const pwField = (id, name, label, auto, extra = '') => `<div class="field"><label for="${id}">${label}</label><div class="si-pass"><input class="input" id="${id}" name="${name}" type="password" autocomplete="${auto}" required maxlength="200" ${extra}><button type="button" class="si-eye" data-action="toggle-pass" data-target="${id}" aria-label="Show password" aria-pressed="false">${EYE}</button></div></div>`;
       const status = (on, yes, no) => `<span class="pill ${on ? 's-ok' : 's-queued'}">${on ? yes : no}</span>`;
 
       // Password

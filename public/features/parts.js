@@ -1,6 +1,6 @@
 /** Pieces that several pages draw the same way: status pills, bars, figures, a tool’s state and a task’s timing. */
 import { cap1, dur, esc, fmtPct, rel, sumOrNull, when } from '../core/format.js';
-import { ICON } from '../core/icons.js';
+import { EYE, ICON } from '../core/icons.js';
 import { methodName } from './billing.js';
 import { taskStatus } from './tasks.js';
 
@@ -143,3 +143,6 @@ export function limitMeters(t) {
   return `${win(L.primary, 'Short-term limit')}${win(L.secondary, 'Longer-term limit')}
     <p class="fine">${L.plan ? `${esc(cap1(L.plan))} plan · ` : ''}As of ${esc(rel(L.observed_at) ?? 'the last session')}, from ${esc(t.adapter_name)}’s own logs.</p>`;
 }
+
+/** A password box with a button that shows what's typed. */
+export const pwField = (id, name, label, auto, extra = '') => `<div class="field"><label for="${id}">${label}</label><div class="si-pass"><input class="input" id="${id}" name="${name}" type="password" autocomplete="${auto}" required maxlength="200" ${extra}><button type="button" class="si-eye" data-action="toggle-pass" data-target="${id}" aria-label="Show password" aria-pressed="false">${EYE}</button></div></div>`;

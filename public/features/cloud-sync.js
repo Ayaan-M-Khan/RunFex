@@ -5,6 +5,7 @@
 import { $, glide, toast } from '../core/dom.js';
 import { esc, fmtBytes, rel, when } from '../core/format.js';
 import { ICON } from '../core/icons.js';
+import { pwField } from './parts.js';
 
 const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`;
 const REFUSED_KEY = /refused the access key/;
