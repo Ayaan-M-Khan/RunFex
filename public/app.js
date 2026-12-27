@@ -1,61 +1,67 @@
-import { blanksNote, syncScheduleFields } from './features/automations.js';
-import { createMonths } from './features/months.js';
-import { createStatistics } from './features/statistics.js';
-import { createProjects } from './features/projects.js';
-import { createAlerts } from './features/alerts.js';
-import { createHome } from './features/home.js';
-import { createBudgets } from './features/budgets.js';
-import { createTeam } from './features/team.js';
-import { createInstructions } from './features/instructions.js';
-import { SEARCH_HELP, createTasks } from './features/tasks.js';
-import { chatExtras } from './features/chat.js';
-import { createAbout } from './features/about.js';
-import { createDisclosure } from './features/disclosure.js';
-import { createChanges } from './features/changes.js';
-import { createReview } from './features/review.js';
-import { createBackups } from './features/backups.js';
-import { createRoutePreview } from './features/routing-preview.js';
-import { createDiagnostics } from './features/diagnostics.js';
-import { createUpdates } from './features/updates.js';
-import { createShell, keepTabIn } from './features/shell.js';
-import { createRefresh } from './core/refresh.js';
-import { setHtml } from './core/patch.js';
+/**
+ * The page, put together: what it knows (S), asking the server, drawing a page and keeping it fresh, and passing what
+ * you press, choose and type to the part it's for. Each part is in features/ and gets what it needs when it's made
+ * below; what several parts share is in core/ and features/parts.js. docs/architecture.md has the map.
+ */
+import { $, autosize, focusSpot, saveFile, toast } from './core/dom.js';
 import {
   byDay, csvCell, dur, esc, fmtBytes, fmtNum, fmtPct, fmtUsd, localDay, plural, rel, shortDay, when,
 } from './core/format.js';
-import { $, autosize, focusSpot, saveFile, toast } from './core/dom.js';
 import { ICON } from './core/icons.js';
-import { readStore, writeStore } from './core/store.js';
-import { PAGES } from './core/pages.js';
-import { md } from './core/markdown.js';
 import { engineById, engineLogo, logo } from './core/logos.js';
-import { bar, barCls, emptyBlock, SEVERITY_ICON, tile } from './features/parts.js';
-import { createRatings, rateRow } from './features/ratings.js';
-import { createTaskList, TASK_FILTERS } from './features/task-list.js';
-import { createCharts } from './features/charts.js';
-import { createPrompts } from './features/prompts.js';
-import { createDialogs } from './features/dialogs.js';
-import { createMapPage } from './features/map-page.js';
-import { createCloudSync, dueIn, syncStanding } from './features/cloud-sync.js';
-import { createNewTask } from './features/new-task.js';
-import { createFrame, fitTabs } from './features/frame.js';
-import { createProjectsPage } from './features/projects-page.js';
-import { createAutomationsPage } from './features/automations-page.js';
-import { createSignIn, LAST_USER } from './features/sign-in.js';
-import { createSecurity } from './features/security.js';
-import { createPrivacyPage } from './features/privacy-page.js';
-import { createSettingsPage } from './features/settings-page.js';
-import { createToolsPage } from './features/tools-page.js';
-import { createUsagePage } from './features/usage-page.js';
-import { createStatsPage } from './features/stats-page.js';
-import { createTaskReports } from './features/task-report.js';
-import { createTaskPanel } from './features/task-panel.js';
+import { md } from './core/markdown.js';
+import { PAGES } from './core/pages.js';
+import { setHtml } from './core/patch.js';
+import { createRefresh } from './core/refresh.js';
+import { readStore, writeStore } from './core/store.js';
+import { createAbout } from './features/about.js';
+import { createAlerts } from './features/alerts.js';
 import { createAssistant } from './features/assistant.js';
-import { createOverview } from './features/overview.js';
+import { createAutomationsPage } from './features/automations-page.js';
+import { blanksNote, syncScheduleFields } from './features/automations.js';
+import { createBackups } from './features/backups.js';
+import { createBudgets } from './features/budgets.js';
+import { createChanges } from './features/changes.js';
+import { createCharts } from './features/charts.js';
+import { chatExtras } from './features/chat.js';
+import { createCloudSync, dueIn, syncStanding } from './features/cloud-sync.js';
 import { createCommandPalette } from './features/command-palette.js';
+import { createDiagnostics } from './features/diagnostics.js';
+import { createDialogs } from './features/dialogs.js';
+import { createDisclosure } from './features/disclosure.js';
+import { createFrame, fitTabs } from './features/frame.js';
+import { createHome } from './features/home.js';
+import { createInstructions } from './features/instructions.js';
+import { createMapPage } from './features/map-page.js';
+import { createMonths } from './features/months.js';
+import { createNewTask } from './features/new-task.js';
+import { createOverview } from './features/overview.js';
+import { bar, barCls, emptyBlock, SEVERITY_ICON, tile } from './features/parts.js';
+import { createPrivacyPage } from './features/privacy-page.js';
+import { createProjectsPage } from './features/projects-page.js';
+import { createProjects } from './features/projects.js';
+import { createPrompts } from './features/prompts.js';
+import { createRatings, rateRow } from './features/ratings.js';
+import { createReview } from './features/review.js';
+import { createRoutePreview } from './features/routing-preview.js';
+import { createSecurity } from './features/security.js';
+import { createSettingsPage } from './features/settings-page.js';
+import { createShell, keepTabIn } from './features/shell.js';
+import { createSignIn, LAST_USER } from './features/sign-in.js';
+import { createStatistics } from './features/statistics.js';
+import { createStatsPage } from './features/stats-page.js';
+import { createTaskList, TASK_FILTERS } from './features/task-list.js';
+import { createTaskPanel } from './features/task-panel.js';
+import { createTaskReports } from './features/task-report.js';
+import { SEARCH_HELP, createTasks } from './features/tasks.js';
+import { createTeam } from './features/team.js';
+import { createToolsPage } from './features/tools-page.js';
+import { createUpdates } from './features/updates.js';
+import { createUsagePage } from './features/usage-page.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
+// ── What the page knows ────────────────────────────────────────────────────
 const S = {
   user: null,
   data: null,
@@ -97,6 +103,7 @@ function routeFromHash() {
   return { page: PAGES[h] && h !== 'tool' ? h : 'dashboard', toolId: null };
 }
 
+// ── Asking the server ──────────────────────────────────────────────────────
 /** Changes sent and answered, for telling whether the state on its way can already have them (core/refresh.js). */
 const writes = { count: 0, open: 0 };
 async function changing(work) {
@@ -162,10 +169,7 @@ const refresh = createRefresh({
   },
 });
 
-window.accCsvCell = csvCell; // for the interface checks
-
-// ── Tabs, explorer and status bar ────────────────────────────────────────
-
+// ── Reading the state and drawing the page ─────────────────────────────────
 /**
  * Reads the state and shows it. `force`: you changed something, so the page is drawn again. Without it, a refresh only
  * touches what differs (core/patch.js), so nothing you're doing is disturbed.
@@ -253,8 +257,6 @@ function renderPage({ soft = false } = {}) {
   if (dock && dock.hidden === dockShown()) renderDock();
 }
 
-// ── Assistant: overview command bar and chat ─────────────────────────────
-
 /** Opens what a line on Overview or an alert is about: { type, id } or, for Tasks, { type, filter }. */
 function goTo(link) {
   const page = { reviews: '#tasks', tools: '#tools', automations: '#automations', security: '#security', stats: '#stats', alerts: '#notifications' }[link?.type];
@@ -271,15 +273,17 @@ function goTo(link) {
   return null;
 }
 
-// ── Views ────────────────────────────────────────────────────────────────
+// What each page draws, and what it does once it's drawn. The parts below add theirs.
 const VIEWS = {
   diagnostics: () => diagnostics.page(),
-
   notifications: () => alertsPage.page(),
-
+};
+const AFTER = {
+  diagnostics: () => void diagnostics.read(),
 };
 
-// ── Chat, on its page or in the side panel ──────────────────────────────
+// ── What the desktop app calls ─────────────────────────────────────────────
+window.accCsvCell = csvCell; // for the interface checks
 
 /** Brought forward from another program (the shortcut from anywhere, electron/main.js): the chat, ready to type in. */
 window.accQuickAsk = () => {
@@ -309,18 +313,12 @@ window.accOpenTask = (id) => {
   location.hash = '#tasks';
 };
 
-// ── Charts ───────────────────────────────────────────────────────────────
-
 const taskOf = (id) => TASKS.known(id);
-
-const AFTER = {
-  diagnostics: () => void diagnostics.read(),
-};
 
 // ── Events ───────────────────────────────────────────────────────────────
 
-const FORMS = {
-};
+// What a form does, and what a button does, by name. The parts below add theirs.
+const FORMS = {};
 
 async function onSubmit(e) {
   const form = e.target.closest('form[data-form]');
