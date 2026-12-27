@@ -29,6 +29,7 @@
 /* Preview in the form: what it would do if you saved it as it is. */
 .au-preview { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--select); }
 .au-preview p { margin: 0; }
+.au-preview :is(dt, .faint) { color: var(--text-2); }
 .au-pv-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .au-pv-head h3 { margin: 0; font: 600 13px var(--font); }
 .au-pv { display: grid; gap: 6px; margin: 0; }

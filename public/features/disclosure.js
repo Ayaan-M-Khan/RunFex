@@ -5,6 +5,8 @@
  * app.js passes in its helpers (`h`) and adds the actions below to its own.
  */
 
+import { keepTabIn } from './shell.js';
+
 /** Requests that send something to an AI. The one-time notice comes before the first of them. */
 const RUNS = /^\/api\/(claude-tasks|team-tasks|automations|automations\/\d+(\/run)?|tasks\/\d+\/(retry|follow-up)|sessions\/\d+\/resume|summary\/refresh)$/;
 
@@ -43,7 +45,10 @@ export function createDisclosure(h) {
       box.setAttribute('aria-labelledby', 'send-title');
       box.innerHTML = `<form method="dialog"><h2 id="send-title">${esc(title)}</h2>${body}
         <div class="form-actions">${buttons.map(([value, text, kind], i) => `<button class="btn ${kind ?? ''}" value="${value}" ${i ? '' : 'autofocus'}>${esc(text)}</button>`).join('')}</div></form>`;
-      box.addEventListener('keydown', (e) => e.stopPropagation()); // Escape closes this, not the panel underneath
+      box.addEventListener('keydown', (e) => {
+        e.stopPropagation(); // Escape closes this, not the panel underneath
+        if (e.key === 'Tab') keepTabIn(box, e);
+      });
       box.addEventListener('close', () => {
         read(box);
         box.remove();

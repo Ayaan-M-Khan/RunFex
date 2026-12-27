@@ -94,10 +94,10 @@ function storage(items) {
 }
 
 test('signing out forgets what you typed and opened; Delete everything forgets all of RunFex’s own', () => {
-  const items = { 'acc-prompts': '["hi"]', 'acc-theme': 'dark', 'acc-proj-open': '["C:/work"]', 'acc-last-user': 'alex', 'acc-tabs': '[]', other: 'x' };
+  const items = { 'acc-prompts': '["hi"]', 'acc-theme': 'dark', 'acc-proj-open': '["C:/work"]', 'acc-recent': '[]', 'acc-side-w': '300', 'acc-last-user': 'alex', 'acc-tabs': '[]', other: 'x' };
   const out = storage(items);
   forgetPersonal(() => out);
-  assert.deepEqual(out.names(), ['acc-theme', 'acc-last-user', 'acc-tabs', 'other']);
+  assert.deepEqual(out.names(), ['acc-theme', 'acc-side-w', 'acc-last-user', 'acc-tabs', 'other']);
   const erased = storage(items);
   forgetAll(() => erased);
   assert.deepEqual(erased.names(), ['other'], 'and nothing that isn’t RunFex’s');

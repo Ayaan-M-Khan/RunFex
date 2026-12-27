@@ -282,6 +282,12 @@
 .overlay .section > h4 { margin-bottom: 4px; }
 
 /* Keyboard shortcuts */
+.overlay .panel:focus { outline: none; } /* Focus on the dialog itself: the dialog is the sign. */
+.overlay .choice:has(input:checked) .faint { color: var(--text-2); }
+.overlay .callout.err { color: color-mix(in srgb, var(--err) 80%, var(--text)); }
+.overlay .chg-kind.k-added { color: color-mix(in srgb, var(--ok) 72%, var(--text)); }
+.overlay .chg-kind.k-changed { color: color-mix(in srgb, var(--info) 72%, var(--text)); }
+.overlay .chg-kind.k-deleted { color: color-mix(in srgb, var(--err) 72%, var(--text)); }
 .overlay .shortcuts { gap: 0; grid-template-columns: max-content 1fr; align-items: stretch; }
 .overlay .shortcuts dt, .overlay .shortcuts dd { padding: 9px 0; border-bottom: 1px solid var(--border-sub); }
 .overlay .shortcuts dt:last-of-type, .overlay .shortcuts dd:last-of-type { border-bottom: 0; }

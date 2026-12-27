@@ -2,8 +2,8 @@
  * What RunFex keeps in the browser's own storage, and forgetting it. Every name starts with "acc-". Storage can be
  * unavailable (blocked by the browser), which is never an error here.
  */
-/** Names of your folders, and what you typed in the command bar. */
-const PERSONAL = ['acc-proj-open', 'acc-prompts'];
+/** Names of your folders, tasks and projects, and what you typed in the command bar. */
+const PERSONAL = ['acc-proj-open', 'acc-prompts', 'acc-recent'];
 
 function remove(storage, names) {
   for (const k of names) {

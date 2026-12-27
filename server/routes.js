@@ -670,6 +670,19 @@ export function apiRoutes(app) {
   app.put('/api/projects/profile', (req, res) => res.json(saveProfile(req.body ?? {})));
   /** The editors RunFex knows, and which are installed here (editors.js). */
   app.get('/api/editors', (req, res) => res.json(listEditors()));
+  /** The desktop app opens a project's folder in File Explorer: only the folder of a project that's listed. */
+  app.post('/api/projects/open-folder', async (req, res) => {
+    if (typeof globalThis.accOpenFolder !== 'function') throw new HttpError(501, 'Open the folder from your file manager.');
+    const p = typeof req.body?.folder === 'string' && req.body.folder ? listProjects().projects.find((x) => x.folder === req.body.folder) : null;
+    if (!p) throw new HttpError(404, 'That project isn’t listed any more.');
+    if (!p.exists) throw new HttpError(404, 'That folder no longer exists.');
+    try {
+      await globalThis.accOpenFolder(p.folder);
+    } catch (err) {
+      throw new HttpError(400, err.message);
+    }
+    res.json({ ok: true });
+  });
   /** Opens a project's folder in the editor chosen for it. A request can't name a program. */
   app.post('/api/projects/open-editor', async (req, res) => {
     const dir = cleanFolder(req.body?.folder);
