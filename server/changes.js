@@ -861,11 +861,12 @@ export function putBack(taskId, { paths = null } = {}) {
 }
 
 let copiesDropped = 0;
-/** Earlier copies kept so a task's changes can be put back are dropped 30 days after it finished; its diffs stay. */
+/** Earlier copies kept so a task's changes can be put back are dropped 30 days after the last of them; its diffs stay. */
 export function dropOldCopies(now = Date.now()) {
   if (now - copiesDropped < 3_600_000) return 0;
   copiesDropped = now;
   const cutoff = new Date(now - 30 * 86_400_000).toISOString();
   return Number(db.prepare(`UPDATE task_changes SET before_text = NULL WHERE before_text IS NOT NULL
-    AND task_id IN (SELECT id FROM tasks WHERE COALESCE(finished_at, updated_at) < ?)`).run(cutoff).changes);
+    AND task_id IN (SELECT id FROM tasks WHERE MAX(COALESCE(finished_at, updated_at),
+      COALESCE(CASE WHEN json_valid(changes) THEN json_extract(changes, '$.to') END, '')) < ?)`).run(cutoff).changes);
 }

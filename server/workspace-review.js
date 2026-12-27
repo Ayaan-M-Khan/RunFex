@@ -471,11 +471,14 @@ const entry = (buf, rel) => {
   return { size: buf.length, hash: buf.length > LIMITS.hashBytes ? null : sha1(buf), text, exact: text != null, binary: isBinary(buf), large: buf.length > LIMITS.hashBytes };
 };
 
-/** Puts a file on the task's list of changes, with what it held before the first time it was touched. */
-function noteChange(taskId, rel, before, after) {
+/**
+ * Puts a file on the task's list of changes, with what it held before the first time it was touched. `yours`: you edited
+ * it after a part of it was applied, and it's being replaced all the same, so your version is what Put back returns.
+ */
+function noteChange(taskId, rel, before, after, yours = false) {
   const old = db.prepare('SELECT * FROM task_changes WHERE task_id = ? AND path = ?').get(taskId, rel);
   let a = entry(before, rel);
-  if (old && !old.restored_at) {
+  if (old && !old.restored_at && !(yours && a?.exact)) {
     a = old.change === 'added' ? null : { size: 0, hash: old.before_hash, text: old.before_text, exact: old.before_text != null, binary: Boolean(old.binary), large: old.before_text == null && !old.binary };
   }
   const b = entry(after, rel);
@@ -519,14 +522,14 @@ function makeFolders(root, full) {
  * Writes one file's new contents (null deletes it) into your folder. `expected` is the checksum it must still have.
  * The note for Put back is made first: if RunFex stops in between, a note too many does no harm, one too few would.
  */
-function putInFolder(ws, rel, buf, expected, mode) {
+function putInFolder(ws, rel, buf, expected, mode, yours = false) {
   const full = target(ws.folder, rel);
   if (!full) throw new Conflict();
   const st = lstat(full);
   const was = st?.isFile() ? fs.readFileSync(full) : null;
   if ((st && !st.isFile()) || (was ? sha1(was) : null) !== expected) throw new Conflict();
   const made = buf ? makeFolders(ws.folder, full) : [];
-  const old = ws.task_id ? tx(() => noteChange(ws.task_id, rel, was, buf)) : null;
+  const old = ws.task_id ? tx(() => noteChange(ws.task_id, rel, was, buf, yours)) : null;
   try {
     if (buf) writeWhole(full, buf, expected, st ? st.mode & 0o777 : mode);
     else {
@@ -622,7 +625,7 @@ function applyFile(ws, start, f, expected) {
   const { work } = placeOf(ws);
   const buf = f.after ? fs.readFileSync(inside(work, f.path)) : null;
   if (buf && sha1(buf) !== f.after) throw new HttpError(409, 'This file changed while you were looking at it. Look at it again before you decide.');
-  const made = putInFolder(ws, f.path, buf, expected, f.after ? fs.statSync(inside(work, f.path)).mode & 0o777 : 0);
+  const made = putInFolder(ws, f.path, buf, expected, f.after ? fs.statSync(inside(work, f.path)).mode & 0o777 : 0, expected !== f.before);
   if (!buf) dropEmptied(ws, f.path, start);
   finishFile(ws, start, f, buf);
   return made;
