@@ -3,6 +3,8 @@
  * spend), and one table at a time (by AI, project, automation, AI team, routing choice, tool or month), each as CSV. It loads when the
  * page opens or you change what's shown, not with the state poll. app.js passes its helpers in, as for months.js.
  */
+import { fmtPct, longMonth } from '../core/format.js';
+
 const FRESH_MS = 60_000;
 const RETRY_MS = 30_000;
 const PERIODS = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']];
@@ -19,9 +21,7 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
   const query = (p = P) => new URLSearchParams({ days: String(p.days), ...(p.project ? { project: p.project } : {}) }).toString();
   const shown = () => P.data.get(query())?.value ?? null;
 
-  const pct = (n) => (n == null ? null : `${Math.round(n)}%`);
   const time = (ms) => (ms == null ? null : dur(ms));
-  const longMonth = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const cell = (v, na = '—') => `<td class="r">${v == null ? `<span class="faint">${na}</span>` : esc(v)}</td>`;
   const num = (n) => (n == null ? null : n.toLocaleString());
 
@@ -38,8 +38,8 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
     const times = t.mean_ms != null ? `average ${dur(t.mean_ms)}` : '';
     return `<div class="week-figs st-figs">
       ${one('Runs', 'runs', num, t.stopped ? `and ${t.stopped} you stopped` : '')}
-      ${one('Succeeded', 'success_pct', pct, t.runs ? `${num(t.ok)} of ${num(t.runs)}` : '')}
-      ${one('Failed', 'failed', num, t.runs ? `${pct(t.failed_pct)} of runs` : '')}
+      ${one('Succeeded', 'success_pct', fmtPct, t.runs ? `${num(t.ok)} of ${num(t.runs)}` : '')}
+      ${one('Failed', 'failed', num, t.runs ? `${fmtPct(t.failed_pct)} of runs` : '')}
       ${one('Usually take', 'median_ms', time, times)}
       ${d.project ? '' : `${one('Tokens', 'tokens', fmtNum, '')}${one('Spend reported', 'cost_usd', fmtUsd, '')}`}</div>`;
   }
@@ -69,7 +69,7 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
   }
 
   const WORK_HEADS = '<th class="r">Runs</th><th class="r">Succeeded</th><th class="r">Failed</th><th class="r" title="The middle run: half took longer">Typical time</th><th class="r">Average</th>';
-  const workCells = (r) => `${cell(num(r.runs))}${cell(pct(r.success_pct))}${cell(r.runs ? `${num(r.failed)}${r.failed ? ` (${pct(r.failed_pct ?? 100 - r.success_pct)})` : ''}` : null)}${cell(time(r.median_ms))}${cell(time(r.mean_ms))}`;
+  const workCells = (r) => `${cell(num(r.runs))}${cell(fmtPct(r.success_pct))}${cell(r.runs ? `${num(r.failed)}${r.failed ? ` (${fmtPct(r.failed_pct ?? 100 - r.success_pct)})` : ''}` : null)}${cell(time(r.median_ms))}${cell(time(r.mean_ms))}`;
   const rated = (r) => cell(r.rated_good || r.rated_poor ? `${r.rated_good} good, ${r.rated_poor} not` : null);
   const table = (label, heads, rows) => `<div class="table-wrap" tabindex="0" role="region" aria-label="${esc(label)}"><table class="table-compact"><thead><tr>${heads}</tr></thead><tbody>${rows}</tbody></table></div>`;
   const nameCell = (name, sub, icon = '') => `<td><span class="cell-tool">${icon}<span class="min0"><b class="ellipsis block">${esc(name)}</b>${sub ? `<span class="faint small ellipsis block" title="${esc(sub)}">${esc(sub)}</span>` : ''}</span></span></td>`;
@@ -93,7 +93,7 @@ export function createStatistics({ S, api, esc, ICON, fmtUsd, fmtNum, shortDay, 
       : emptyBlock('No AI team work in this period', 'Start an AI team task to have one AI plan, one build and one review.')),
     routing: (d) => (d.project ? emptyBlock('Routing isn’t split by project', 'Choose all projects to see which AIs Automatic picked.')
       : d.routing.length
-        ? table('By routing choice', '<th>Kind of request</th><th>Sent to</th><th class="r">Requests</th><th class="r">Share of that kind</th>', d.routing.map((r) => `<tr>${nameCell(r.kind, '')}<td><span class="cell-tool">${engineById(r.id, r.name)}<span class="min0 ellipsis">${esc(r.name)}</span></span></td>${cell(num(r.requests))}${cell(pct(r.share_pct))}</tr>`).join(''))
+        ? table('By routing choice', '<th>Kind of request</th><th>Sent to</th><th class="r">Requests</th><th class="r">Share of that kind</th>', d.routing.map((r) => `<tr>${nameCell(r.kind, '')}<td><span class="cell-tool">${engineById(r.id, r.name)}<span class="min0 ellipsis">${esc(r.name)}</span></span></td>${cell(num(r.requests))}${cell(fmtPct(r.share_pct))}</tr>`).join(''))
           + `<p class="fine">Chat messages, tasks and AI teams that Automatic found an AI for. For an AI team or Ask all, the AI that built or combined.${d.routing_from ? ` RunFex keeps the latest 300 choices, so these start ${esc(shortDay(d.routing_from))}.` : ''}</p>`
         : emptyBlock('No routing choices in this period', 'With the assistant on Automatic, each request goes to the best AI for its kind, and the choice is counted here.')),
     tools: (d) => (d.project ? emptyBlock('Usage isn’t split by project', 'Providers report tokens and spend for a whole account. Choose all projects to see them.')

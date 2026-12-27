@@ -5,7 +5,10 @@ import { ICON } from '../core/icons.js';
 import { logo } from '../core/logos.js';
 import { billing } from './billing.js';
 import { chartBase, palette } from './charts.js';
-import { accountWho, bar, barCls, CAP_LONG, CAP_NAME, CAP_SHORT, capShort, emptyBlock, KIND_LABEL, limitMeters, pill, syncRecordText, syncRecordTone, tile, toolStatus } from './parts.js';
+import {
+  accountWho, bar, barCls, CAP_LONG, CAP_NAME, CAP_SHORT, capShort, emptyBlock, KIND_LABEL, limitMeters, pill,
+  syncRecordText, syncRecordTone, tile, toolStatus,
+} from './parts.js';
 
 function ingestHelp(t, token) {
   const url = `${location.origin}/api/ingest/${t.id}`;

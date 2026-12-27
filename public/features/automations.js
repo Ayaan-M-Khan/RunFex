@@ -2,7 +2,7 @@
  * Automations: fill-in blanks, the schedules on chosen days and monthly, and "Coming up". app.js passes its helpers in
  * (esc, ICON, plural) and keeps the page, the form around these fields and the requests.
  */
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0];
 const MAX_BLANKS = 8;
 const VALUE_MAX = 500;

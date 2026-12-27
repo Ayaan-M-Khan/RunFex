@@ -3,6 +3,7 @@
  * It loads when the page opens and at most once a minute after that, not with the state poll. The month you picked is
  * kept here, so a refresh or a redraw doesn't lose it. app.js passes its helpers in, as it does for the map.
  */
+import { longMonth } from '../core/format.js';
 import { billing } from './billing.js';
 
 const FRESH_MS = 60_000;
@@ -17,7 +18,6 @@ export function createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortD
   const root = () => (S.demo ? '/api/demo/usage/months' : '/api/usage/months');
 
   const date = (month) => new Date(`${month}-01T00:00:00Z`);
-  const longName = (month) => date(month).toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const midName = (month) => date(month).toLocaleDateString([], { month: 'long', timeZone: 'UTC' });
   const shortName = (month) => date(month).toLocaleDateString([], { month: 'short', timeZone: 'UTC' });
   const count = (n) => (n == null ? null : n.toLocaleString());
@@ -36,7 +36,7 @@ export function createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortD
     const mark = (m, k) => `<span class="mo-plot ${k === 'tokens' ? 'mo-tokens' : 'mo-spend'} ${m[k] == null ? 'gap' : ''}">${m[k] == null ? '' : `<i class="${m.partial_from || m.month === current ? 'part' : ''}" style="height:${max[k] ? Math.max(2, (100 * m[k]) / max[k]) : 2}%"></i>`}</span>`;
     const cols = months.map((m) => {
       const said = m.cost_usd == null && m.tokens == null && m.requests == null ? 'nothing reported' : `${m.cost_usd == null ? 'spend not reported' : fmtUsd(m.cost_usd)}, ${m.tokens == null ? 'tokens not reported' : `${fmtNum(m.tokens)} tokens`}`;
-      const label = `${longName(m.month)}${covers(m) ? ` (${covers(m)})` : ''}: ${said}`;
+      const label = `${longMonth(m.month)}${covers(m) ? ` (${covers(m)})` : ''}: ${said}`;
       return `<button type="button" class="mo-col" data-action="month-pick" data-value="${m.month}" aria-pressed="${m.month === on}" aria-label="${esc(label)}" title="${esc(label)}">${mark(m, 'cost_usd')}${mark(m, 'tokens')}<span class="mo-name">${esc(shortName(m.month))}</span></button>`;
     }).join('');
     const cap = (k, cls, name, fmt) => `<span class="mo-cap ${cls}"><i></i>${name}<span class="faint">${months.some((m) => m[k] != null) ? `highest ${esc(fmt(max[k]))}` : 'not reported'}</span></span>`;
@@ -69,7 +69,7 @@ export function createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortD
   }
 
   function detail(d) {
-    const name = longName(d.month);
+    const name = longMonth(d.month);
     if (!d.days_with_data) return emptyBlock(`Nothing reported for ${name}`, 'No tool that’s on now has usage in that month. Your tools may not have been connected yet, or RunFex was closed for long.');
     const t = d.totals;
     const busy = d.busiest_day;
@@ -111,12 +111,12 @@ export function createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortD
     // aria-disabled rather than disabled at either end, so the button you're pressing keeps the keyboard focus.
     const step = (by, label, cls) => {
       const to = M.list.months[at + by]?.month;
-      return `<button type="button" class="btn icon-btn ghost ${cls}" data-action="month-step" data-value="${by}" ${to ? '' : 'aria-disabled="true"'} aria-label="${label}" title="${to ? esc(longName(to)) : 'No more months here'}">${ICON.chevron}</button>`;
+      return `<button type="button" class="btn icon-btn ghost ${cls}" data-action="month-step" data-value="${by}" ${to ? '' : 'aria-disabled="true"'} aria-label="${label}" title="${to ? esc(longMonth(to)) : 'No more months here'}">${ICON.chevron}</button>`;
     };
     return `${chart()}
-      <div class="mo-head">${step(-1, 'Previous month', 'mo-back')}<h4>${esc(longName(on))}</h4>${step(1, 'Next month', '')}
+      <div class="mo-head">${step(-1, 'Previous month', 'mo-back')}<h4>${esc(longMonth(on))}</h4>${step(1, 'Next month', '')}
         ${d?.days_with_data ? `<button type="button" class="btn small ghost mo-csv" data-action="month-csv" data-value="${on}" title="A row for each day, tool and model">${ICON.download}Month as CSV</button>` : ''}</div>
-      <div class="mo-detail">${d ? detail(d) : M.error ? `<div class="callout err">Couldn’t load ${esc(longName(on))}: ${esc(M.error)} <button type="button" class="btn small ghost" data-action="months-retry">Try again</button></div>` : '<div class="empty">Loading…</div>'}</div>
+      <div class="mo-detail">${d ? detail(d) : M.error ? `<div class="callout err">Couldn’t load ${esc(longMonth(on))}: ${esc(M.error)} <button type="button" class="btn small ghost" data-action="months-retry">Try again</button></div>` : '<div class="empty">Loading…</div>'}</div>
       <p class="fine">Your history here starts ${esc(shortDay(M.list.history_from))}, ${M.list.history_from.slice(0, 4)}. RunFex keeps daily totals until you remove a tool or erase everything, whatever “Keep finished work for” says. It counts only tools that are on now. Each sync reads back to the start of the month, or 8 days if that’s earlier, so use from before you connected a tool, or from longer stretches with RunFex closed, can be missing.</p>`;
   }
 
@@ -171,7 +171,7 @@ export function createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortD
     }
     const live = document.querySelector('#months-live');
     const d = m.details.get(month);
-    if (live && d) live.textContent = `${longName(month)}: ${d.days_with_data ? `${fmtUsd(d.totals.cost_usd) ?? 'no'} spend reported, ${fmtNum(d.totals.tokens) ?? 'no'} tokens` : 'nothing reported'}`;
+    if (live && d) live.textContent = `${longMonth(month)}: ${d.days_with_data ? `${fmtUsd(d.totals.cost_usd) ?? 'no'} spend reported, ${fmtNum(d.totals.tokens) ?? 'no'} tokens` : 'nothing reported'}`;
   }
 
   return {
@@ -199,7 +199,7 @@ export function createMonths({ S, api, esc, ICON, fmtUsd, fmtNum, fmtPct, shortD
         const res = await fetch(`${root()}/${month}/csv`, { headers: { 'x-acc-request': '1' } });
         if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Couldn’t make the file. Try again.');
         saveFile(/filename="([\w.-]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? `RunFex-usage-${month}.csv`, await res.blob());
-        toast(`Saved ${longName(month)} as a CSV file`);
+        toast(`Saved ${longMonth(month)} as a CSV file`);
       },
     },
   };

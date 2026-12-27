@@ -21,6 +21,8 @@ export function rel(iso) {
 }
 export const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const shortDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** "December 2026", from "2026-12". */
+export const longMonth = (month) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const utcToday = () => new Date().toISOString().slice(0, 10);
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export const reportingCost = (n) => (n ? `From ${plural(n, 'tool')}` : 'No tool reports it');
@@ -67,3 +69,6 @@ export const fmtBytes = (n) => (n == null ? 'size unknown' : n < 1024 ? `${n} by
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export const numOrNull = (v) => (v === '' || v == null ? null : Number(v));
+
+/** A name as part of a file's name: "Weekly report: May" becomes "weekly-report-may". */
+export const fileSlug = (name, fallback) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || fallback;

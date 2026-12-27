@@ -3,7 +3,7 @@
  * features/chat.js.
  */
 import { $, autosize, saveFile, toast } from '../core/dom.js';
-import { esc } from '../core/format.js';
+import { esc, fileSlug } from '../core/format.js';
 import { ICON } from '../core/icons.js';
 import { engineById, engineLogo } from '../core/logos.js';
 import { md } from '../core/markdown.js';
@@ -557,7 +557,7 @@ export function createAssistant({ S, api, load, renderPage, openPanel, closeModa
     'save-chat'() {
       const th = S.chat.thread;
       if (!th?.items?.length) return;
-      const slug = th.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'conversation';
+      const slug = fileSlug(th.title, 'conversation');
       saveFile(`${slug}.md`, chatMarkdown(th), 'text/markdown');
     },
   };

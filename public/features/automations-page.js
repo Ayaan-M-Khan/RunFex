@@ -5,13 +5,15 @@
 import { $, toast } from '../core/dom.js';
 import { dur, esc, localDay, plural, rel, when } from '../core/format.js';
 import { ICON } from '../core/icons.js';
-import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mountPreview, previewBlock, readBlanks, readSchedule, runBlanksForm } from './automations.js';
+import {
+  automationHistory, blanksNote, comingUpCard, daysField, monthField, mountPreview, previewBlock, readBlanks, readSchedule,
+  runBlanksForm, WEEKDAYS,
+} from './automations.js';
 import { askedOf } from './new-task.js';
 import { rateRow, runRatingsText } from './ratings.js';
 import { taskStatus } from './tasks.js';
 
 const MODE_LABEL = { task: 'Assistant task', team: 'AI team', compare: 'Ask all' };
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const scheduleText = (s) => (s.every === 'manual' ? 'When you run it' : s.every === 'once' ? `Once, ${s.date} at ${s.at}` : s.every === 'hour' ? `Every hour at :${s.at.slice(3)}` : s.every === 'day' ? `Every day at ${s.at}` : s.every === 'weekday' ? `Every weekday at ${s.at}` : `Every ${WEEKDAYS[s.day]} at ${s.at}`);
 const AUTO_TEMPLATES = [
   { name: 'Look into a topic', mode: 'task', schedule: { every: 'manual' },

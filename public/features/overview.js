@@ -5,7 +5,9 @@ import { ICON } from '../core/icons.js';
 import { engineById, engineLogo, logo } from '../core/logos.js';
 import { writeStore } from '../core/store.js';
 import { suggestions } from './assistant.js';
-import { accountLine, bar, barCls, dailyTotal, emptyBlock, KIND_LABEL, limitMeters, pill, SEVERITY_ICON, tile, toolStatus } from './parts.js';
+import {
+  accountLine, bar, barCls, dailyTotal, emptyBlock, KIND_LABEL, limitMeters, pill, SEVERITY_ICON, tile, toolStatus,
+} from './parts.js';
 import { rateNudge } from './ratings.js';
 
 export function createOverview({ S, renderPage, home, lineupStrip, loadLocal, sending, taskRow, teamStrip }) {

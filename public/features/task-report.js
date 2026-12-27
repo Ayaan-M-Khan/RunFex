@@ -1,6 +1,6 @@
 /** A task’s work as something to keep: its report, its result as a file, and two tasks side by side. */
 import { $, saveFile, toast } from '../core/dom.js';
-import { dur, esc, rel, when } from '../core/format.js';
+import { dur, esc, fileSlug, rel, when } from '../core/format.js';
 import { ICON } from '../core/icons.js';
 import { md } from '../core/markdown.js';
 import { pill } from './parts.js';
@@ -85,7 +85,7 @@ export function createTaskReports({ S, api, openPanel, shell, standing, taskOf, 
 
     'save-result'(el) {
       const text = $('#task-result-raw')?.textContent ?? '';
-      const slug = el.dataset.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'result';
+      const slug = fileSlug(el.dataset.name, 'result');
       saveFile(`${slug}.md`, text, 'text/markdown');
     },
 
@@ -96,7 +96,7 @@ export function createTaskReports({ S, api, openPanel, shell, standing, taskOf, 
       el.disabled = true;
       try {
         const detail = await api(`/api/tasks/${t.id}`);
-        const slug = t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'task';
+        const slug = fileSlug(t.name, 'task');
         saveFile(`${slug}-report.md`, taskReport(t, detail), 'text/markdown');
       } catch (err) {
         toast(err.message, true);

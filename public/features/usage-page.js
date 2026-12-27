@@ -1,6 +1,8 @@
 /** The Usage & Costs page. Its months are in features/months.js. */
 import { $, saveFile } from '../core/dom.js';
-import { csvCell, esc, fmtNum, fmtPct, fmtUsd, or, plural, rel, reportingCost, shortDay, sumOrNull, utcToday, when } from '../core/format.js';
+import {
+  csvCell, esc, fmtNum, fmtPct, fmtUsd, or, plural, rel, reportingCost, shortDay, sumOrNull, utcToday, when,
+} from '../core/format.js';
 import { ICON } from '../core/icons.js';
 import { logo } from '../core/logos.js';
 import { billing } from './billing.js';
