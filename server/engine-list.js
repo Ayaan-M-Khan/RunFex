@@ -8,6 +8,7 @@ import { hasClaudeApi } from './claude.js';
 import { DisclosureError, refusal, whyNone } from './sending.js';
 import { HttpError } from './util.js';
 import { routeTask } from './router.js';
+import { profileFor } from './profiles.js';
 
 const ORDER = ['claude-code', 'claude-api', 'codex', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli'];
 
@@ -52,10 +53,13 @@ export function listEngines({ folder = null } = {}) {
   return out.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 }
 
+/** The AI the project in this folder prefers, or null (profiles.js). */
+export const projectEngine = (folder) => profileFor(folder)?.engine ?? null;
+
 /**
- * The engine to use: the one asked for, the one chosen in Settings, or, on Automatic, the best AI for this request
+ * The engine to use: the one asked for, the one the project prefers while it can take the work, the one chosen in Settings, or, on Automatic, the best AI for this request
  * (router.js) when there's text to judge by, else the first that is ready. Throws a readable error.
- * A routed engine carries `route`: { category, label, why }.
+ * A routed engine carries `route`: { category, label, why, by }.
  */
 export function chooseEngine(id, { text = null, needsTools = false, needsFiles = false, needsGit = false, exclude = [], folder = null, isolation = null } = {}) {
   const want = id ?? getSettings().assistant_engine ?? 'auto';
@@ -65,6 +69,16 @@ export function chooseEngine(id, { text = null, needsTools = false, needsFiles =
     const why = whyNone(list.filter((x) => x.ready || x.held).map((x) => x.id), folder);
     return why && new DisclosureError(why);
   };
+  // AIs that can't be kept to read only, or to a separate copy, aren't asked to be.
+  const left = needsFiles && isolation ? [...exclude, ...list.filter((e) => !(isolation === 'read' ? e.read_only : e.confined)).map((e) => e.id)] : exclude;
+  const prefer = id == null ? projectEngine(folder) : null;
+  const routing = { needsTools, needsFiles, needsGit, exclude: left, folder, prefer };
+  const routed = (r) => ({ ...r.engine, route: { category: r.category, label: r.label, why: r.why, by: r.by } });
+  if (want !== 'auto' && prefer && text) {
+    // The project's AI comes before your general one, which takes over when it can't.
+    const r = routeTask(text, routing);
+    if (r?.by === 'project') return routed(r);
+  }
   if (want !== 'auto') {
     const e = list.find((x) => x.id === want);
     if (!e) throw new HttpError(400, 'That assistant isn’t available.');
@@ -72,10 +86,8 @@ export function chooseEngine(id, { text = null, needsTools = false, needsFiles =
     return e;
   }
   if (text) {
-    // AIs that can't be kept to read only, or to a separate copy, aren't asked to be.
-    const left = needsFiles && isolation ? [...exclude, ...list.filter((e) => !(isolation === 'read' ? e.read_only : e.confined)).map((e) => e.id)] : exclude;
-    const r = routeTask(text, { needsTools, needsFiles, needsGit, exclude: left, folder });
-    if (r) return { ...r.engine, route: { category: r.category, label: r.label, why: r.why } };
+    const r = routeTask(text, routing);
+    if (r) return routed(r);
     const held = heldBack();
     if (held) throw held;
     if (needsGit) throw new HttpError(400, 'Git work needs GitHub Copilot or Claude Code connected and signed in on this computer.');

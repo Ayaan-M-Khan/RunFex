@@ -12,6 +12,8 @@ import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
 import { standingUsed } from './standing.js';
 import { localOnly } from './sending.js';
+import { countedOnce } from './usage.js';
+import { listBudgets } from './budgets.js';
 import { lastNDays, median, nowIso, notCancelledSql, rowTokens, startOfLocalDay, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 /** A tool's recent syncs: how many of the last ones worked, how long one usually takes (median), and the last failure. */
@@ -112,15 +114,6 @@ export function taskViewOf(t, history, durations, adapterOf, now = new Date()) {
 function changeSummary(s) {
   const c = parseMeta(s);
   return c ? { files: c.files ?? 0, added: c.added ?? 0, removed: c.removed ?? 0, put_back: c.put_back?.files ?? 0 } : null;
-}
-
-/**
- * The tools whose tokens and requests add up to the totals, out of those that are on. The assistant's own Claude
- * requests are also in an Anthropic Admin integration's figures; count them once. usage.js applies the same rule to other periods.
- */
-export function countedOnce(enabled) {
-  const hasAnthropicApi = enabled.some((t) => t.adapter === 'anthropic');
-  return enabled.filter((t) => !(hasAnthropicApi && t.adapter === 'claude-assistant'));
 }
 
 /**
@@ -346,6 +339,7 @@ export function buildState(now = new Date()) {
     automations_paused: Boolean(settings.automations_paused),
     recent_folders: recentFolders(),
     reviews: listReviews(), // changes waiting for you in separate copies (workspace-review.js)
+    budgets: listBudgets(now),
     update: updateView(),
   };
 }

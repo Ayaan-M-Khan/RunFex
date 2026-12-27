@@ -12,6 +12,7 @@ import { syncIntegration } from './sync.js';
 import { evaluateAlerts } from './alerts.js';
 import { cancelClaudeTask, retryClaudeTask, startClaudeTask } from './runner.js';
 import { startTeamTask } from './team.js';
+import { BudgetError } from './budgets.js';
 import { listEngines } from './engine-list.js';
 import { hiddenFolders, mayKnow, mayRead, visibleTo } from './disclosure.js';
 import { read as sendingRules } from './sending.js';
@@ -250,7 +251,7 @@ export const ACTION_TOOLS = [
     run(input, engine) {
       let t;
       try {
-        t = startClaudeTask({ from: engine, name: text(input.name, 'name', 80), instructions: text(input.instructions, 'instructions', 2000), folder: typeof input.folder === 'string' && input.folder.trim() ? input.folder.trim() : null });
+        t = startClaudeTask({ from: engine, by: 'ai', name: text(input.name, 'name', 80), instructions: text(input.instructions, 'instructions', 2000), folder: typeof input.folder === 'string' && input.folder.trim() ? input.folder.trim() : null });
       } catch (err) {
         throw new ToolInputError(err.message);
       }
@@ -270,7 +271,7 @@ export const ACTION_TOOLS = [
       askedFirst();
       let t;
       try {
-        t = startTeamTask({ goal: text(input.goal, 'goal', 4000), mode: input.mode === 'compare' ? 'compare' : 'team' });
+        t = startTeamTask({ goal: text(input.goal, 'goal', 4000), mode: input.mode === 'compare' ? 'compare' : 'team', by: 'ai' });
       } catch (err) {
         throw new ToolInputError(err.message);
       }
@@ -292,7 +293,11 @@ export const ACTION_TOOLS = [
     run(input, engine) {
       const taskId = taskFor(engine, input.task_id);
       if (db.prepare('SELECT runner FROM tasks WHERE id = ?').get(taskId)?.runner === 'team') askedFirst();
-      return retryClaudeTask(taskId);
+      try {
+        return retryClaudeTask(taskId, { by: 'ai' });
+      } catch (err) {
+        throw err instanceof BudgetError ? new ToolInputError(err.message) : err;
+      }
     },
   },
 ];

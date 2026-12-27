@@ -2,6 +2,8 @@ import { mountMap, buildMapModel, mapListHtml } from './map.js';
 import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mountPreview, previewBlock, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
 import { createStatistics } from './features/statistics.js';
+import { createProjects } from './features/projects.js';
+import { createBudgets } from './features/budgets.js';
 import { createInstructions } from './features/instructions.js';
 import { SEARCH_HELP, createTasks, doneSteps, endNote, leftChanges, markTerms, reallyFailed, recovery, taskStatus } from './features/tasks.js';
 import { chatExtras } from './features/chat.js';
@@ -207,8 +209,8 @@ function routeFromHash() {
   return { page: PAGES[h] && h !== 'tool' ? h : 'dashboard', toolId: null };
 }
 
-async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0 } = {}) {
-  if (method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
+async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0, asked = false } = {}) {
+  if (!asked && method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
   const headers = { 'x-acc-request': '1' };
   if (body !== undefined) headers['content-type'] = 'application/json';
   let res;
@@ -229,6 +231,11 @@ async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30
     S.user = null;
     await showAuth();
     throw new Error(json.error || 'Sign in to continue.');
+  }
+  // A run that would pass a limit you set: you're asked, and a yes sends it once more (features/budgets.js).
+  if (res.status === 409 && json.over_budget && !body?.over_budget) {
+    if (await budgets.confirm(json.over_budget)) return api(path, { method, body: { ...body, over_budget: true }, timeout, asked: true });
+    throw new Error('It wasn’t started.');
   }
   if (!res.ok) throw new Error(json.error || `Request failed (${res.status}).`);
   return json;
@@ -2113,6 +2120,8 @@ const VIEWS = {
             <div class="error-text" data-error></div>
           </form></section>
 
+        ${budgets.settingsCard(dis)}
+
         <section class="card" id="set-alerts" tabindex="-1"><div class="card-head">${ICON.bell}<h3>Alerts</h3></div>
           <div class="switch-grid">${Object.entries(NOTIFY_LABELS).map(([k, [label, help]]) => `<label class="switch"><span><span class="switch-label">${esc(label)}</span><span class="faint small">${esc(help)}</span></span><input type="checkbox" id="n-${k}" data-notify="${k}" ${st.notify[k] ? 'checked' : ''} ${dis}></label>`).join('')}</div>
         </section>
@@ -2165,7 +2174,7 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
+const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-limits', 'Limits'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
 
 /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
 async function jumpToSetting(id) {
@@ -2297,10 +2306,12 @@ function projectCard(p, searching) {
     </button>
     ${open ? `<div class="proj-body">
       ${sending.projectNote(p)}
+      ${projectSettings.projectNote(p)}
+      ${budgets.projectNote(p)}
       ${standing.projectNote(p)}
       <div class="rows">${p.items.map(projectItem).join('')}</div>
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
-      <div class="form-actions">${standing.projectButtons(p)}${sending.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
+      <div class="form-actions">${standing.projectButtons(p)}${projectSettings.projectButtons(p)}${budgets.projectButtons(p)}${sending.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
     </div>` : ''}
   </div>`;
 }
@@ -3391,7 +3402,7 @@ function openAutomation(a = {}) {
         <div class="folder-row"><input class="input" id="au-folder" name="folder" autocomplete="off" placeholder="Leave empty for a text result" value="${esc(a.folder ?? '')}"><button class="btn" type="button" data-action="pick-folder" data-target="au-folder">${ICON.folder}Choose…</button></div>
         ${recentChips('au-folder')}
         <span class="help">With a folder, the AI can change files in it on every run; for git work (commit, push, pull), it runs git there instead, through GitHub Copilot or Claude Code. Use a folder you have a copy of, such as a git project.</span></div>
-      ${reviews.modeField('au-way', 'au-folder', a.isolation)}
+      ${reviews.modeField('au-way', 'au-folder', a.id ? a.isolation ?? null : a.isolation)}
       <div class="form-row">
         <div class="field"><label for="au-every">When it runs</label><select class="input" id="au-every" name="every" data-auto-every>
           ${opt('manual', 'Only when I run it', s.every)}${opt('once', 'Once, on a date', s.every)}${opt('hour', 'Every hour', s.every)}${opt('day', 'Every day', s.every)}${opt('weekday', 'Every weekday (Mon–Fri)', s.every)}${opt('week', 'Once a week', s.every)}${opt('days', 'On chosen days', s.every)}${opt('month', 'Once a month', s.every)}</select></div>
@@ -3424,7 +3435,7 @@ function automationBody(form) {
   const fd = Object.fromEntries(new FormData(form));
   // An assistant task or an AI team can work in a folder; Ask all gives a text result.
   const body = { name: fd.name, prompt: fd.prompt, mode: fd.mode, folder: fd.mode !== 'compare' ? fd.folder?.trim() || null : null, schedule: readSchedule(form) };
-  body.isolation = body.folder ? reviews.modeOf('au-way').isolation : null;
+  body.isolation = body.folder ? reviews.modeOf('au-way').isolation : null; // undefined: the project's usual way
   if ('then_id' in fd) body.then_id = fd.then_id ? Number(fd.then_id) : null;
   return body;
 }
@@ -4538,7 +4549,8 @@ function refreshLineup() {
         .catch(() => {});
     }
     try {
-      const r = await api(`/api/team${folder ? `?folder=1&dir=${encodeURIComponent(folder)}&isolation=${reviews.modeOf('tt-way').isolation ?? ''}` : ''}`);
+      const way = reviews.modeOf('tt-way').isolation;
+      const r = await api(`/api/team${folder ? `?folder=1&dir=${encodeURIComponent(folder)}${way === undefined ? '' : `&isolation=${way ?? ''}`}` : ''}`);
       box.innerHTML = r.lineup ? teamStrip(r.lineup) : '<p class="fine err-text">Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor.</p>';
     } catch {
       /* keep the last lineup */
@@ -6271,10 +6283,18 @@ const ACTIONS = {
 const standing = createInstructions({ S, esc, ICON, api, toast, load, openPanel, closeModal, openNewTask });
 Object.assign(ACTIONS, standing.actions, routing.actions, diagnostics.actions);
 Object.assign(FORMS, standing.forms);
+// A project's own settings (features/projects.js).
+const projectSettings = createProjects({ S, esc, ICON, api, toast, load, openPanel, closeModal });
+Object.assign(ACTIONS, projectSettings.actions);
+Object.assign(FORMS, projectSettings.forms);
 // What may leave this computer: allowed AIs, local-only mode and the notices (features/disclosure.js).
 const sending = createDisclosure({ S, ICON, esc, api, toast, load, openPanel, closeModal });
 Object.assign(ACTIONS, sending.actions);
 Object.assign(FORMS, sending.forms);
+// Limits on what your AIs use (features/budgets.js).
+const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, closeModal, ask: sending.ask, bar, barCls });
+Object.assign(ACTIONS, budgets.actions);
+Object.assign(FORMS, budgets.forms);
 
 // About RunFex, the policies and the open-source licenses (features/about.js).
 const about = createAbout({ S, esc, ICON, md, api, toast, openPanel });
@@ -6365,7 +6385,7 @@ async function onChange(e) {
   }
   if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
   if (act === 'toggle-demo') return toggleDemo();
-  if (sending.change(el)) return;
+  if (sending.change(el) || budgets.change(el)) return;
   if (act === 'cloud-stats') {
     el.disabled = true;
     try {
