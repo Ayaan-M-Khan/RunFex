@@ -110,18 +110,19 @@ export function createDisclosure(h) {
     let mode = body?.mode ?? 'team';
     let folder = body?.folder ?? null;
     let text = body?.goal ?? null;
+    let way = body?.isolation; // undefined: the project's usual way. Some AIs can't take part in a separate copy.
     const id = Number(path.match(/\/(\d+)\//)?.[1]);
     if (path.startsWith('/api/automations/')) {
       const a = S.data.automations.find((x) => x.id === id);
-      [mode, folder, text] = [a?.mode, a?.folder, a?.prompt];
+      [mode, folder, text, way] = [a?.mode, a?.folder, a?.prompt, a?.isolation ?? null];
     } else if (path.startsWith('/api/tasks/')) {
       const t = S.data.tasks.find((x) => x.id === id);
       if (t?.kind !== 'team' || body?.engine) return []; // "Go on with" one of them
-      [mode, folder, text] = [t.team?.mode ?? 'team', t.folder, body?.text ?? t.description];
+      [mode, folder, text, way] = [t.team?.mode ?? 'team', t.folder, body?.text ?? t.description, t.isolation ?? null];
     } else if (path !== '/api/team-tasks') return [];
     if (mode === 'compare') return uniq([...readyIds().slice(0, 6), team?.builder.id].filter(Boolean));
     if (mode !== 'team') return [];
-    const q = new URLSearchParams({ ...(folder ? { folder: '1', dir: folder } : {}), ...(text ? { text: String(text).slice(0, 1000) } : {}) });
+    const q = new URLSearchParams({ ...(folder ? { folder: '1', dir: folder, ...(way === undefined ? {} : { isolation: way ?? '' }) } : {}), ...(text ? { text: String(text).slice(0, 1000) } : {}) });
     const { lineup } = await h.api(`/api/team?${q}`);
     return uniq(Object.values(lineup ?? {}).map((e) => e.id));
   }
