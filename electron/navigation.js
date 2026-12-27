@@ -40,6 +40,13 @@ export function guardNavigation(contents, origin, openExternal) {
   });
 }
 
+/** Opens Google's sign-in page in the default browser, and nothing else. Rejects when no browser could be started. */
+export async function openSignIn(url, openExternal) {
+  const u = new URL(url);
+  if (u.origin !== 'https://accounts.google.com' || u.username || u.password) throw new Error('That isn’t Google’s sign-in page.');
+  await openExternal(u.href);
+}
+
 /**
  * Opens a folder in the system's file manager. Only ever a folder: a file would be opened or run instead, and so would
  * a macOS app, which is a folder too. `deps`: { stat, openPath }.

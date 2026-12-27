@@ -126,7 +126,7 @@ export function childEnv(extra = {}) {
   for (const k of Object.keys(env)) {
     // RunFex's own settings (ACC_*: its encryption key, data folder, database) are never passed on: an AI app could
     // read them, and a prompt injection could make it print them.
-    if (/^ACC_/i.test(k) || k === 'MERIDIAN_HANDED_OFF') delete env[k];
+    if (/^(ACC|RUNFEX)_/i.test(k) || k === 'MERIDIAN_HANDED_OFF') delete env[k];
     else if (['ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS', 'MCP_CONNECTION_NONBLOCKING'].includes(k)) delete env[k];
     else if (nested && !CLAUDE_SIGN_IN.test(k) && (/^CLAUDE_CODE_|^CLAUDE_AGENT_SDK_|^CLAUDE_PREVIEW_|^MCP_SERVER_/.test(k) || ['CLAUDECODE', 'CLAUDE_PID'].includes(k))) delete env[k];
   }

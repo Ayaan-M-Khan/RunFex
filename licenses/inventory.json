@@ -1,6 +1,6 @@
 {
   "generated_by": "scripts/licenses/generate.mjs",
-  "lock_sha256": "24a9355f4048645cb305710ca53baa18a03b4d88ca6fbbd665f326c6490d7124",
+  "lock_sha256": "46015eb6056ec3e08f34488d89bbd002e7e8275f257adc0c0219ef5931cbb05c",
   "counts": {
     "distributed": {
       "Apache-2.0": 2,
@@ -10,7 +10,7 @@
       "LGPL-2.1-or-later AND BSD-3-Clause": 1,
       "LicenseRef-Microsoft-Proprietary": 1,
       "LicenseRef-WinShell-Freeware": 1,
-      "MIT": 73,
+      "MIT": 74,
       "OFL-1.1": 2,
       "Unlicense": 1,
       "Zlib": 2
@@ -1707,6 +1707,38 @@
       ],
       "copyright": [
         "Copyright (c) 2014 Forbes Lindesay"
+      ],
+      "attribution": "Keep the copyright notice and licence text with every copy.",
+      "notice_file": null,
+      "distributed": true,
+      "stays_installed": true,
+      "modified": false,
+      "source_disclosure": false,
+      "redistribution_permitted": true,
+      "commercial_use_permitted": true,
+      "unresolved": false,
+      "vendored": []
+    },
+    {
+      "id": "npm:jose@6.3.1",
+      "name": "jose",
+      "version": "6.3.1",
+      "kind": "npm",
+      "path": "node_modules/jose",
+      "repository": "https://github.com/panva/jose",
+      "author": "Filip Skokan",
+      "license": "MIT",
+      "license_files": [
+        {
+          "file": "LICENSE.md",
+          "sha256": "8078b0829d6c3e9ecde2f003e1966e4cad3efc6e7a640efbab0313cc166b1af1"
+        }
+      ],
+      "license_location": [
+        "LICENSE.md"
+      ],
+      "copyright": [
+        "Copyright (c) 2018 Filip Skokan"
       ],
       "attribution": "Keep the copyright notice and licence text with every copy.",
       "notice_file": null,
