@@ -28,6 +28,8 @@ const fmtNum = (n) =>
   n == null ? null : n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n));
 const fmtPct = (n) => (n == null ? null : `${Math.round(n)}%`);
 const or = (v, label = 'Not available') => (v == null ? `<span class="faint">${esc(label)}</span>` : esc(v));
+/** Scrolling moves smoothly, unless the system asks for less motion. */
+const glide = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const cap1 = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 function rel(iso) {
@@ -537,6 +539,7 @@ function renderShell() {
         <button class="wb-search" data-action="open-palette" aria-label="Search or run a command">${ICON.search}<span>Search</span><kbd>Ctrl P</kbd></button>
         <button class="btn icon-btn ghost" data-action="toggle-dock" aria-pressed="false" aria-label="Chat panel" title="Chat panel (Ctrl+L)">${ICON.chat}</button>
         <a class="btn icon-btn ghost" href="#notifications" aria-label="Alerts" title="Alerts">${ICON.bell}<span class="dot-badge" id="bell-count" hidden></span></a>
+        <button class="btn icon-btn ghost hide-lg" data-action="open-palette" aria-label="All pages, search and commands" title="All pages, search and commands">${ICON.search}</button>
         <a class="btn icon-btn ghost hide-lg" href="#settings" aria-label="Settings">${ICON.gear}</a>
       </header>
       <div class="demo-banner" id="demo-banner" hidden>
@@ -760,7 +763,7 @@ function navTools() {
     const manual = t.replaced_by ? ' · tracked by hand' : '';
     return `<a href="#tool-${t.id}" class="nav-tool ${S.flashTool === t.id ? 'flash' : ''}" ${cur} title="${esc(`${t.name}${manual} · ${st.label}`)}">
       ${logo(t, 'xs')}<span class="nav-tool-name">${esc(t.name)}${manual ? '<span class="nav-tool-sub">manual</span>' : ''}</span>
-      <span class="nav-dot d-${st.dot} ${busy ? 'pulse' : ''}" aria-label="${esc(st.label)}"></span></a>`;
+      <span class="nav-dot d-${st.dot} ${busy ? 'pulse' : ''}" role="img" aria-label="${esc(st.label)}"></span></a>`;
   }).join('') + foundRows);
 }
 
@@ -2172,7 +2175,7 @@ const VIEWS = {
                 ${d.engines.map((e) => `<option value="${e.id}" ${cur === e.id ? 'selected' : ''} ${e.ready || cur === e.id ? '' : 'disabled'}>${esc(e.label)}${e.ready ? '' : ` · ${esc(here(e.reason))}`}</option>`).join('')}
               </select></label>`;
           }).join('')}</div>
-          <label class="switch summary-switch"><span><span class="switch-label">Let my ratings steer Automatic</span><span class="faint small">Your Good and Not good from the last 90 days lean each kind of work toward the AIs whose work you like, by up to 10%. Off keeps your ratings but stops using them. <a href="#stats">See what they changed</a> · <button type="button" class="link" data-action="ratings-csv" data-all="1" ${dis}>Download all my ratings (CSV)</button></span></span><input type="checkbox" data-setting="ratings_steer" ${st.ratings_steer !== false ? 'checked' : ''} ${dis}></label>
+          <label class="switch summary-switch" for="s-steer"><span><span class="switch-label">Let my ratings steer Automatic</span><span class="faint small">Your Good and Not good from the last 90 days lean each kind of work toward the AIs whose work you like, by up to 10%. Off keeps your ratings but stops using them. <a href="#stats">See what they changed</a> · <button type="button" class="link" data-action="ratings-csv" data-all="1" ${dis}>Download all my ratings (CSV)</button></span></span><input type="checkbox" id="s-steer" data-setting="ratings_steer" ${st.ratings_steer !== false ? 'checked' : ''} ${dis}></label>
           <label class="switch summary-switch"><span><span class="switch-label">Ask me to rate recent work</span><span class="faint small">Overview says when finished work from the last two weeks is waiting for your rating, and Statistics lists up to three of those tasks with Good and Not good beside each.</span></span><input type="checkbox" data-setting="ratings_ask" ${st.ratings_ask !== false ? 'checked' : ''} ${dis}></label>
         </section>
 
@@ -2252,7 +2255,7 @@ const VIEWS = {
         <section class="card" id="set-backup" tabindex="-1"><div class="card-head">${ICON.download}<h3>Backup</h3></div>
           <p class="muted small">Save your tools, tasks and their results, conversations, alerts and settings to a file. Backups never include your password, API keys or ingest tokens, so a backup file is safe to keep, and you add keys again after restoring.</p>
           <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a backup</button>
-            <label class="btn ${d.demo ? 'disabled' : ''}">${ICON.folder}Restore from a backup…<input type="file" accept="application/json,.json" data-action-change="backup-file" hidden ${dis}></label></div>
+            <label class="btn ${d.demo ? 'disabled' : ''}">${ICON.folder}Restore from a backup…<input type="file" class="sr-only" accept="application/json,.json" data-action-change="backup-file" ${dis}></label></div>
           <div id="restore-confirm"></div>
           ${localBackups.block(d)}
         </section>
@@ -2286,7 +2289,7 @@ async function jumpToSetting(id) {
   const sec = document.getElementById(id);
   if (!sec) return;
   jumpedTo = id;
-  sec.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  sec.scrollIntoView({ block: 'start', behavior: glide() });
   sec.focus({ preventScroll: true });
   markSettingsSection();
 }
@@ -3042,7 +3045,7 @@ function openPalette(prefix = '') {
   S.pal = { q: prefix, active: 0, back: document.activeElement, items: paletteItems() };
   $('#palette-root').innerHTML = `<div class="pal-overlay" data-pal="overlay">
     <div class="pal" role="dialog" aria-modal="true" aria-label="Search and commands">
-      <div class="pal-input">${ICON.search}<input id="pal-q" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" placeholder="Search tasks, results, conversations and files, or type > for commands" value="${esc(prefix)}"></div>
+      <div class="pal-input">${ICON.search}<input id="pal-q" aria-label="Search and commands" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" placeholder="Search tasks, results, conversations and files, or type > for commands" value="${esc(prefix)}"></div>
       <ul class="pal-list" id="pal-list" role="listbox" aria-label="Results"></ul>
       <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span><span><kbd>&gt;</kbd> commands</span><button type="button" class="link pal-how" data-pal="how">Search tips</button></div>
     </div></div>`;
@@ -3139,13 +3142,13 @@ function closePalette({ restore = true } = {}) {
   S.palThreads = null; // fetched again next time, in case conversations changed
   const root = $('#palette-root');
   if (root) root.innerHTML = '';
-  if (restore && back?.isConnected) back.focus?.({ preventScroll: true });
+  if (restore && root) giveBackFocus(back);
 }
 
 function runPalette(i) {
   const it = S.pal?.results?.[i];
   if (!it) return;
-  closePalette({ restore: it.kind === 'cmd' });
+  closePalette({ restore: it.kind !== 'page' && it.kind !== 'tool' });
   Promise.resolve(it.run()).catch((err) => toast(err.message, true));
 }
 
@@ -3893,12 +3896,25 @@ const AFTER = {
 function openPanel(title, body, { center = false, wide = false, focus = true } = {}) {
   // One that's already open is redrawn in place, without sliding in again.
   const open = Boolean($('#modal-root .panel'));
-  if (!open) S.returnFocus = document.activeElement;
+  if (!open) {
+    S.returnFocus = document.activeElement;
+    S.returnSpot = focusSpot(document.body); // the same control, if a refresh redraws it meanwhile
+  }
+  const kept = open ? focusSpot($('#modal-root')) : null;
   $('#modal-root').innerHTML = `<div class="overlay ${center ? 'center' : ''} ${open ? 'still' : ''}" data-action="overlay">
-    <div class="panel ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <div class="panel ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1">
       <div class="panel-head"><h2>${esc(title)}</h2><button class="btn icon-btn ghost" data-action="close" aria-label="Close">${ICON.close}</button></div>
       <div class="panel-body">${body}</div></div></div>`;
-  if (focus) $('#modal-root .panel-body input, #modal-root .panel-body button')?.focus();
+  // Redrawn while you're in it: focus stays on the control it was on.
+  if (!focus && open) return void (kept ? giveBackFocus(null, kept) : null);
+  // The first control you can use, or the dialog itself when it has none (or puts the cursor somewhere itself).
+  const first = focus && [...document.querySelectorAll('#modal-root .panel-body :is(input, button)')].find((el) => !el.disabled && el.type !== 'hidden' && el.offsetParent);
+  (first || $('#modal-root .panel')).focus({ preventScroll: !first });
+}
+/** Puts focus back where it was before a dialog, on the same control if it was drawn again, else on the page. */
+function giveBackFocus(back, spot) {
+  const el = back?.isConnected && back !== document.body ? back : spot && (document.querySelectorAll(spot.sel)[spot.i] ?? $(spot.sel));
+  (el ?? $('#content'))?.focus({ preventScroll: true });
 }
 function closeModal() {
   const onClose = S.onModalClose;
@@ -3907,8 +3923,10 @@ function closeModal() {
   const hadPanel = Boolean($('#modal-root .panel'));
   $('#modal-root').innerHTML = '';
   const back = S.returnFocus;
+  const spot = S.returnSpot;
   S.returnFocus = null;
-  if (hadPanel && back?.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
+  S.returnSpot = null;
+  if (hadPanel) giveBackFocus(back, spot);
   S.add = null;
   S.openTask = null;
   changes.reset();
@@ -5533,7 +5551,7 @@ const ACTIONS = {
   },
   'go-cloud-sync'() {
     location.hash = '#settings';
-    setTimeout(() => $('#cloud-sync')?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250);
+    setTimeout(() => $('#cloud-sync')?.scrollIntoView({ block: 'center', behavior: glide() }), 250);
   },
   'cloud-setup'() {
     S.cloudSetupOpen = true;
@@ -5779,7 +5797,7 @@ const ACTIONS = {
   },
   'go-update'() {
     if (S.page !== 'settings') location.hash = '#settings';
-    setTimeout(() => document.getElementById('updates')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+    setTimeout(() => document.getElementById('updates')?.scrollIntoView({ behavior: glide(), block: 'center' }), 60);
   },
   'new-automation'(el) {
     const t = AUTO_TEMPLATES[Number(el.dataset.template)];
@@ -6437,7 +6455,7 @@ async function askRetry(t, how) {
 /** Brings a part of the open task's panel into view, with focus there. */
 function showInPanel(el) {
   if (!el) return;
-  el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  el.scrollIntoView({ behavior: glide(), block: 'start' });
   if (!el.matches('summary, button, a, input')) el.tabIndex = -1;
   el.focus({ preventScroll: true });
 }
@@ -6455,7 +6473,7 @@ async function onClick(e) {
     if (pal.dataset.pal === 'pick') return runPalette(Number(pal.dataset.i));
     if (pal.dataset.pal === 'overlay' && e.target === pal) return closePalette();
     if (pal.dataset.pal === 'how') {
-      closePalette({ restore: false });
+      closePalette();
       return openPanel('Search tips', `<p>Search finds tasks, what you asked and what came back, notes, tags, errors, conversations, files tasks changed and the lines in them, automations and why they didn’t run, projects, AIs and standing instructions. It takes ${SEARCH_HELP}.</p>
         <p class="muted small">Words can be in any order and in different places of the same thing. Several filters narrow it together. <code>tag:</code>, <code>ai:</code>, <code>status:</code>, <code>folder:</code> and <code>is:</code> find only tasks, <code>file:</code> also the changed files. The search box on Tasks takes the same.</p>`, { center: true });
     }
@@ -6786,13 +6804,16 @@ async function boot() {
         if (items.length) {
           const first = items[0];
           const last = items[items.length - 1];
-          const inside = $('#modal-root .panel').contains(document.activeElement);
-          if (e.shiftKey && (document.activeElement === first || !inside)) {
+          const at = document.activeElement;
+          const inside = $('#modal-root .panel').contains(at);
+          // Focus can also be on something that isn't in the list, such as a part you scroll: what's before and after it counts.
+          const beyond = (side) => !items.includes(at) && !items.some((el) => at.compareDocumentPosition(el) & side);
+          if (e.shiftKey && (at === first || !inside || beyond(Node.DOCUMENT_POSITION_PRECEDING))) {
             e.preventDefault();
             last.focus();
             return;
           }
-          if (!e.shiftKey && (document.activeElement === last || !inside)) {
+          if (!e.shiftKey && (at === last || !inside || beyond(Node.DOCUMENT_POSITION_FOLLOWING))) {
             e.preventDefault();
             first.focus();
             return;
@@ -6825,11 +6846,16 @@ async function boot() {
           if (n) S.pal.active = (S.pal.active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
           return renderPalette();
         }
-        if (e.key === 'Enter') {
+        const how = $('.pal-how');
+        if (e.key === 'Enter' && document.activeElement !== how) {
           e.preventDefault();
           return runPalette(S.pal.active);
         }
-        if (e.key === 'Tab') e.preventDefault();
+        // Two things take focus here: the search box and Search tips.
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          return (document.activeElement === how ? $('#pal-q') : how).focus();
+        }
       }
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();

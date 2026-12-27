@@ -13,6 +13,7 @@ a.btn.small { text-decoration: none; }
 
 /* A document in a panel */
 .about-doc { min-width: 0; outline: 0; font-size: 13.5px; line-height: 1.6; color: var(--text-2); overflow-wrap: anywhere; }
+.about-doc:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
 .about-doc > :first-child { margin-top: 0; }
 .about-doc > :last-child { margin-bottom: 0; }
 .about-doc :is(h3, h4, h5) { margin: 22px 0 6px; font-family: var(--font); font-size: 14px; font-weight: 600; letter-spacing: 0; color: var(--text); }

@@ -110,7 +110,7 @@ export function createAbout(h) {
   async function openDoc(doc) {
     const title = { privacy: 'Privacy policy', terms: 'Terms of use', license: 'RunFex license', notices: 'Third-party notices' }[doc];
     if (!title) return;
-    h.openPanel(title, '<div class="about-doc" id="about-doc" tabindex="-1" role="status">Loading…</div>', { wide: true, center: true });
+    h.openPanel(title, '<div class="about-doc" id="about-doc" tabindex="0" role="status">Loading…</div>', { wide: true, center: true });
     const box = document.getElementById('about-doc');
     box.focus();
     let html;
