@@ -10,7 +10,7 @@
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters } from './adapters/index.js';
 import { encrypt } from './crypto.js';
-import { COUNT_MAX, HttpError, NOTE_MAX, cleanCount, isNetworkPath, nowIso, storedTags } from './util.js';
+import { COUNT_MAX, HttpError, NOTE_MAX, cleanCount, cleanTime, isNetworkPath, nowIso, storedTags } from './util.js';
 import { MISSES, cleanSchedule, setChain } from './automations.js';
 import { savedValues } from './blanks.js';
 import { cleanFolder } from './team.js';
@@ -106,7 +106,7 @@ export function previewBackup(b) {
   if (Array.isArray(b.budgets)) notes.push(b.budgets.length ? 'Its limits replace yours. Look them over in Settings.' : 'It has no limits, so yours are removed. The monthly budgets of tools aren’t part of these.');
   if (Array.isArray(b.automations) && b.automations.length) notes.push('Its automations come back switched off, so nothing runs until you turn them on.');
   return {
-    compatible: true, problem: null, notes, exported_at: typeof b.exported_at === 'string' && Number.isFinite(Date.parse(b.exported_at)) ? new Date(b.exported_at).toISOString() : null,
+    compatible: true, problem: null, notes, exported_at: cleanTime(b.exported_at),
     app_version: versionParts(b.app_version) ? b.app_version : null, counts: backupCounts(b), now: currentCounts(),
   };
 }
@@ -131,6 +131,27 @@ function fits(type, v) {
 
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
 
+const AHEAD = ['eta', 'scheduled_for', 'due_at', 'next_run_at']; // times that may still be to come
+const TIME = /_at$|^at$|^eta$|^scheduled_for$/;
+/**
+ * A row with every time in it checked. A damaged one is left out, or where the app needs one, becomes the nearest the
+ * row still has, or now. What already happened is never after now, or it would stay on top of every list.
+ */
+function withTimes(r, have, now) {
+  const out = { ...r };
+  const damaged = [];
+  for (const [k, type] of have) {
+    if (type !== 'TEXT' || !TIME.test(k) || r[k] == null) continue;
+    out[k] = cleanTime(r[k], AHEAD.includes(k) ? null : now);
+    if (!out[k]) damaged.push(k);
+  }
+  const order = (k) => (k === 'created_at' ? ['started_at', 'finished_at', 'updated_at'] : ['finished_at', 'updated_at', 'started_at', 'created_at']);
+  const near = (k) => order(k).map((x) => out[x]).find(Boolean) ?? now;
+  for (const k of ['created_at', 'updated_at', 'at']) if (have.has(k) && !out[k]) out[k] = near(k);
+  if (damaged.includes('finished_at') && ['completed', 'failed'].includes(r.status)) out.finished_at = near('finished_at');
+  return out;
+}
+
 const STAGE_STATUSES = ['pending', 'running', 'waiting', 'done', 'failed', 'skipped'];
 
 /** A restored task's detail, with steps the app can show, and without a folder on a network server the backup names. */
@@ -154,7 +175,8 @@ function restoredDetail(v, shown, kind) {
   if (out.extras !== undefined) out.extras = cleanExtras(out.extras);
   if (out.stages !== undefined || kind === 'team') {
     out.stages = (Array.isArray(out.stages) ? out.stages : []).filter((x) => x && typeof x === 'object' && typeof x.key === 'string')
-      .map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([, y]) => typeof y === 'string' || typeof y === 'boolean')), status: STAGE_STATUSES.includes(x.status) ? x.status : 'skipped' }));
+      .map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([, y]) => typeof y === 'string' || typeof y === 'boolean')), status: STAGE_STATUSES.includes(x.status) ? x.status : 'skipped',
+        ...Object.fromEntries(Object.keys(x).filter((k) => /_at$/.test(k)).map((k) => [k, cleanTime(x[k], nowIso())])) }));
   }
   return JSON.stringify(out);
 }
@@ -177,14 +199,28 @@ function restoredMessages(v) {
 function insertRows(table, rows, skip = []) {
   if (!rows.length) return;
   const have = cols(table);
-  for (const r of rows) {
-    if (!r || typeof r !== 'object') continue;
+  const now = nowIso();
+  for (const raw of rows) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = withTimes(raw, have, now);
     const keys = Object.keys(r).filter((k) => have.has(k) && !skip.includes(k));
     if (!keys.length) continue;
     db.prepare(`INSERT OR IGNORE INTO ${table}(${keys.join(', ')}) VALUES(${keys.map(() => '?').join(', ')})`).run(
       ...keys.map((k) => fits(have.get(k), r[k])),
     );
   }
+}
+
+/**
+ * A restored alert's key says what it's about, and automations and limits come back under new ids. One whose automation
+ * didn't come back, and any limit's, points at nothing (0) rather than at another one.
+ */
+function restoredKey(key, newId) {
+  if (typeof key !== 'string') return null;
+  const [, what, id, rest] = /^(auto|auto-off|auto-local|budget-held|budget):(\d+):(.*)$/s.exec(key) ?? [];
+  if (!what) return key;
+  const now = what === 'budget' ? null : newId.get(Number(id));
+  return now ? `${what}:${now}:${rest}` : `${what}:0:${id}:${rest}`;
 }
 
 const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -203,7 +239,7 @@ function restoreRatings(rows, now) {
     const reason = r.value === -1 && typeof r.reason === 'string' && Object.hasOwn(REASONS, r.reason) ? r.reason : null;
     const category = typeof r.category === 'string' && /^[a-z]{1,20}$/.test(r.category) ? r.category : 'general';
     // A date from the future would keep a rating counting forever.
-    const at = typeof r.at === 'string' && Number.isFinite(Date.parse(r.at)) ? new Date(Math.min(Date.parse(r.at), Date.parse(now))).toISOString() : now;
+    const at = cleanTime(r.at, now) ?? now;
     if (r.part === 'reply') {
       if (threads.has(r.thread_id) && Number.isInteger(r.turn) && r.turn >= 0 && r.turn < 100_000) add.run(null, r.thread_id, r.turn, 'reply', r.engine, category, r.value, reason, at);
       continue;
@@ -234,7 +270,7 @@ function restoreRatings(rows, now) {
  * Backups from before 1.34.1 don't have any of this.
  */
 function restoreRuns(runs, log, automations, newId, now) {
-  const time = (v) => (typeof v === 'string' && Date.parse(v) <= Date.parse(now) ? new Date(v).toISOString() : null);
+  const time = (v) => (cleanTime(v) <= now ? cleanTime(v) : null);
   const tasks = new Set(db.prepare('SELECT id FROM tasks').all().map((t) => t.id));
   const owner = new Map(); // task → the automation it was a run of
   const link = db.prepare('INSERT OR IGNORE INTO automation_runs(automation_id, task_id, due_at, started_by) VALUES(?, ?, ?, ?)');
@@ -247,7 +283,7 @@ function restoreRuns(runs, log, automations, newId, now) {
   const note = db.prepare('INSERT INTO automation_log(automation_id, at, due_at, kind, reason) VALUES(?, ?, ?, ?, ?)');
   for (const l of log.slice(-5000)) {
     const id = newId.get(l?.automation_id);
-    if (id && time(l.at) && MISSES.includes(l.kind) && typeof l.reason === 'string') note.run(id, time(l.at), Number.isFinite(Date.parse(l.due_at)) ? new Date(l.due_at).toISOString() : null /* a run you skipped may still be ahead */, l.kind, l.reason.slice(0, 300));
+    if (id && time(l.at) && MISSES.includes(l.kind) && typeof l.reason === 'string') note.run(id, time(l.at), cleanTime(l.due_at) /* a run you skipped may still be ahead */, l.kind, l.reason.slice(0, 300));
   }
   const newest = db.prepare('SELECT MAX(task_id) AS id FROM automation_runs WHERE automation_id = ?');
   const save = db.prepare('UPDATE automations SET last_run_at = ?, last_task_id = ?, last_error = ? WHERE id = ?');
@@ -283,7 +319,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
       const needsKey = Boolean(a.credential);
       const status = needsKey ? 'error' : a.sync ? 'pending' : 'tracked';
       ins.run(i.id, i.adapter, String(i.name ?? a.name).slice(0, 80), Number.isFinite(i.budget_usd) ? i.budget_usd : null, i.enabled === 0 ? 0 : 1, status,
-        needsKey ? 'Restored from a backup, which doesn’t include keys. Add the key again on this tool’s page.' : null, i.created_at ?? now);
+        needsKey ? 'Restored from a backup, which doesn’t include keys. Add the key again on this tool’s page.' : null, cleanTime(i.created_at, now) ?? now);
     }
     for (const k of keep) {
       if (!k?.secret || !adapters[k.adapter]) continue;
@@ -297,7 +333,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
       db.prepare("UPDATE integrations SET secret_enc = ?, secret_hint = ?, status = 'pending', last_error = NULL WHERE id = ?").run(encrypt(k.secret, id), k.secret_hint ?? null, id);
     }
     const ids = new Set(integrations.map((i) => i.id));
-    insertRows('usage_daily', arr(b.usage_daily, 'usage').filter((u) => ids.has(u.integration_id) && KEPT_USAGE_SOURCES.includes(u.source) && /^\d{4}-\d\d-\d\d$/.test(u.day))
+    insertRows('usage_daily', arr(b.usage_daily, 'usage').filter((u) => ids.has(u.integration_id) && KEPT_USAGE_SOURCES.includes(u.source) && /^\d{4}-\d\d-\d\d$/.test(u.day) && cleanTime(u.day))
       .map((u) => ({ ...u, ...Object.fromEntries(COUNTS.filter((k) => k in u).map((k) => [k, cleanCount(u[k])])) })));
     const tasks = arr(b.tasks, 'tasks').filter((t) => ids.has(t.integration_id) && t.kind !== 'session');
     // A task that was running when the backup was made isn't running now.
@@ -312,7 +348,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
         if (summary && typeof summary === 'object' && !Array.isArray(summary)) {
           changes = JSON.stringify({
             ...summary, files: count(summary.files), added: count(summary.added), removed: count(summary.removed), more: count(summary.more),
-            put_back: summary.put_back ? { at: String(summary.put_back.at ?? ''), files: count(summary.put_back.files) } : undefined,
+            put_back: summary.put_back ? { at: cleanTime(summary.put_back.at, now), files: count(summary.put_back.files) } : undefined,
             left_out: Array.isArray(summary.left_out) ? summary.left_out.filter((x) => typeof x === 'string').slice(0, 20).map((x) => x.slice(0, 200)) : [],
             imported: true, new_dirs: [],
           });
@@ -330,7 +366,6 @@ export function restoreBackup(b, { keep = [] } = {}) {
     restoreReviews(arr(b.reviews, 'reviews'), new Set(db.prepare('SELECT id FROM tasks').all().map((t) => t.id)));
     insertRows('assistant_threads', arr(b.assistant_threads, 'conversations').filter((t) => t && typeof t === 'object').map((t) => restoredThread({ ...t, messages: restoredMessages(t.messages) })));
     restoreRatings(arr(b.ratings, 'ratings'), now);
-    insertRows('notifications', arr(b.notifications, 'alerts'));
     db.prepare('DELETE FROM automations').run();
     const newId = new Map(); // id in the backup → id it was restored as
     const chains = [];
@@ -358,7 +393,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
           isolation = 'review';
         }
         const { lastInsertRowid } = db.prepare('INSERT INTO automations(name, prompt, mode, folder, isolation, schedule, enabled, next_run_at, blank_values, created_at) VALUES(?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)')
-          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, isolation, JSON.stringify(schedule), JSON.stringify(savedValues(a.blank_values, String(a.prompt).slice(0, 4000))), a.created_at ?? now);
+          .run(String(a.name).slice(0, 80), String(a.prompt).slice(0, 4000), a.mode, folder, isolation, JSON.stringify(schedule), JSON.stringify(savedValues(a.blank_values, String(a.prompt).slice(0, 4000))), cleanTime(a.created_at, now) ?? now);
         if (Number.isInteger(a.id)) newId.set(a.id, Number(lastInsertRowid));
         if (Number.isInteger(a.then_id)) chains.push([Number(lastInsertRowid), a.then_id]);
       } catch {
@@ -373,6 +408,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
         /* a link that would loop or run too long is left off */
       }
     }
+    insertRows('notifications', arr(b.notifications, 'alerts').map((n) => (n && typeof n === 'object' ? { ...n, dedupe_key: restoredKey(n.dedupe_key, newId) } : n)));
     restoreRuns(arr(b.automation_runs, 'automation runs'), arr(b.automation_log, 'automation history'), arr(b.automations, 'automations'), newId, now);
     if (b.settings && typeof b.settings === 'object') {
       // Each value goes through the Settings page's checks; one that breaks them keeps your current value.
@@ -388,6 +424,6 @@ export function restoreBackup(b, { keep = [] } = {}) {
     restoreDisclosure(b.disclosure); // can only make what may be sent stricter, never wider
   });
   forgetRatings(); // routing uses the restored ratings (and settings) from now on
-  addEvent(null, 'connection', `Restored a backup from ${String(b.exported_at ?? 'an unknown date').slice(0, 10)}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations${counts.instructions ? ', with standing instructions' : ''}`);
+  addEvent(null, 'connection', `Restored a backup from ${cleanTime(b.exported_at)?.slice(0, 10) ?? 'an unknown date'}: ${counts.tools} tools, ${counts.tasks} tasks, ${counts.conversations} conversations${counts.instructions ? ', with standing instructions' : ''}`);
   return counts;
 }

@@ -2,6 +2,7 @@ import { adapters } from './adapters/index.js';
 import { DEFAULT_SETTINGS } from './db.js';
 import { CATEGORIES } from './router.js';
 import { performanceOf } from './stats.js';
+import { attentionLines } from './attention.js';
 import { ASKED, SENT, demoSource } from './demo-period.js';
 import { addDays, lastNDays, startOfUtcMonth, utcDay } from './util.js';
 import { nextRun } from './automations.js';
@@ -353,7 +354,7 @@ export function demoState(now = new Date()) {
     { id: 3, kind: 'task_failed', severity: 'err', title: 'Task failed: Scrape partner directory', body: 'Nightly research agent: Target site returned HTTP 429 after 40 pages.', read: 0, created_at: ago(88) },
     { id: 4, kind: 'limit_reached', severity: 'err', title: 'Cursor reached its monthly budget', body: '$20.00 spent of the $20.00 budget you set.', read: 1, created_at: ago(60 * 26) },
     { id: 5, kind: 'scheduled', severity: 'info', title: 'Starting soon: Draft monthly usage report', body: 'Nightly research agent is scheduled to run it within the hour.', read: 1, created_at: ago(10) },
-  ];
+  ].map((n) => ({ ...n, group: null, retry: null, link: { 1: { type: 'tool', id: 2 }, 2: { type: 'tool', id: 6 }, 3: { type: 'tasks', filter: 'failed' }, 4: { type: 'tool', id: 4 }, 5: { type: 'tasks', filter: 'upcoming' } }[n.id] }));
 
   const feed = [
     { id: 9, kind: 'task_running', message: 'Nightly research agent started “Weekly competitor digest”', created_at: ago(18), tool_name: 'Nightly research agent' },
@@ -366,15 +367,22 @@ export function demoState(now = new Date()) {
 
   const enabled = tools;
   const sum = (k) => enabled.reduce((a, t) => (t[k] == null ? a : a + t[k]), 0);
+  const stats = {
+    connected: tools.length, active: tools.filter((t) => t.active).length, needs_attention: tools.filter((t) => ['error', 'signin', 'missing'].includes(t.status)).length,
+    running: 5, queued: 1, scheduled: 2, completed_today: 2, failed_today: 1, sessions_running: 1, to_rate: 0, to_rate_recent: 0, not_good: 0,
+    cost_today: sum('cost_today'), cost_mtd: sum('cost_mtd'), tokens_today: sum('tokens_today'), tokens_mtd: sum('tokens_mtd'),
+    requests_mtd: sum('requests_mtd'), tools_reporting_cost: 4, ceiling_usd: 300,
+  };
+  const budgets = [
+    { id: 1, scope: 'project', folder: 'C:\\Users\\alex\\projects\\website', automation_id: null, integration_id: null, period: 'month', measure: 'runs', amount: 40, action: 'ask', covers: 'website', limit_text: '40 runs a month', used_text: '31 runs', used: 31, quality: 'exact', why: null, pct: 77.5, reached: false },
+    { id: 2, scope: 'overall', folder: null, automation_id: null, integration_id: null, period: 'day', measure: 'usd', amount: 20, action: 'tell', covers: 'All tools', limit_text: '$20.00 a day', used_text: '$7.40', used: 7.4, quality: 'partial', why: 'Only tools that report cost. Subscriptions aren’t in it.', pct: 37, reached: false },
+  ].map((b) => ({ ...b, created_at: ago(20 * 1440), resets_at: null }));
+  const update = { ...updateView(), notes: null, can_install: false, installing: false, progress: null, result: null };
+  const backup = { every: 'day', last_at: ago(60 * 9), last_error: null };
   return {
     demo: true,
     generated_at: now.toISOString(),
-    stats: {
-      connected: tools.length, active: tools.filter((t) => t.active).length, needs_attention: 1,
-      running: 5, queued: 1, scheduled: 2, completed_today: 2, failed_today: 1, sessions_running: 1,
-      cost_today: sum('cost_today'), cost_mtd: sum('cost_mtd'), tokens_today: sum('tokens_today'), tokens_mtd: sum('tokens_mtd'),
-      requests_mtd: sum('requests_mtd'), tools_reporting_cost: 4, ceiling_usd: 300,
-    },
+    stats,
     tools,
     usage: {
       days,
@@ -390,6 +398,7 @@ export function demoState(now = new Date()) {
       .sort((a, b) => (a.scheduled_for ?? '9999').localeCompare(b.scheduled_for ?? '9999')),
     feed,
     notifications,
+    alerts: { total: notifications.length, unread: notifications.filter((n) => !n.read).length, problems: notifications.filter((n) => n.severity !== 'info').length, snoozed: 0, history: notifications.length },
     unread: notifications.filter((n) => !n.read).length,
     snoozed: 0,
     summary: {
@@ -403,12 +412,12 @@ export function demoState(now = new Date()) {
     shortcut: null,
     automations_paused: false,
     reviews: [],
-    budgets: [
-      { id: 1, scope: 'project', folder: 'C:\\Users\\alex\\projects\\website', automation_id: null, integration_id: null, period: 'month', measure: 'runs', amount: 40, action: 'ask', covers: 'website', limit_text: '40 runs a month', used_text: '31 runs', used: 31, quality: 'exact', why: null, pct: 77.5, reached: false },
-      { id: 2, scope: 'overall', folder: null, automation_id: null, integration_id: null, period: 'day', measure: 'usd', amount: 20, action: 'tell', covers: 'All tools', limit_text: '$20.00 a day', used_text: '$7.40', used: 7.4, quality: 'partial', why: 'Only tools that report cost. Subscriptions aren’t in it.', pct: 37, reached: false },
-    ].map((b) => ({ ...b, created_at: ago(20 * 1440), resets_at: null })),
+    attention: attentionLines({ unfinished: tasks.filter((t) => t.status === 'failed' && t.finished_at > ago(3 * 1440)), tools: tools.map((t) => ({ enabled: true, ...t })), budgets, stats, backup, update }),
+    recent: tasks.filter((t) => t.finished_at && t.kind !== 'session').sort((a, b) => b.finished_at.localeCompare(a.finished_at)).slice(0, 5),
+    backup,
+    budgets,
     recent_folders: ['C:\\Users\\alex\\projects\\website', 'C:\\Users\\alex\\projects\\billing-service'],
-    update: { ...updateView(), notes: null, can_install: false, installing: false, progress: null, result: null },
+    update,
     task_kinds: { code: 'Coding', debug: 'Debugging', writing: 'Writing', research: 'Research', analysis: 'Analysis', planning: 'Planning', quick: 'Quick question', general: 'General' },
     automations: [
       { id: 1, name: 'Weekly AI usage report', prompt: 'Summarize last week’s AI usage by tool, flag anything near a limit, and suggest where to cut back.', mode: 'task', mode_label: 'Assistant task', schedule: { every: 'week', at: '09:00', day: 1 }, schedule_text: 'Every Monday at 09:00', enabled: true, next_run_at: nextRun({ every: 'week', at: '09:00', day: 1 }, now).toISOString(), last_run_at: ago(60 * 24 * 6.9), last_error: null, last_task: { id: 7, status: 'completed', finished_at: ago(60 * 24 * 6.9) }, created_at: ago(60 * 24 * 30), run_ratings: { good: 3, poor: 1, to_rate: 0 } },

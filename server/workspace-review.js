@@ -22,7 +22,7 @@ import {
   LIVE, WS_LIMITS, copyStatus, getWorkspace, inside, isUnresolved, makeCopy, needsFolder, placeOf, readStart, removeCopy, saveWorkspace, sha1File, statOf, strayCopies, walk, workFolder, writeStart,
 } from './workspaces.js';
 import { EDITS } from './team-roles.js';
-import { HttpError, nowIso } from './util.js';
+import { HttpError, cleanTime, nowIso } from './util.js';
 
 const SHOWN = 500; // files kept in a finished review's record
 const RECORD_DIFF = 1024 * 1024; // diff text kept there
@@ -955,7 +955,7 @@ export function restoreReviews(rows, taskIds) {
       });
     add.run(r.task_id, r.state, JSON.stringify({
       mode: d.mode === 'branch' ? 'branch' : 'review', kind: d.kind === 'git' ? 'git' : 'copy', folder: text(d.folder, 1000), branch: text(d.branch, 200), base: null, files, more: n(d.more) ?? 0,
-    }), Number.isFinite(Date.parse(r.updated_at)) ? new Date(r.updated_at).toISOString() : nowIso());
+    }), cleanTime(r.updated_at, nowIso()) ?? nowIso());
   }
 }
 

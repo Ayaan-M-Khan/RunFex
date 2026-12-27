@@ -325,7 +325,7 @@ async function run({ force, signal }) {
       failing_since: failingSince, alerted: Boolean(started.alerted && started.last_error) || alert, pending_since: started.pending_since ?? at,
     });
     if (alert && !(started.last_error && started.alerted)) addEvent(null, 'connection', `Cloud sync couldn’t back up: ${message}`);
-    if (alert) notify({ kind: 'connection', severity: 'err', title: 'Cloud sync couldn’t back up', body: message, dedupe: `cloud-sync:${utcDay()}` });
+    if (alert) notify({ kind: 'backup', severity: 'err', title: 'Cloud sync couldn’t back up', body: message, dedupe: `cloud-sync:${utcDay()}` });
     throw err;
   }
 }

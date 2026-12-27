@@ -87,7 +87,12 @@ function write(reason, backup) {
 /** Makes a backup now. */
 export function createLocalBackup() {
   try {
-    return write('manual', makeBackup(APP_VERSION));
+    const backup = makeBackup(APP_VERSION);
+    const id = write('manual', backup);
+    // One that worked after the schedule's failed stands in for it: there's nothing left to fix or to make twice.
+    const c = config();
+    if (c.last_error) setRaw(CONFIG, { ...c, last_at: nowIso(), last_hash: hashOf(backup), last_id: id, last_error: null, tried_at: null });
+    return id;
   } catch (err) {
     throw Object.assign(err, { status: 424 }); // so the reason is shown, rather than a general server error
   }
@@ -183,7 +188,7 @@ export function maybeLocalBackup(now = Date.now()) {
   } catch (err) {
     setRaw(CONFIG, { ...c, last_error: err.message, tried_at: stampNow });
     if (!c.last_error) addEvent(null, 'connection', `The scheduled backup didn’t work: ${err.message}`);
-    notify({ kind: 'connection', severity: 'err', title: 'The scheduled backup didn’t work', body: `${err.message} RunFex tries again within the hour.`, dedupe: `local-backup:${utcDay()}` });
+    notify({ kind: 'backup', severity: 'err', title: 'The scheduled backup didn’t work', body: `${err.message} RunFex tries again within the hour.`, dedupe: `local-backup:${utcDay()}` });
     return null;
   }
 }
@@ -192,6 +197,23 @@ export function maybeLocalBackup(now = Date.now()) {
 function tidy(keep) {
   if (!keep) return;
   for (const b of listLocalBackups().filter((x) => x.kind === 'backup' && x.reason === 'scheduled').slice(keep)) deleteLocalBackup(b.id);
+}
+
+/**
+ * For Overview: the schedule, when the newest backup here was made, and why the last scheduled one failed. Cheap enough
+ * for every refresh: it reads the folder's names, not the files.
+ */
+export function localBackupBrief() {
+  const c = config();
+  let made = [];
+  try {
+    made = fs.readdirSync(path.join(DATA_DIR, 'backups')).filter((n) => kindOf(n) === 'backup').map(dateIn);
+  } catch {
+    /* no folder yet */
+  }
+  // A scheduled one that found nothing changed made no file, but what's there is as good as new.
+  const last = [...made, c.last_at].filter((v) => Number.isFinite(Date.parse(v ?? ''))).sort().pop() ?? null;
+  return { every: c.every, last_at: made.length ? last : null, last_error: c.every === 'off' ? null : c.last_error ?? null };
 }
 
 export function localBackupsView() {

@@ -57,7 +57,8 @@ export function mayKnow(engineId, taskId) {
 }
 
 // Alerts about an automation carry its id: see automations.js and skippedAutomation below.
-const ABOUT_AUTOMATION = /^auto(?:-off|-local)?:(\d+):/;
+const ABOUT_AUTOMATION = /^(?:auto(?:-off|-local)?|budget-held):(\d+):/;
+const ABOUT_LIMIT = /^budget:(\d+):/; // budgets.js: its title names the project or automation it covers
 /**
  * Whether an AI may read an alert: not when it's about a task or an automation in a project that doesn't allow that AI,
  * nor when what it's about is gone, since its title still names it and nothing says which project it was in.
@@ -67,6 +68,11 @@ export function mayRead(engineId, alertKey) {
   if (!projects.length) return true;
   const task = taskOfAlert(alertKey);
   if (task) return Boolean(db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(task)) && mayKnow(engineId, task);
+  const limit = ABOUT_LIMIT.exec(alertKey ?? '')?.[1];
+  if (limit) {
+    const b = db.prepare('SELECT b.scope, COALESCE(b.folder, a.folder) AS folder FROM budgets b LEFT JOIN automations a ON a.id = b.automation_id WHERE b.id = ?').get(Number(limit));
+    return Boolean(b) && (!b.folder || projectFor(b.folder, projects)?.engines.includes(engineId) !== false);
+  }
   const automation = ABOUT_AUTOMATION.exec(alertKey ?? '')?.[1];
   if (!automation) return true;
   const a = db.prepare('SELECT folder FROM automations WHERE id = ?').get(Number(automation));

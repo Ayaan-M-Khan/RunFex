@@ -37,6 +37,17 @@ export function inQuietHours(spec, at = new Date()) {
   const h = at.getHours();
   return from > to ? h >= from || h < to : h >= from && h < to;
 }
+/**
+ * A time from a file or a script, as the app keeps times (2026-06-01T10:00:00.000Z), or null when it isn't one: SQL
+ * compares them as text and pages show them as they are. `latest`: a time after it becomes it.
+ */
+export function cleanTime(v, latest = null) {
+  const m = typeof v === 'string' && v.length <= 40 ? /^(\d{4})-(\d\d)-(\d\d)(?:$|[T ])/.exec(v) : null;
+  if (!m || Number(m[3]) > new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate()) return null; // 30 February would move to March
+  const at = Date.parse(v);
+  if (!Number.isFinite(at) || at < 0 || at > 253_402_300_799_999) return null;
+  return latest && at > Date.parse(latest) ? new Date(latest).toISOString() : new Date(at).toISOString();
+}
 export const utcDay = (d = new Date()) => d.toISOString().slice(0, 10);
 export const startOfUtcDay = (d = new Date()) =>
   new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));

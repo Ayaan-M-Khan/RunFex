@@ -10,6 +10,7 @@ import { buildState, publicSettings } from './state.js';
 import { demoProjects, demoState, demoStats } from './demo.js';
 import { refreshSummary, SUMMARY_KEY_AAD } from './summary.js';
 import { evaluateAlerts } from './alerts.js';
+import { alertHistory, markAlerts, snoozeAlerts } from './alert-list.js';
 import { parseUsage, upsertUsage } from './ingest.js';
 import { AdapterError, HttpError, NOTE_MAX, cleanTags, isNetworkPath, nowIso } from './util.js';
 import { startClaudeTask, cancelClaudeTask, retryClaudeTask, followUpTask, deleteTask, runningCount } from './runner.js';
@@ -262,24 +263,15 @@ export function apiRoutes(app) {
     res.json({ ok: true });
   });
 
-  /**
-   * Snoozes one alert: hidden from Alerts for an hour or until 8 am tomorrow (this computer's time), then back as
-   * unread. Only those two choices; the time is worked out here, never taken from the request.
-   */
+  // One alert, or `ids` for the same problem's earlier ones too (alert-list.js).
   app.post('/api/notifications/:id/snooze', (req, res) => {
     if (!/^\d{1,12}$/.test(req.params.id)) throw new HttpError(404, 'Alert not found.');
-    const until = req.body?.until;
-    if (until !== 'hour' && until !== 'tomorrow') throw new HttpError(400, 'Snooze for an hour or until tomorrow.');
-    const at = new Date();
-    if (until === 'hour') at.setTime(at.getTime() + 3600_000);
-    else {
-      at.setDate(at.getDate() + 1);
-      at.setHours(8, 0, 0, 0);
-    }
-    const r = db.prepare('UPDATE notifications SET snoozed_until = ?, read = 0 WHERE id = ? AND cleared IS NULL').run(at.toISOString(), Number(req.params.id));
-    if (!r.changes) throw new HttpError(404, 'Alert not found.');
-    res.json({ ok: true, snoozed_until: at.toISOString() });
+    res.json(snoozeAlerts({ ids: req.body?.ids ?? [Number(req.params.id)], until: req.body?.until }));
   });
+  /** Marks alerts read or unread: { ids, read }, or { task, read } for the ones about a task you opened. */
+  app.post('/api/notifications/mark', (req, res) => res.json({ ok: true, changed: markAlerts(req.body ?? {}) }));
+  /** Every alert kept, with those you cleared or snoozed: ?before=<id>&limit= */
+  app.get('/api/notifications/history', (req, res) => res.json(alertHistory(req.query)));
 
   /** Brings every snoozed alert back now. */
   app.post('/api/notifications/wake', (req, res) => {
