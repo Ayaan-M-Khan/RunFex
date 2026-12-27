@@ -250,7 +250,7 @@ db.prepare("UPDATE integrations SET name = 'Assistant (built in)' WHERE adapter 
 
 // Your ratings of the AIs' work (ratings.js): 1 Good, -1 Not good, with the kind of work it was, so Automatic can lean
 // a little toward the AIs you rate well for each kind. `part` is what was rated: an assistant task's result ('result'),
-// an answer in Ask all ('answer'), a role in an AI team ('planner', 'builder', 'reviewer', 'debugger'), or a reply in
+// an answer in Ask all ('answer'), a role in an AI team ('planner', 'builder', 'reviewer', 'debugger', 'tester', 'writer'), or a reply in
 // the chat ('reply': thread_id, and `turn`, which of your messages it answered, 0 for the first). A Not good can say
 // what was wrong (`reason`). One rating per thing rated (the unique indexes below): a rating replaces the one before.
 const RATINGS_TABLE = `CREATE TABLE IF NOT EXISTS ratings (
@@ -468,7 +468,7 @@ export const DEFAULT_SETTINGS = {
   summary_mode: 'ai', // 'ai': written by the assistant's AI when one is ready; 'rules': built from your data, no AI
 
   // Who does each part of an AI team task. 'auto' picks the best-suited AI that's ready.
-  team_roles: { planner: 'auto', builder: 'auto', reviewer: 'auto', debugger: 'auto' },
+  team_roles: { planner: 'auto', builder: 'auto', reviewer: 'auto', debugger: 'auto', tester: 'auto', writer: 'auto' },
   // How many times an AI team may go back to fix what its review or check found (1 to 3), and its extra roles (team-roles.js).
   team_fix_rounds: 1,
   team_extras: { tester: false, writer: false },

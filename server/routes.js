@@ -20,7 +20,8 @@ import { chooseEngine, listEngines } from './engine-list.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { openConsole, forgetResolved } from './local/cli.js';
 import { checkAgain, createThread, deleteThread, listThreads, pinThread, rateReply, renameThread, replyingCount, sendMessage, stopThread, threadView } from './assistant.js';
-import { answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
+import { answerCheck, cleanFolder, lineupView, resumePoint, startTeamTask, teamRunningCount } from './team.js';
+import { teamSummary } from './team-summary.js';
 import { checkFor } from './checks.js';
 import { demoDisclosure, disclosureView, saveDisclosure, saveProjectEngines } from './disclosure.js';
 import { saveGeneral, saveProject, standingView, taskStanding } from './standing.js';
@@ -590,7 +591,7 @@ export function apiRoutes(app) {
     res.json({ ...listHistory(req.query), ...(req.query.about === '1' ? { counts: historyCounts(), choices: historyChoices() } : {}) });
   });
   app.get('/api/tasks/:id', (req, res) => {
-    const t = db.prepare('SELECT id, description, result, detail, runner, status, category, standing FROM tasks WHERE id = ?').get(Number(req.params.id));
+    const t = db.prepare('SELECT id, external_id, kind, description, result, detail, runner, status, outcome, error, changes, category, standing FROM tasks WHERE id = ?').get(Number(req.params.id));
     if (!t) throw new HttpError(404, 'That task no longer exists.');
     const progress = db.prepare('SELECT at, progress FROM task_progress WHERE task_id = ? ORDER BY at').all(t.id);
     let detail = null;
@@ -599,7 +600,7 @@ export function apiRoutes(app) {
     } catch {
       detail = null;
     }
-    res.json({ id: t.id, task: taskById(t.id), description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), review: reviewOfTask(t.id, { full: true }), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id) });
+    res.json({ id: t.id, task: taskById(t.id), description: t.description, result: t.result, detail, progress, changes: taskChanges(t.id), review: reviewOfTask(t.id, { full: true }), standing: taskStanding(t.standing), rateable: rateable(t), ratings: ratingsFor(t.id), team_summary: teamSummary(t, { resume: resumePoint(t) }) });
   });
   /**
    * Good (1), Not good (-1) or clear (0) for one AI's part of a task: its result, an Ask all answer, or in an AI team

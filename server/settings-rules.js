@@ -4,7 +4,7 @@ import { MODEL_NAME } from './db.js';
 import { HttpError, QUIET_HOURS } from './util.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { CATEGORIES } from './router.js';
-import { EXTRA_ROLES, MAX_ROUNDS, ROLES } from './team-roles.js';
+import { ANY_ROLE, EXTRA_ROLES, MAX_ROUNDS } from './team-roles.js';
 import { RETENTION_CHOICES } from './privacy.js';
 
 export const ENGINE_CHOICES = ['auto', 'claude-code', 'codex', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli', 'claude-api'];
@@ -98,7 +98,7 @@ export function applySettings(s, body) {
   }
   if (isObj(body.team_roles)) {
     for (const [role, v] of Object.entries(body.team_roles)) {
-      if (!Object.hasOwn(ROLES, role) || !ENGINE_CHOICES.includes(v)) throw new HttpError(400, 'Choose one of the listed AIs for each role.');
+      if (!Object.hasOwn(ANY_ROLE, role) || !ENGINE_CHOICES.includes(v)) throw new HttpError(400, 'Choose one of the listed AIs for each role.');
       s.team_roles[role] = v;
     }
   }

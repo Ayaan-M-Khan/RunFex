@@ -36,7 +36,7 @@ function whoWouldRun(mode, text, folder, isolation) {
     const l = teamLineup({ folder: Boolean(folder), dir: folder, text, isolation });
     if (!l) held();
     if (!l) throw new Error(folder ? 'Working in a folder needs an AI app on this computer, connected and signed in.' : 'Connect at least one AI first: an app signed in with your account, or a Claude API key.');
-    return { engines: ['planner', 'builder', 'reviewer', 'debugger'].map((k) => one(l[k], k)), why: null, access: folder ? 'edit' : 'none' };
+    return { engines: ['planner', 'builder', 'tester', 'writer', 'reviewer', 'debugger'].filter((k) => l[k]).map((k) => one(l[k], k)), why: null, access: folder ? 'edit' : 'none' };
   }
   const git = Boolean(folder) && isolation !== 'read' && classify(text).category === 'git';
   if (git && isolation) throw new Error(GIT_WORK);

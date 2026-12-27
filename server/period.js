@@ -12,6 +12,7 @@ import { adapters } from './adapters/index.js';
 import { CATEGORIES, ROUTES_KEPT } from './router.js';
 import { demoSource } from './demo-period.js';
 import { ENGINE_LABEL, ENGINE_VENDOR, csvCell, performanceOf, ratingTotals, teamDetail } from './stats.js';
+import { plainLabel } from './team-roles.js';
 import { counting, enabledTools, firstDays, usageBetween } from './usage.js';
 import { HttpError, addDays, mean, median, rowTokens, runMs, startOfUtcDay, storedTags, sumField, sumNullable, utcDay, wasCancelled } from './util.js';
 
@@ -160,7 +161,7 @@ export function buildPeriod({ days, project }, now = new Date(), source = live) 
   for (const t of teamwork) Object.assign(t, teamDetail(t.detail)); // read once, for this and for each AI's record
   const teams = [...groupBy(teamwork, (t) => t.mode)].map(([mode, list]) => {
     const first = list.map((t) => t.stages.find((s) => s.key === 'review' && s.verdict && !s.kept)).filter(Boolean);
-    const broke = groupBy(list.filter((t) => t.status === 'failed' && !wasCancelled(t)).map((t) => t.stages.find((s) => s.status === 'failed')).filter(Boolean), (s) => String(s.label ?? s.key));
+    const broke = groupBy(list.filter((t) => t.status === 'failed' && !wasCancelled(t)).map((t) => t.stages.find((s) => s.status === 'failed')).filter(Boolean), (s) => plainLabel(s.label ?? s.key));
     const top = [...broke].sort((a, b) => b[1].length - a[1].length)[0];
     return { mode, name: MODE[mode], ...record(list), ...ratings(list), reviewed: first.length, passed: first.filter((s) => s.verdict === 'approve').length, fails_at: top ? { step: top[0], n: top[1].length } : null };
   });

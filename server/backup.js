@@ -14,6 +14,7 @@ import { COUNT_MAX, HttpError, NOTE_MAX, cleanCount, isNetworkPath, nowIso, stor
 import { MISSES, cleanSchedule, setChain } from './automations.js';
 import { savedValues } from './blanks.js';
 import { cleanFolder } from './team.js';
+import { cleanExtras, cleanRounds } from './team-roles.js';
 import { TASK_STATUSES } from './ingest.js';
 import { backupStanding, packStanding, restoreStanding, taskStanding } from './standing.js';
 import { backupProfiles, restoreProfiles } from './profiles.js';
@@ -149,6 +150,8 @@ function restoredDetail(v, shown, kind) {
   if (isNetworkPath(out.folder)) out.folder = null;
   delete out.workspace; // a separate copy on this computer isn't this task's
   if (out.isolation !== undefined && !Object.hasOwn(ISOLATION, out.isolation)) delete out.isolation;
+  if (out.rounds !== undefined) out.rounds = cleanRounds(out.rounds);
+  if (out.extras !== undefined) out.extras = cleanExtras(out.extras);
   if (out.stages !== undefined || kind === 'team') {
     out.stages = (Array.isArray(out.stages) ? out.stages : []).filter((x) => x && typeof x === 'object' && typeof x.key === 'string')
       .map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([, y]) => typeof y === 'string' || typeof y === 'boolean')), status: STAGE_STATUSES.includes(x.status) ? x.status : 'skipped' }));

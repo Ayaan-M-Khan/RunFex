@@ -432,6 +432,8 @@ export function demoState(now = new Date()) {
         debugger: { id: 'codex', label: 'Codex', vendor: 'OpenAI', chosen: false },
       },
       roles: { planner: { title: 'Planner', does: 'Plans the work' }, builder: { title: 'Builder', does: 'Does the work and applies fixes' }, reviewer: { title: 'Reviewer', does: 'Checks the work' }, debugger: { title: 'Debugger', does: 'Finds the cause of problems' } },
+      extras: { tester: { title: 'Test engineer', does: 'Writes tests for the work' }, writer: { title: 'Documentation writer', does: 'Updates the documentation' } },
+      max_rounds: 3,
     },
   };
 }

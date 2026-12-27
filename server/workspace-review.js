@@ -21,6 +21,7 @@ import { git } from './local/git.js';
 import {
   LIVE, WS_LIMITS, copyStatus, getWorkspace, inside, isUnresolved, makeCopy, needsFolder, placeOf, readStart, removeCopy, saveWorkspace, sha1File, statOf, strayCopies, walk, workFolder, writeStart,
 } from './workspaces.js';
+import { EDITS } from './team-roles.js';
 import { HttpError, nowIso } from './util.js';
 
 const SHOWN = 500; // files kept in a finished review's record
@@ -344,7 +345,7 @@ const engineNote = (ws) => {
   const t = ws.task_id ? db.prepare('SELECT id, name, status, runner, detail FROM tasks WHERE id = ?').get(ws.task_id) : null;
   if (!t) return null;
   const d = parse(t.detail);
-  const labels = t.runner === 'team' ? [...new Set((d?.stages ?? []).filter((s) => ['build', 'fix'].includes(s.key) && s.status === 'done').map((s) => s.engine_label))] : [];
+  const labels = t.runner === 'team' ? [...new Set((d?.stages ?? []).filter((s) => EDITS.includes(s.role) && s.status === 'done').map((s) => s.engine_label))] : [];
   return { id: t.id, name: t.name, status: t.status, by: t.runner === 'team' ? labels.join(' and ') || 'AI team' : listEngines().find((e) => e.id === t.runner)?.label ?? t.runner };
 };
 

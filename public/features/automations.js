@@ -101,7 +101,7 @@ export const previewBlock = ({ ICON }) => `<section class="au-preview" aria-labe
     <div data-au-problems aria-live="polite"></div>
   </section>`;
 
-const PART = { planner: 'plans', builder: 'builds', reviewer: 'reviews', debugger: 'debugs' };
+const PART = { planner: 'plans', builder: 'builds', tester: 'writes tests', writer: 'writes documentation', reviewer: 'reviews', debugger: 'debugs' };
 const ACCESS = { none: 'Nothing. It gives you a text result.', edit: 'Files in this folder: it can add, change and delete them.', git: 'Git in this folder: it can commit, push and pull, but not edit files itself.', read: 'Nothing. It can read this folder and gives you a text result.' };
 const APART = 'Nothing by itself: it works in a separate copy, and you decide what goes into this folder.';
 

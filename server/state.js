@@ -3,6 +3,7 @@ import { db, getSettings, getRaw } from './db.js';
 import { adapters } from './adapters/index.js';
 import { estimate, pastDurations, progressHistory } from './eta.js';
 import { listEngines } from './engine-list.js';
+import { EXTRA_ROLES, MAX_ROUNDS } from './team-roles.js';
 import { ROLES, lineupView, recentFolders, resumePoint, teamView } from './team.js';
 import { CATEGORIES } from './router.js';
 import { finishedRate, listAutomations } from './automations.js';
@@ -332,7 +333,8 @@ export function buildState(now = new Date()) {
     desktop_app: Boolean(globalThis.accDesktop),
     shortcut: globalThis.accShortcutState ?? null,
     ...engineState(settings),
-    team: { lineup: lineupView({ settings }), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])) },
+    team: { lineup: lineupView({ settings }), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])),
+      extras: Object.fromEntries(Object.entries(EXTRA_ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])), max_rounds: MAX_ROUNDS },
     task_kinds: CATEGORIES,
     automations,
     coming_up: comingUp(automations, { paused: Boolean(settings.automations_paused) || localOnly(), now }),
