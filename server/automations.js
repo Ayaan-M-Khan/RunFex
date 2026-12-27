@@ -445,6 +445,7 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
     // Nothing may be sent: a run you start says so, and one that starts by itself is skipped with a note (disclosure.js).
     if (!scheduled && !chained) throw new DisclosureError(LOCAL_ONLY);
     skippedAutomation(chained ? { ...r, next_run_at: null } : r, next, scheduled && schedule.every === 'once', now);
+    logMiss(r.id, 'paused', scheduled ? 'It came due while local-only mode was on.' : 'The one before it completed while local-only mode was on.', { due: scheduled ? r.next_run_at : null, now });
     return { ok: false, skipped: true };
   }
   // A blank you left out is for you to fix in the dialog, not a failed start to note on the card.

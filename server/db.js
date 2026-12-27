@@ -334,10 +334,13 @@ addColumns('tasks', [['standing', 'TEXT']]);
 //   closed while it ran, or before it started). The status stays 'failed', so older versions still read it.
 //   tasks.cancel_requested_at  when you pressed Cancel; it's only cancelled once the AI has stopped.
 if (!db.prepare('PRAGMA table_info(tasks)').all().some((c) => c.name === 'outcome')) {
-  addColumns('tasks', [['outcome', 'TEXT'], ['cancel_requested_at', 'TEXT']]);
-  // Earlier versions only said so in the error.
-  db.exec(`UPDATE tasks SET outcome = CASE WHEN error LIKE 'Cancelled from %' THEN 'cancelled' ELSE 'interrupted' END
-    WHERE status = 'failed' AND runner IS NOT NULL AND (error LIKE 'Cancelled from %' OR error LIKE 'Stopped because % was closed while it ran.')`);
+  // All or nothing: an update cut off in between would never fill them in (the columns would already be there).
+  tx(() => {
+    addColumns('tasks', [['outcome', 'TEXT'], ['cancel_requested_at', 'TEXT']]);
+    // Earlier versions only said so in the error.
+    db.exec(`UPDATE tasks SET outcome = CASE WHEN error LIKE 'Cancelled from %' THEN 'cancelled' ELSE 'interrupted' END
+      WHERE status = 'failed' AND runner IS NOT NULL AND (error LIKE 'Cancelled from %' OR error LIKE 'Stopped because % was closed while it ran.')`);
+  });
 }
 
 // Separate working copies (workspaces.js): a task that works in a copy of its folder, so you review its changes before
@@ -386,27 +389,29 @@ addColumns('automations', [['isolation', 'TEXT']]);
 // Work RunFex started, a row for each task ('' as engine) and each AI that worked on it (run-usage.js): how many runs, how
 // many reported their tokens, and those tokens. Limits are counted from it, so a row outlives its task, for 62 days.
 if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'run_usage'").get()) {
-  db.exec(`CREATE TABLE run_usage (
-    task_key TEXT NOT NULL,
-    engine TEXT NOT NULL,
-    folder TEXT,
-    automation_id INTEGER REFERENCES automations(id) ON DELETE SET NULL,
-    at TEXT NOT NULL,
-    runs INTEGER NOT NULL DEFAULT 0,
-    reported INTEGER NOT NULL DEFAULT 0,
-    input_tokens INTEGER,
-    output_tokens INTEGER,
-    cache_read_tokens INTEGER,
-    cache_write_tokens INTEGER,
-    PRIMARY KEY (task_key, engine)
-  )`);
-  // Earlier tasks count as runs too. What they used wasn't noted then, so their tokens stay unreported.
-  const from = new Date(Date.now() - 62 * 86_400_000).toISOString();
-  const old = `FROM tasks t JOIN integrations i ON i.id = t.integration_id AND i.adapter = 'claude-assistant'
-    LEFT JOIN automation_runs ar ON ar.task_id = t.id WHERE t.kind IS NOT 'session' AND t.created_at >= ? GROUP BY t.external_id`;
-  const folder = "CASE WHEN json_valid(t.detail) AND json_type(t.detail, '$.folder') = 'text' THEN json_extract(t.detail, '$.folder') END";
-  db.prepare(`INSERT OR IGNORE INTO run_usage(task_key, engine, folder, automation_id, at) SELECT t.external_id, '', ${folder}, MIN(ar.automation_id), t.created_at ${old}`).run(from);
-  db.prepare(`INSERT OR IGNORE INTO run_usage(task_key, engine, folder, automation_id, at, runs) SELECT t.external_id, COALESCE(t.runner, 'claude-api'), ${folder}, MIN(ar.automation_id), t.created_at, 1 ${old}`).run(from);
+  tx(() => {
+    db.exec(`CREATE TABLE run_usage (
+      task_key TEXT NOT NULL,
+      engine TEXT NOT NULL,
+      folder TEXT,
+      automation_id INTEGER REFERENCES automations(id) ON DELETE SET NULL,
+      at TEXT NOT NULL,
+      runs INTEGER NOT NULL DEFAULT 0,
+      reported INTEGER NOT NULL DEFAULT 0,
+      input_tokens INTEGER,
+      output_tokens INTEGER,
+      cache_read_tokens INTEGER,
+      cache_write_tokens INTEGER,
+      PRIMARY KEY (task_key, engine)
+    )`);
+    // Earlier tasks count as runs too. What they used wasn't noted then, so their tokens stay unreported.
+    const from = new Date(Date.now() - 62 * 86_400_000).toISOString();
+    const old = `FROM tasks t JOIN integrations i ON i.id = t.integration_id AND i.adapter = 'claude-assistant'
+      LEFT JOIN automation_runs ar ON ar.task_id = t.id WHERE t.kind IS NOT 'session' AND t.created_at >= ? GROUP BY t.external_id`;
+    const folder = "CASE WHEN json_valid(t.detail) AND json_type(t.detail, '$.folder') = 'text' THEN json_extract(t.detail, '$.folder') END";
+    db.prepare(`INSERT OR IGNORE INTO run_usage(task_key, engine, folder, automation_id, at) SELECT t.external_id, '', ${folder}, MIN(ar.automation_id), t.created_at ${old}`).run(from);
+    db.prepare(`INSERT OR IGNORE INTO run_usage(task_key, engine, folder, automation_id, at, runs) SELECT t.external_id, COALESCE(t.runner, 'claude-api'), ${folder}, MIN(ar.automation_id), t.created_at, 1 ${old}`).run(from);
+  });
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_run_usage_at ON run_usage(at)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_run_usage_automation ON run_usage(automation_id)');
