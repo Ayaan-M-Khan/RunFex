@@ -33,7 +33,7 @@ const SIZES = only('size', ['1280x800', '900x600', '640x400']);
 const port = Number(process.env.PORT) || 4399;
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runfex-a11y-'));
 const root = path.resolve(import.meta.dirname, '..');
-const server = spawn(process.execPath, ['--no-warnings', 'scripts/dev-fake-claude.js'], { cwd: root, env: { ...process.env, ACC_DATA_DIR: path.join(dir, 'data'), PORT: String(port) } });
+const server = spawn(process.execPath, ['--no-warnings', 'scripts/dev-fake-claude.js'], { cwd: root, env: { ...process.env, ACC_DATA_DIR: path.join(dir, 'data'), PORT: String(port), ACC_GOOGLE_CLIENT_ID: 'made-up-for-this-check.apps.googleusercontent.com' } });
 const code = await new Promise((resolve, reject) => {
   let out = '';
   for (const s of [server.stdout, server.stderr]) s.on('data', (b) => {
@@ -151,9 +151,29 @@ try {
   const context = await browser.newContext({ reducedMotion: 'reduce' });
   const page = await context.newPage();
   page.on('pageerror', (e) => report(page.url(), `error in the page: ${e.message}`));
-  await page.goto(base);
-  await page.waitForSelector('input');
-  for (const s of await page.evaluate(inspect)) report('creating an account', s);
+  // The first run: the welcome screen, a local account, and waiting for Google. Google's page itself isn't opened.
+  await page.addInitScript(() => { window.open = () => null; });
+  for (const theme of THEMES) for (const size of SIZES) {
+    const [width, height] = size.split('x').map(Number);
+    await page.setViewportSize({ width, height });
+    await page.goto(`${base}/?setup=${code}`);
+    await page.evaluate((t) => localStorage.setItem('acc-theme', t), theme);
+    await page.goto(`${base}/?setup=${code}`);
+    for (const [name, opener, shown] of [['welcome', null, '[data-action="google-signin"]'], ['creating an account', '[data-action="auth-local"]', '#f-user'], ['welcome again', '[data-action="auth-back"]', '[data-action="google-signin"]'], ['waiting for Google', '[data-action="google-signin"]', '[data-action="google-reopen"]']]) {
+      const where = `${name}, ${theme}, ${size}`;
+      if (opener) {
+        await page.locator(opener).focus();
+        await page.keyboard.press('Enter');
+      }
+      await page.waitForSelector(shown);
+      await page.waitForTimeout(300);
+      for (const s of await page.evaluate(inspect)) report(where, s);
+      const f = await page.evaluate(focusShows);
+      if (!f) report(where, 'nothing has focus');
+      else if (!f.shows) report(where, `focus doesn’t show: ${f.name}`);
+    }
+    await page.locator('[data-action="google-cancel"]').first().click();
+  }
   const made = await context.request.post(`${base}/api/auth/setup`, { headers: { 'x-acc-request': '1' }, data: { username: 'sample', password: 'correct horse 42 battery', setupCode: code } });
   if (!made.ok()) throw new Error(await made.text());
   if (real) {
