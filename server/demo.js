@@ -402,7 +402,7 @@ export function demoState(now = new Date()) {
       { id: 2, scope: 'overall', folder: null, automation_id: null, integration_id: null, period: 'day', measure: 'usd', amount: 20, action: 'tell', covers: 'All tools', limit_text: '$20.00 a day', used_text: '$7.40', used: 7.4, quality: 'partial', why: 'Only tools that report cost. Subscriptions aren’t in it.', pct: 37, reached: false },
     ].map((b) => ({ ...b, created_at: ago(20 * 1440), resets_at: null })),
     recent_folders: ['C:\\Users\\alex\\projects\\website', 'C:\\Users\\alex\\projects\\billing-service'],
-    update: { ...updateView(), notes: null, can_install: false },
+    update: { ...updateView(), notes: null, can_install: false, installing: false, progress: null, result: null },
     task_kinds: { code: 'Coding', debug: 'Debugging', writing: 'Writing', research: 'Research', analysis: 'Analysis', planning: 'Planning', quick: 'Quick question', general: 'General' },
     automations: [
       { id: 1, name: 'Weekly AI usage report', prompt: 'Summarize last week’s AI usage by tool, flag anything near a limit, and suggest where to cut back.', mode: 'task', mode_label: 'Assistant task', schedule: { every: 'week', at: '09:00', day: 1 }, schedule_text: 'Every Monday at 09:00', enabled: true, next_run_at: nextRun({ every: 'week', at: '09:00', day: 1 }, now).toISOString(), last_run_at: ago(60 * 24 * 6.9), last_error: null, last_task: { id: 7, status: 'completed', finished_at: ago(60 * 24 * 6.9) }, created_at: ago(60 * 24 * 30), run_ratings: { good: 3, poor: 1, to_rate: 0 } },

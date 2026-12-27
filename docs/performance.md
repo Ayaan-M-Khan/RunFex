@@ -31,6 +31,19 @@ What made the difference:
 
 SQLite reads a row's columns in order, so a column stored after `result` or `detail` is slow to reach in a table scan. Count by columns an index holds.
 
+## Refreshing the page
+
+The page asks for the state every 30 seconds (10 while something runs) and when you come back to it. Measured on 2026-12-26 with 25,000 tasks (about 1,000 listed) in Chromium, five refreshes a page with nothing new, before and after `server/unchanged.js`, `public/core/refresh.js` and `public/core/patch.js`:
+
+| Page | Sent before | after | Main thread per refresh before | after | Elements changed before | after |
+|---|---|---|---|---|---|---|
+| Overview | 1,264 KB | 0 (304) | 29 ms | 7 ms | 83 | under 40 |
+| Tasks | 1,264 KB | 0 (304) | 122 ms | 10 ms | 127 | under 40 |
+| Usage & Costs | 1,264 KB | 0 (304) | 42 ms | 10 ms, charts kept | 101 | under 40 |
+| Statistics | 1,264 KB | 0 (304) | 65 ms | 20 ms, charts kept | 122 | under 40 |
+
+The server still builds the state to tell whether it changed (the times above). When something did change, the page is brought up to date in place, so focus, typed text, scrolling and unchanged charts stay. While the window is hidden nothing is asked for.
+
 ## Task history and search
 
 The Tasks page reads its list a page at a time (`server/history.js`), and Ctrl+P searches everything (`server/search.js`). Measured the same day over 25,000 tasks with 5 KB results, one in five an AI team task with 12 KB of steps, 12,500 changed files with 3 KB diffs and 500 conversations of 20 KB (about 230 MB of text):

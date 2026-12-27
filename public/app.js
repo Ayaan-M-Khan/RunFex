@@ -16,6 +16,9 @@ import { createReview, reviewNote, reviewSig, wayText } from './features/review.
 import { createBackups } from './features/backups.js';
 import { createRoutePreview } from './features/routing-preview.js';
 import { createDiagnostics } from './features/diagnostics.js';
+import { createUpdates } from './features/updates.js';
+import { createRefresh, latest } from './core/refresh.js';
+import { setHtml } from './core/patch.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -208,9 +211,35 @@ function routeFromHash() {
   return { page: PAGES[h] && h !== 'tool' ? h : 'dashboard', toolId: null };
 }
 
-async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0, asked = false } = {}) {
-  if (!asked && method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
-  const headers = { 'x-acc-request': '1' };
+/** Changes sent and answered, for telling whether the state on its way can already have them (core/refresh.js). */
+const writes = { count: 0, open: 0 };
+async function changing(work) {
+  writes.count += 1;
+  writes.open += 1;
+  try {
+    return await work();
+  } finally {
+    writes.count += 1;
+    writes.open -= 1;
+  }
+}
+
+async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0 } = {}) {
+  if (method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
+  const read = async (b) => (await request(path, { method, body: b, timeout })).json;
+  if (method === 'GET') return read(body);
+  try {
+    return await changing(() => read(body));
+  } catch (err) {
+    // A run that would pass a limit you set: you're asked, and a yes sends it once more (features/budgets.js).
+    if (!err.overBudget || body?.over_budget) throw err;
+    if (await budgets.confirm(err.overBudget)) return changing(() => read({ ...body, over_budget: true }));
+    throw new Error('It wasn’t started.');
+  }
+}
+
+async function request(path, { method = 'GET', body, timeout = 30_000, etag = null } = {}) {
+  const headers = { 'x-acc-request': '1', ...(etag ? { 'if-none-match': etag } : {}) };
   if (body !== undefined) headers['content-type'] = 'application/json';
   let res;
   try {
@@ -231,14 +260,21 @@ async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30
     await showAuth();
     throw new Error(json.error || 'Sign in to continue.');
   }
-  // A run that would pass a limit you set: you're asked, and a yes sends it once more (features/budgets.js).
-  if (res.status === 409 && json.over_budget && !body?.over_budget) {
-    if (await budgets.confirm(json.over_budget)) return api(path, { method, body: { ...body, over_budget: true }, timeout, asked: true });
-    throw new Error('It wasn’t started.');
+  if (!res.ok && !(etag && res.status === 304)) {
+    throw Object.assign(new Error(json.error || `Request failed (${res.status}).`), { overBudget: res.status === 409 ? json.over_budget : undefined });
   }
-  if (!res.ok) throw new Error(json.error || `Request failed (${res.status}).`);
-  return json;
+  return { res, json };
 }
+
+/** The state the page shows, read in order (core/refresh.js). */
+const refresh = createRefresh({
+  current: () => (S.demo ? '/api/demo' : '/api/state'),
+  writes: () => writes.count,
+  async fetchState(path, etag) {
+    const { res, json } = await request(path, { etag });
+    return res.status === 304 ? { same: true, at: res.headers.get('x-acc-generated-at') } : { data: json, etag: res.headers.get('etag') };
+  },
+});
 
 let toastTimer;
 /**
@@ -317,6 +353,7 @@ const EYE = svg('<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S
 const LAST_USER = 'acc-last-user';
 
 async function showAuth(view = null, message = '') {
+  refresh.forget();
   closeModal();
   if (S.pal) closePalette({ restore: false });
   document.body.classList.remove('dock-open');
@@ -553,13 +590,21 @@ function updateTabs() {
   // Until the data arrives, tool tabs can't be named yet; keep them rather than dropping them.
   if (S.data) S.tabs = S.tabs.filter((k) => tabLabel(k) || k === cur);
   saveTabs();
-  el.innerHTML = S.tabs.map((k) => {
+  const changed = setFrame(el, S.tabs.map((k) => {
     const l = tabLabel(k) ?? { text: currentTitle(), icon: ICON.grid };
     const on = k === cur;
     return `<div class="wb-tab ${on ? 'on' : ''}" role="presentation"><a role="tab" aria-selected="${on}" href="#${k}" title="${esc(l.text)}">${l.icon}<span>${esc(l.text)}</span></a>
       <button class="wb-tab-x" data-action="close-tab" data-key="${esc(k)}" aria-label="Close ${esc(l.text)}" title="Close">${ICON.close}</button></div>`;
-  }).join('');
-  fitTabs();
+  }).join(''));
+  if (changed) fitTabs();
+}
+
+/** Sets a part of the frame (tabs, explorer, status bar), touching only what differs. Returns whether anything did. */
+function setFrame(el, html) {
+  if (el.shownHtml === html) return false;
+  setHtml(el, html);
+  el.shownHtml = html;
+  return true;
 }
 
 /** When tabs get too narrow to read, the ones in the background show only their icon (the title still names them). */
@@ -643,25 +688,26 @@ function updateExplorer() {
   const next = $('#nav-next');
   if (!d || !run || !next) return;
   const running = d.tasks.filter((t) => t.status === 'running').sort((a, b) => (a.kind === 'session') - (b.kind === 'session')).slice(0, 6);
-  run.innerHTML = running.length
+  setFrame(run, running.length
     ? running.map((t) => `<button class="wb-item" data-action="open-task" data-id="${t.id}" title="${esc(`${t.name} · ${t.tool_name}`)}"><span class="nav-dot d-ok pulse"></span><span class="wb-item-name">${esc(t.name)}</span><span class="wb-item-meta">${t.progress != null && t.kind !== 'session' ? `${Math.round(t.progress)}%` : t.kind === 'session' ? 'live' : ''}</span></button>`).join('')
-    : '<div class="wb-empty">Nothing running</div>';
+    : '<div class="wb-empty">Nothing running</div>');
   const autos = d.automations_paused ? [] : (d.automations ?? []).filter((a) => a.enabled && a.next_run_at).sort((a, b) => a.next_run_at.localeCompare(b.next_run_at));
-  const reminders = d.tasks.filter((t) => t.remind_at).sort((a, b) => a.remind_at.localeCompare(b.remind_at)).slice(0, 3);
+  const reminders = d.tasks.filter((t) => t.remind_at).sort((a, b) => a.remind_at.localeCompare(b.remind_at));
   const items = [
-    ...reminders.map((t) => `<button class="wb-item" data-action="open-task" data-id="${t.id}" title="${esc(`Reminder: ${t.name} · ${when(t.remind_at)}`)}">${ICON.bell}<span class="wb-item-name">${esc(t.name)}</span><span class="wb-item-meta">${esc(rel(t.remind_at))}</span></button>`),
+    ...reminders.slice(0, 3).map((t) => `<button class="wb-item" data-action="open-task" data-id="${t.id}" title="${esc(`Reminder: ${t.name} · ${when(t.remind_at)}`)}">${ICON.bell}<span class="wb-item-name">${esc(t.name)}</span><span class="wb-item-meta">${esc(rel(t.remind_at))}</span></button>`),
     ...d.upcoming.slice(0, 3).map((t) => `<button class="wb-item" data-action="open-task" data-id="${t.id}" title="${esc(t.name)}">${ICON.clock}<span class="wb-item-name">${esc(t.name)}</span><span class="wb-item-meta">${esc(t.status)}</span></button>`),
     ...autos.slice(0, 4).map((a) => `<a class="wb-item" href="#automations" title="${esc(`${a.name} · ${a.schedule_text}`)}">${ICON.repeat}<span class="wb-item-name">${esc(a.name)}</span><span class="wb-item-meta">${esc(rel(a.next_run_at))}</span></a>`),
   ];
   const paused = d.automations_paused && (d.automations ?? []).some((a) => a.enabled && a.next_run_at);
-  next.innerHTML = items.length || paused ? `${items.join('')}${paused ? `<a class="wb-item" href="#automations" title="Nothing runs on a schedule until you resume them">${ICON.pause}<span class="wb-item-name">Automations paused</span></a>` : ''}` : '<div class="wb-empty">Nothing scheduled</div>';
+  setFrame(next, items.length || paused ? `${items.join('')}${paused ? `<a class="wb-item" href="#automations" title="Nothing runs on a schedule until you resume them">${ICON.pause}<span class="wb-item-name">Automations paused</span></a>` : ''}` : '<div class="wb-empty">Nothing scheduled</div>');
   const setN = (id, n) => {
     const e = $(id);
-    if (e) e.textContent = n ? String(n) : '';
+    if (e && e.textContent !== (n ? String(n) : '')) e.textContent = n ? String(n) : '';
   };
   setN('#sec-n-tools', d.tools.filter((t) => t.kind !== 'builtin').length);
-  setN('#sec-n-running', running.length);
-  setN('#sec-n-next', items.length);
+  // How many there are, not how many are listed here.
+  setN('#sec-n-running', d.stats.running);
+  setN('#sec-n-next', reminders.length + d.upcoming.length + autos.length);
 }
 
 /** The status bar: which AI answers, connections, live work, the next automation, and the app's version. */
@@ -670,7 +716,7 @@ function updateStatus() {
   const left = $('#wb-status-left');
   if (!left) return;
   if (!d) {
-    left.innerHTML = '';
+    setFrame(left, '');
     return;
   }
   const s = d.stats;
@@ -678,7 +724,7 @@ function updateStatus() {
   const next = (d.automations ?? []).filter((a) => a.enabled && a.next_run_at).sort((a, b) => a.next_run_at.localeCompare(b.next_run_at))[0];
   const cloud = syncStanding(d.cloud_sync);
   const cloudDot = { ok: 'd-ok', pending: 'd-info', retry: 'd-warn', warn: 'd-warn' };
-  left.innerHTML = [
+  setFrame(left, [
     d.demo ? '<button class="wb-si wb-si-demo" data-action="toggle-demo" title="Exit demo">Demo data</button>' : '',
     sending.statusItem() || `<a class="wb-si" href="#settings" title="${esc(sending.engineTitle(d))}">${ICON.spark}<span>${esc(engine)}</span></a>`,
     `<a class="wb-si ${s.needs_attention ? 'warn' : ''}" href="#tools" title="Connected tools"><span class="nav-dot ${s.needs_attention ? 'd-warn' : 'd-ok'}"></span><span>${plural(s.connected, 'tool')}${s.needs_attention ? ` · ${s.needs_attention} ${s.needs_attention === 1 ? 'needs' : 'need'} attention` : ''}</span></a>`,
@@ -686,7 +732,7 @@ function updateStatus() {
     `<a class="wb-si" href="#tasks" title="Running now">${ICON.play}<span>${s.running} running</span></a>`,
     next && d.automations_paused ? `<a class="wb-si hide-md" href="#automations" title="Nothing runs on a schedule until you resume them">${ICON.pause}<span>Automations paused</span></a>`
       : next ? `<a class="wb-si hide-md" href="#automations" title="${esc(next.name)}">${ICON.repeat}<span>${esc(next.name)} ${esc(rel(next.next_run_at))}</span></a>` : '',
-  ].join('');
+  ].join(''));
   const v = $('#wb-version');
   if (v) v.textContent = d.update?.current ? `v${d.update.current}` : '';
 }
@@ -703,10 +749,10 @@ function navTools() {
   const foundRows = found.map((l) => `<button class="nav-tool nav-found" type="button" data-action="connect-local" data-id="${esc(l.id)}" title="${esc(`${l.name} is installed and signed in on this computer. Connect it to use it here.`)}">
       ${engineById(l.id, l.name)}<span class="nav-tool-name">${esc(l.name)}</span><span class="nav-found-tag">Connect</span></button>`).join('');
   if (!tools.length) {
-    el.innerHTML = `${foundRows}<button class="nav-empty" data-action="add-tool">Connect your first AI tool</button>`;
+    setFrame(el, `${foundRows}<button class="nav-empty" data-action="add-tool">Connect your first AI tool</button>`);
     return;
   }
-  el.innerHTML = tools.map((t) => {
+  setFrame(el, tools.map((t) => {
     const st = toolStatus(t);
     const busy = t.sessions_running || t.current_activity;
     const cur = S.page === 'tool' && S.toolId === t.id ? 'aria-current="page"' : '';
@@ -715,7 +761,7 @@ function navTools() {
     return `<a href="#tool-${t.id}" class="nav-tool ${S.flashTool === t.id ? 'flash' : ''}" ${cur} title="${esc(`${t.name}${manual} · ${st.label}`)}">
       ${logo(t, 'xs')}<span class="nav-tool-name">${esc(t.name)}${manual ? '<span class="nav-tool-sub">manual</span>' : ''}</span>
       <span class="nav-dot d-${st.dot} ${busy ? 'pulse' : ''}" aria-label="${esc(st.label)}"></span></a>`;
-  }).join('') + foundRows;
+  }).join('') + foundRows);
 }
 
 function currentTitle() {
@@ -732,25 +778,28 @@ function updateChrome() {
     if (on) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  $('#page-title').textContent = currentTitle();
+  const put = (el, text) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+  put($('#page-title'), currentTitle());
   // The window's title (and its taskbar button) says how many alerts are unread.
   document.title = `${d?.unread && !S.demo ? `(${d.unread}) ` : ''}${currentTitle()} · RunFex`;
   $('#demo-banner').hidden = !S.demo;
-  $('#updated').textContent = S.loadError ? 'Couldn’t refresh' : d ? `Updated ${rel(d.generated_at)}` : '';
+  put($('#updated'), S.loadError ? 'Couldn’t refresh' : d ? `Updated ${rel(d.generated_at)}` : '');
   const counts = d ? { tools: d.stats.needs_attention, tasks: d.stats.running, notifications: d.unread } : {};
   document.querySelectorAll('[data-count]').forEach((el) => {
     const n = counts[el.dataset.count];
     el.hidden = !n;
-    el.textContent = n || '';
+    put(el, String(n || ''));
     el.classList.toggle('alert', el.dataset.count !== 'tasks');
   });
   const bell = $('#bell-count');
   bell.hidden = !d?.unread;
-  bell.textContent = d?.unread || '';
+  put(bell, String(d?.unread || ''));
   const up = $('#update-pill');
   if (up) {
     up.hidden = !d?.update?.available || d.demo;
-    up.innerHTML = d?.update?.available ? `${ICON.download}<span>Update to ${esc(d.update.latest)}</span>` : '';
+    setFrame(up, d?.update?.available ? `${ICON.download}<span>Update to ${esc(d.update.latest)}</span>` : '');
   }
   updateTabs();
   updateExplorer();
@@ -758,33 +807,45 @@ function updateChrome() {
   navTools();
 }
 
+/**
+ * Reads the state and shows it. `force`: you changed something, so the page is drawn again. Without it, a refresh only
+ * touches what differs (core/patch.js), so nothing you're doing is disturbed.
+ */
 async function load({ force = false } = {}) {
   try {
-    S.data = await api(S.demo ? '/api/demo' : '/api/state');
-    S.loadError = null;
+    const r = await refresh.read();
+    if (r.late && !force) return;
+    if (!r.late) {
+      S.data = r.data;
+      S.loadError = null;
+    }
   } catch (err) {
     S.loadError = err.message;
-    if (!S.user) return;
   }
+  if (!S.user) return;
   updateChrome();
-  const typing = document.activeElement?.closest?.('#content') && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
   // Settings and the chat keep their own state on screen, so background refreshes leave them alone.
   const keep = ['settings', 'assistant', 'privacy', 'map', 'security'].includes(S.page) && $('#content')?.dataset.page === S.page;
   if (keep && S.page === 'map') refreshMap();
   if (keep && S.page === 'settings') loadCloudSync(); // a background upload shows on the card
-  if (force ? !(S.page === 'assistant' && keep && S.chat.streaming) : !(typing || keep)) renderPage();
-  else if (S.page === 'tasks') TASKS.sync(); // the list keeps up while you type in its search
+  if (force) {
+    if (!(S.page === 'assistant' && keep && S.chat.streaming)) renderPage();
+  } else if (!keep) renderPage({ soft: true });
   refreshOpenTask();
 }
 
-/** Refresh every 30 seconds, or every 10 while tasks are running so their ETAs stay current. */
+/**
+ * Refresh every 30 seconds, or every 10 while tasks are running so their ETAs stay current. Not at all while the window
+ * is hidden: it catches up when you come back.
+ */
 function schedulePoll() {
   clearTimeout(S.timer);
+  if (document.hidden || !S.user) return;
   // After a failed refresh, try again sooner so the page recovers soon after the server is back.
   const ms = S.loadError ? 5_000 : S.data?.stats?.running ? 10_000 : 30_000;
   S.timer = setTimeout(async () => {
-    if (!document.hidden && S.user) await load();
-    if (S.user) schedulePoll();
+    await load();
+    schedulePoll();
   }, ms);
 }
 
@@ -799,29 +860,64 @@ function focusSpot(root) {
   return { sel: full, i: [...root.querySelectorAll(full)].indexOf(a) };
 }
 
-function renderPage() {
-  S.charts.forEach((c) => c.destroy());
-  S.charts = [];
-  S.mapInst?.destroy();
-  S.mapInst = null;
+/**
+ * Draws the page. `soft`: a refresh in the background, which changes only what differs and leaves the rest of the page
+ * (focus, typed text, scrolling, charts) alone.
+ */
+function renderPage({ soft = false } = {}) {
   const el = $('#content');
+  const key = S.page === 'tool' ? `tool-${S.toolId}` : S.page;
+  const patch = soft && S.data && el?.dataset.page === key && el.firstElementChild;
+  if (!patch) {
+    S.charts.forEach((c) => c.destroy());
+    S.charts = [];
+    S.mapInst?.destroy();
+    S.mapInst = null;
+  }
   if (!el) return;
   if (!S.data) {
     delete el.dataset.page;
     el.innerHTML = S.loadError ? `<div class="page"><div class="callout err">${esc(S.loadError)}</div></div>` : '<div class="empty">Loading…</div>';
     return;
   }
-  const key = S.page === 'tool' ? `tool-${S.toolId}` : S.page;
   // A short fade only when you move to another page, not when the same page refreshes.
   const entering = el.dataset.page !== key;
-  // When the same page redraws (a refresh, new figures), keyboard focus stays on the control it was on.
-  const spot = entering ? null : focusSpot(el);
-  el.dataset.page = key;
-  el.innerHTML = `<div class="page page-${S.page}${entering ? ' page-enter' : ''}">${S.loadError ? `<div class="callout err">Couldn’t refresh: ${esc(S.loadError)}</div>` : ''}${VIEWS[S.page]()}</div>`;
-  AFTER[S.page]?.();
-  if (spot && !el.contains(document.activeElement)) (el.querySelectorAll(spot.sel)[spot.i] ?? el.querySelector(spot.sel))?.focus({ preventScroll: true });
+  const html = `${S.loadError ? `<div class="callout err">Couldn’t refresh: ${esc(S.loadError)}</div>` : ''}${VIEWS[S.page]()}`;
+  if (patch) {
+    if (html !== S.pageHtml) {
+      const a = document.activeElement;
+      const typing = a?.matches?.('input, select, textarea') && el.contains(a);
+      setHtml(el.firstElementChild, html, { skip: typing ? a.closest('form') ?? a : null, busy: writes.open > 0 });
+      S.pageHtml = html;
+      S.charts = S.charts.filter((c) => c.canvas?.isConnected || c.destroy());
+    }
+  } else {
+    // When the same page redraws (you changed something), keyboard focus stays on the control it was on.
+    const spot = entering ? null : focusSpot(el);
+    el.dataset.page = key;
+    el.innerHTML = `<div class="page page-${S.page}${entering ? ' page-enter' : ''}">${html}</div>`;
+    S.pageHtml = html;
+    AFTER[S.page]?.();
+    if (spot && !el.contains(document.activeElement)) (el.querySelectorAll(spot.sel)[spot.i] ?? el.querySelector(spot.sel))?.focus({ preventScroll: true });
+  }
+  if (patch) AFTER[S.page]?.({ soft: true });
   const dock = $('#dock');
   if (dock && dock.hidden === dockShown()) renderDock();
+}
+
+/** Draws a chart, unless the one on screen already shows the same figures in the same colors. */
+function drawChart(sel, config) {
+  const canvas = $(sel);
+  const sig = JSON.stringify(config);
+  const have = S.charts.find((c) => c.canvas === canvas);
+  if (have?.sig === sig) return;
+  if (have) {
+    have.destroy();
+    S.charts = S.charts.filter((c) => c !== have);
+  }
+  const chart = new window.Chart(canvas, config);
+  chart.sig = sig;
+  S.charts.push(chart);
 }
 
 // ── Shared fragments ─────────────────────────────────────────────────────
@@ -1136,11 +1232,11 @@ function heroCommand(d) {
   }
   if (!team) {
     return `${toggle}<form class="command" data-form="ask">
-        <span class="command-engine" id="route-logo" title="${esc(smart ? 'Automatic: the best AI for each request' : `${e.label}, ${e.via}`)}">${smart ? `<span class="logo sm hue-brand">${ICON.spark}</span>` : engineLogo(e, 'sm')}</span>
+        <span class="command-engine" id="route-logo" data-mount title="${esc(smart ? 'Automatic: the best AI for each request' : `${e.label}, ${e.via}`)}">${smart ? `<span class="logo sm hue-brand">${ICON.spark}</span>` : engineLogo(e, 'sm')}</span>
         <input class="command-input" name="text" data-route="ask" placeholder="${smart ? 'Ask anything, or hand it work. The best AI for it answers…' : `Ask ${esc(e.label)} about your tools, or tell it what to do…`}" autocomplete="off" maxlength="8000" aria-label="Ask the assistant">
         <button class="btn primary" type="submit">${ICON.send}<span class="hide-sm">Ask</span></button>
       </form>
-      <div class="route-hint" id="route-hint" aria-live="polite"></div>
+      <div class="route-hint" id="route-hint" aria-live="polite" data-mount></div>
       <div class="chips">${suggestions(d).map((p) => `<button class="chip" data-action="ask" data-prompt="${esc(p)}">${esc(p)}</button>`).join('')}</div>
       <p class="hero-foot">${smart ? `<b>Automatic</b>: each request goes to whichever of your ${ready.length} AIs suits it best, using your plans before any API key` : `Runs through <b>${esc(e.label)}</b> with ${esc(e.via)}`} · <a href="#assistant">Open chat</a> · <a href="#settings">Change</a></p>`;
   }
@@ -1149,8 +1245,8 @@ function heroCommand(d) {
       <input class="command-input" name="goal" data-route="team" placeholder="Describe what the team should make…" autocomplete="off" maxlength="4000" aria-label="Goal for the AI team">
       <button class="btn primary" type="submit">${ICON.play}<span class="hide-sm">Start</span></button>
     </form>
-    <div id="team-lineup">${teamStrip(d.team?.lineup)}</div>
-    <div class="route-hint" id="route-hint" aria-live="polite"></div>
+    <div id="team-lineup" data-mount>${teamStrip(d.team?.lineup)}</div>
+    <div class="route-hint" id="route-hint" aria-live="polite" data-mount></div>
     <p class="hero-foot">Each AI does the part it’s best at, in the background. Follow it on the Tasks page. <button class="link" type="button" data-action="team-folder">${ICON.folder}Work on files in a folder</button> · <a href="#settings">Change who does what</a></p>`;
 }
 
@@ -1231,13 +1327,16 @@ const renderMsgsSoon = () => {
   });
 };
 
+const readThread = latest((id) => api(`/api/assistant/threads/${id}`));
 async function loadThreads() {
   S.chat.threads = await api('/api/assistant/threads');
   S.chat.loaded = true;
 }
 
 async function openThread(id) {
-  S.chat.thread = await api(`/api/assistant/threads/${id}`);
+  const r = await readThread(id);
+  if (!r) return; // you opened another one while this loaded
+  S.chat.thread = r.value;
   S.chat.why = null;
   S.chat.againOpen = false;
   if (chatOnScreen()) renderChat();
@@ -1292,6 +1391,7 @@ async function sendChat(text, { files = [], again = null, engine = null } = {}) 
     current = null;
   };
 
+  writes.count += 1;
   try {
     const res = await fetch(`/api/assistant/threads/${thread.id}/messages`, {
       method: 'POST',
@@ -1355,6 +1455,7 @@ async function sendChat(text, { files = [], again = null, engine = null } = {}) 
     thread.items.push({ role: 'error', text: err.message });
     giveBack(err.unsent ?? text, { lost: Boolean(err.unsent) }); // cut off midway: it may have arrived, so it stays
   } finally {
+    writes.count += 1;
     c.streaming = false;
     finishPending();
     if (chatOnScreen()) {
@@ -1642,9 +1743,9 @@ const VIEWS = {
       </div>
       <div class="grid-2">
         <section class="card"><div class="card-head"><h3>Daily tokens</h3><span class="aside">Last 30 days</span></div>
-          ${hasSeries ? '<div class="chart"><canvas id="ch-tokens" aria-label="Daily tokens by tool"></canvas></div><div class="legend" id="lg-tokens"></div>' : emptyBlock('No usage data yet', 'Token counts appear for tools that report them.')}</section>
+          ${hasSeries ? '<div class="chart"><canvas id="ch-tokens" aria-label="Daily tokens by tool"></canvas></div><div class="legend" id="lg-tokens" data-mount></div>' : emptyBlock('No usage data yet', 'Token counts appear for tools that report them.')}</section>
         <section class="card"><div class="card-head"><h3>Daily spend</h3><span class="aside">Last 30 days</span></div>
-          ${hasCost ? '<div class="chart"><canvas id="ch-cost" aria-label="Daily spend by tool"></canvas></div><div class="legend" id="lg-cost"></div>' : emptyBlock('No cost data yet', 'Spend appears for API tools and tools you log costs for. AI apps on this computer don’t report theirs.')}</section>
+          ${hasCost ? '<div class="chart"><canvas id="ch-cost" aria-label="Daily spend by tool"></canvas></div><div class="legend" id="lg-cost" data-mount></div>' : emptyBlock('No cost data yet', 'Spend appears for API tools and tools you log costs for. AI apps on this computer don’t report theirs.')}</section>
       </div>
       <section class="card"><div class="card-head"><h3>By tool</h3><span class="aside">This month</span></div>
         ${rows ? `<div class="table-wrap"><table><thead><tr><th>Tool</th><th class="r">Spend</th><th class="r">Tokens</th><th class="r">Input</th><th class="r">Output</th><th class="r">Requests</th><th>Budget</th><th>Source</th></tr></thead><tbody>${rows}</tbody></table></div>` : emptyBlock('No tools yet', 'Add a tool to see its usage.')}
@@ -2014,7 +2115,7 @@ const VIEWS = {
         <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a copy</button>
           ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
         ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">
-          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, and the backups and recovery points on this computer. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
+          <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, the backups and recovery points on this computer, and separate copies with any changes you haven’t accepted. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
           <div class="form-row"><div class="field"><label for="er-pass">Your password</label><input class="input" id="er-pass" name="password" type="password" autocomplete="current-password" required></div>
             <div class="field"><label for="er-confirm">Type DELETE to confirm</label><input class="input" id="er-confirm" name="confirm" autocomplete="off" required pattern="DELETE" spellcheck="false"></div></div>
           <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
@@ -2146,7 +2247,7 @@ const VIEWS = {
           })()}
         </section>` : ''}
 
-        ${updateCard(d)}
+        ${updates.card(d)}
 
         <section class="card" id="set-backup" tabindex="-1"><div class="card-head">${ICON.download}<h3>Backup</h3></div>
           <p class="muted small">Save your tools, tasks and their results, conversations, alerts and settings to a file. Backups never include your password, API keys or ingest tokens, so a backup file is safe to keep, and you add keys again after restoring.</p>
@@ -2557,30 +2658,6 @@ async function confirmRetention(days) {
     };
     root.addEventListener('click', onPick, true);
   });
-}
-
-// ── Updates ──────────────────────────────────────────────────────────────
-function updateCard(d) {
-  const u = d.update ?? {};
-  const dis = d.demo ? 'disabled' : '';
-  const status = u.available
-    ? `<b>Version ${esc(u.latest)} is available.</b> You have ${esc(u.current)}.`
-    : u.latest && !u.error
-      ? `You have the newest version, ${esc(u.current)}.`
-      : `You have version ${esc(u.current ?? 'unknown')}.`;
-  const action = u.can_install
-    ? `<button class="btn primary" data-action="install-update" ${dis}>${ICON.download}Install ${esc(u.latest)} and restart</button>`
-    : u.available
-      ? `<a class="btn primary" href="${esc(u.url)}" target="_blank" rel="noopener">${ICON.external}Get ${esc(u.latest)} from GitHub</a>`
-      : '';
-  return `<section class="card" id="updates" tabindex="-1"><div class="card-head">${ICON.refresh}<h3>Updates</h3>${u.available ? '<span class="tag accent">New version</span>' : ''}</div>
-    <p class="small update-status">${status}</p>
-    ${u.error ? `<div class="callout warn small">Couldn’t check: ${esc(u.error)}</div>` : ''}
-    ${u.available && u.notes ? `<details class="release-notes"><summary>What’s new in ${esc(u.latest)}</summary><div class="md">${md(u.notes)}</div></details>` : ''}
-    <div class="form-actions">${action}<button class="btn" data-action="check-update" ${dis}>Check now</button>
-      <span class="faint small">${u.checked_at ? `Checked ${esc(rel(u.checked_at))}` : 'Not checked yet'}</span></div>
-    <p class="fine">Reads the public list of releases on GitHub; no account or data of yours is sent.${u.can_install ? ' Installing keeps your data and settings, and the app opens again by itself.' : d.desktop_app ? '' : ' Running as a server: download the new version and restart it yourself.'}</p>
-  </section>`;
 }
 
 // ── Cloud sync (Settings): an encrypted copy of your data in your Cloud Runner (server/cloud-sync.js) ──
@@ -3143,6 +3220,19 @@ window.accQuickAsk = () => {
   toggleDock(true);
 };
 
+/** The computer woke up (electron/main.js): what's on the page may be hours old. */
+window.accRefresh = () => {
+  if (S.user) load();
+};
+/** A Windows notification about a task was clicked. */
+window.accOpenTask = (id) => {
+  if (!S.user || !S.data) return;
+  const open = () => !S.data.demo && openTask(Number(id));
+  if (S.page === 'tasks') return open();
+  window.addEventListener('hashchange', open, { once: true }); // after the page's own handler has drawn Tasks
+  location.hash = '#tasks';
+};
+
 /** The folders you used last, under a folder box: one click fills it in. */
 function recentChips(target) {
   const list = (S.data?.recent_folders ?? []).slice(0, 5);
@@ -3514,7 +3604,7 @@ function manageSection(t) {
           <div class="field"><label for="m-out">Output tokens</label><input class="input" id="m-out" name="output_tokens" type="number" min="0"></div></div>
         <span class="help">Saving the same day again replaces that day’s figures. For a subscription, log the plan price on the day it renews.</span>
         <div class="form-actions"><button class="btn" type="submit">Save usage</button></div><div class="error-text" data-error></div></form>` : ''}
-      ${t.kind === 'builtin' || t.kind === 'local' ? '' : `<div class="form" id="ingest-section"><label class="field-label">Report tasks from your scripts</label>${ingestHelp(t)}
+      ${t.kind === 'builtin' || t.kind === 'local' ? '' : `<div class="form" id="ingest-section" data-mount><label class="field-label">Report tasks from your scripts</label>${ingestHelp(t)}
         <div class="form-actions"><button class="btn" data-action="rotate-token" data-id="${t.id}">Create new ingest token</button></div></div>`}
     </div>
     <div class="form-actions manage-actions">
@@ -3627,8 +3717,9 @@ const diagnostics = createDiagnostics({ S, esc, ICON, api, toast, renderPage, re
 
 const AFTER = {
   diagnostics: () => void diagnostics.read(),
-  tasks() {
+  tasks({ soft = false } = {}) {
     TASKS.sync();
+    if (soft) return;
     // The filters scroll sideways when they don't fit: keep the chosen one in view.
     const on = $('.task-tools .chip[aria-pressed="true"]');
     const box = on?.parentElement;
@@ -3651,8 +3742,7 @@ const AFTER = {
       .then((r) => {
         S.projects = { ...r, demo };
         S.projectsAt = Date.now();
-        // Typing in the search box isn't interrupted; the list catches up on the next refresh.
-        if (S.page === 'projects' && document.activeElement?.id !== 'project-search') renderPage();
+        if (S.page === 'projects') renderPage({ soft: true });
       })
       .catch((err) => toast(err.message, true))
       .finally(() => (S.projectsLoading = false));
@@ -3700,7 +3790,7 @@ const AFTER = {
         .then((r) => {
           S.stats = { ...r, demo: S.demo };
           S.statsAt = Date.now();
-          if (S.page === 'stats') renderPage();
+          if (S.page === 'stats') renderPage({ soft: true });
         })
         .catch((err) => toast(err.message, true))
         .finally(() => (S.statsLoading = false));
@@ -3716,7 +3806,7 @@ const AFTER = {
         return win.length ? win.reduce((a, b) => a + b, 0) / win.length : null;
       });
       const base = chartBase(text, grid);
-      S.charts.push(new window.Chart($('#ch-daily'), {
+      drawChart('#ch-daily', {
         type: 'bar',
         data: { labels: st.daily.map((x) => shortDay(x.day)), datasets: [
           { type: 'line', label: '7-day average', data: avg, borderColor: line, borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 3, pointHoverBackgroundColor: line, pointHoverBorderWidth: 0, tension: 0.35, spanGaps: true, order: 0 },
@@ -3724,12 +3814,12 @@ const AFTER = {
         ] },
         options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
           scales: { x: { ...base.scales.x, stacked: false, ticks: { ...base.scales.x.ticks, maxTicksLimit: 6 } }, y: { ...base.scales.y, stacked: false, ticks: { ...base.scales.y.ticks, maxTicksLimit: 4, callback: (v) => fmtNum(v) } } } },
-      }));
+      });
     }
   },
   dashboard() {
     const tools = S.data.tools.filter((t) => t.kind !== 'builtin');
-    if ((!tools.length || !S.data.engine) && !S.demo && S.local === null) loadLocal().then(() => S.page === 'dashboard' && renderPage());
+    if ((!tools.length || !S.data.engine) && !S.demo && S.local === null) loadLocal().then(() => S.page === 'dashboard' && renderPage({ soft: true }));
   },
   assistant() {
     mountChat();
@@ -3742,7 +3832,7 @@ const AFTER = {
       api(`/api/ratings?engine=${encodeURIComponent(engine.id)}&limit=5`)
         .then((data) => {
           S.toolRatings = { engine: engine.id, at: Date.now(), data };
-          if (S.page === 'tool' && S.toolId === engine.integration_id) renderPage();
+          if (S.page === 'tool' && S.toolId === engine.integration_id) renderPage({ soft: true });
         })
         .catch((err) => toast(err.message, true))
         .finally(() => (S.toolRatingsLoading = false));
@@ -3751,12 +3841,12 @@ const AFTER = {
     if (!window.Chart || !series || !$('#ch-tool')) return;
     const { series: colors, text, grid } = palette();
     const base = chartBase(text, grid);
-    S.charts.push(new window.Chart($('#ch-tool'), {
+    drawChart('#ch-tool', {
       type: 'bar',
       data: { labels: S.data.usage.days.map(shortDay), datasets: [{ label: 'Tokens', data: series.tokens, backgroundColor: colors[0], borderRadius: 3, maxBarThickness: 16 }] },
       options: { ...base, plugins: { ...base.plugins, tooltip: { callbacks: { label: (c) => `Tokens: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
         scales: { ...base.scales, y: { ...base.scales.y, ticks: { color: text, callback: (v) => fmtNum(v) } } } },
-    }));
+    });
   },
   usage() {
     months.load();
@@ -3771,12 +3861,12 @@ const AFTER = {
     const legend = (list) => list.map((f) => `<span><i style="background:${color(f)}"></i>${esc(f.name)}</span>`).join('');
     const tokens = foldSeries(sets, 'tokens');
     if ($('#ch-tokens')) {
-      S.charts.push(new window.Chart($('#ch-tokens'), {
+      drawChart('#ch-tokens', {
         type: 'bar',
         data: { labels, datasets: bars(tokens) },
         options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtNum(c.raw)}` } } },
           scales: { ...base.scales, y: { ...base.scales.y, ticks: { ...base.scales.y.ticks, callback: (v) => fmtNum(v) } } } },
-      }));
+      });
       $('#lg-tokens').innerHTML = legend(tokens);
     }
     if ($('#ch-cost')) {
@@ -3788,12 +3878,12 @@ const AFTER = {
         ...priced.filter((s) => slotOf.has(s.id)).map((s) => ({ name: s.name, data: s.cost, slot: slotOf.get(s.id) })),
         ...(rest.length ? [{ name: plural(rest.length, 'other tool'), data: rest[0].cost.map((_, d) => sumOrNull(rest.map((s) => s.cost[d]))), slot: null }] : []),
       ];
-      S.charts.push(new window.Chart($('#ch-cost'), {
+      drawChart('#ch-cost', {
         type: 'bar',
         data: { labels, datasets: bars(cost) },
         options: { ...base, plugins: { ...base.plugins, tooltip: { ...base.plugins.tooltip, callbacks: { label: (c) => `${c.dataset.label}: ${c.raw == null ? 'not reported' : fmtUsd(c.raw)}` } } },
           scales: { ...base.scales, y: { ...base.scales.y, ticks: { ...base.scales.y.ticks, callback: (v) => `$${v}` } } } },
-      }));
+      });
       $('#lg-cost').innerHTML = legend(cost);
     }
   },
@@ -4868,7 +4958,7 @@ const FORMS = {
     forgetAll(); // the account is gone, and so is what this window remembered: who signed in, open projects, what you typed
     const next = r.setup_code ? `/?setup=${encodeURIComponent(r.setup_code)}` : '/';
     if (r.left?.length) { // said here, because the page after this one starts from nothing
-      form.innerHTML = `<div class="callout warn" role="alert"><b>Your backups are still there.</b> Everything else was erased, but another program was using the backups folder. Close it, then delete this folder yourself: ${esc(r.left.join(', '))}</div>
+      form.innerHTML = `<div class="callout warn" role="alert"><b>Some of your files are still there.</b> Everything else was erased, but another program was using ${r.left.length === 1 ? 'this folder' : 'these folders'}. Close it, then delete ${r.left.length === 1 ? 'it' : 'them'} yourself: ${esc(r.left.join(', '))}</div>
         <div class="form-actions"><a class="btn primary" href="${esc(next)}">Continue</a></div>`;
       return;
     }
@@ -5691,35 +5781,6 @@ const ACTIONS = {
     if (S.page !== 'settings') location.hash = '#settings';
     setTimeout(() => document.getElementById('updates')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
   },
-  async 'check-update'(el) {
-    el.disabled = true;
-    el.textContent = 'Checking…';
-    try {
-      const u = await api('/api/update/check', { method: 'POST' });
-      toast(u.error ? `Couldn’t check: ${u.error}` : u.available ? `Version ${u.latest} is available` : 'You have the newest version', Boolean(u.error));
-      await load({ force: true });
-    } finally {
-      if (el.isConnected) {
-        el.disabled = false;
-        el.textContent = 'Check now';
-      }
-    }
-  },
-  async 'install-update'(el) {
-    el.disabled = true;
-    el.textContent = 'Downloading…';
-    try {
-      const r = await api('/api/update/install', { method: 'POST' });
-      clearTimeout(S.timer);
-      openPanel('Updating', `<div class="updating"><span class="spin"></span><div><b>Installing version ${esc(r.version)}</b><p class="muted small">RunFex closes now and opens again by itself in a minute. Your data and settings stay as they are.</p></div></div>`, { center: true, focus: false });
-    } catch (err) {
-      if (el.isConnected) {
-        el.disabled = false;
-        el.innerHTML = `${ICON.download}Try the update again`;
-      }
-      throw err;
-    }
-  },
   'new-automation'(el) {
     const t = AUTO_TEMPLATES[Number(el.dataset.template)];
     openAutomation(t ? { ...t, schedule: { ...t.schedule } } : {});
@@ -6349,6 +6410,8 @@ const reviews = createReview({
 });
 Object.assign(ACTIONS, reviews.actions);
 // Backups on this computer, and the preview before a restore (features/backups.js).
+const updates = createUpdates({ S, esc, ICON, api, toast, load, md, rel, fmtBytes, openPanel });
+Object.assign(ACTIONS, updates.actions);
 const localBackups = createBackups({ S, esc, ICON, api, toast, plural, rel, when, fmtBytes, dueIn, restored: afterRestore });
 Object.assign(ACTIONS, localBackups.actions);
 Object.assign(FORMS, localBackups.forms);
@@ -6850,7 +6913,10 @@ async function boot() {
         }
       }
     });
-    document.addEventListener('visibilitychange', () => !document.hidden && S.user && load());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !S.user) return clearTimeout(S.timer);
+      load().finally(schedulePoll);
+    });
     matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
       syncTitleBar();
       if (S.data) renderPage();
@@ -6860,7 +6926,8 @@ async function boot() {
   try {
     st = await api('/api/auth/status');
   } catch (err) {
-    $('#root').innerHTML = `<div class="auth"><div class="auth-card"><div class="callout err">Can’t reach the server: ${esc(err.message)}</div></div></div>`;
+    $('#root').innerHTML = `<div class="auth"><div class="auth-card"><div class="callout err">Can’t reach the server: ${esc(err.message)}</div><div class="form-actions"><button class="btn primary" id="boot-again">Try again</button></div></div></div>`;
+    $('#boot-again').addEventListener('click', () => location.reload());
     return;
   }
   if (!st.user) return showAuth();
@@ -6873,6 +6940,7 @@ async function boot() {
   await load({ force: true });
   schedulePoll();
   sending.onOpen();
+  updates.announce();
 }
 
 boot();

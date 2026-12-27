@@ -1,5 +1,6 @@
 import { historyChoices, historyCounts, listHistory, taskById } from './history.js';
 import { once } from './once.js';
+import { sendUnlessSame } from './unchanged.js';
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters, catalog } from './adapters/index.js';
 import { encrypt, secretHint, sha256, randomToken } from './crypto.js';
@@ -18,7 +19,7 @@ import { cleanFiles } from './attachments.js';
 import { chooseEngine, listEngines } from './engine-list.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { openConsole, forgetResolved } from './local/cli.js';
-import { checkAgain, createThread, deleteThread, listThreads, pinThread, rateReply, renameThread, sendMessage, stopThread, threadView } from './assistant.js';
+import { checkAgain, createThread, deleteThread, listThreads, pinThread, rateReply, renameThread, replyingCount, sendMessage, stopThread, threadView } from './assistant.js';
 import { answerCheck, cleanFolder, lineupView, startTeamTask, teamRunningCount } from './team.js';
 import { checkFor } from './checks.js';
 import { demoDisclosure, disclosureView, saveDisclosure, saveProjectEngines } from './disclosure.js';
@@ -43,7 +44,8 @@ import { buildStats, isRatingKind, listRatings, ratingById, ratingsCsv } from '.
 import { previewAutomation } from './automation-preview.js';
 import { automationTimeline } from './automation-timeline.js';
 import { createAutomation, deleteAutomation, listAutomations, resumeAutomations, runAutomation, skipNextRun, updateAutomation } from './automations.js';
-import { checkForUpdate, installUpdate, updateView } from './updates.js';
+import { checkForUpdate, installUpdate, resultTold, updateView } from './updates.js';
+import { stopUpdate } from './update-state.js';
 import { APP_VERSION } from './version.js';
 import { countOldTasks, DATA_FLOWS, RETENTION_CHOICES, applySessionPrivacy, dataInventory, eraseEverything, pruneOldData } from './privacy.js';
 import { decide, decideAll, discard, finish, getReview, keepAsBranch, listReviews, removeAllCopies, reviewFile, reviewOfTask, reviewPatch } from './workspace-review.js';
@@ -123,8 +125,8 @@ function issueIngestToken(id) {
 }
 
 export function apiRoutes(app) {
-  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief(), standing: standingView(), disclosure: disclosureView() }));
-  app.get('/api/demo', (req, res) => res.json({ ...demoState(), disclosure: demoDisclosure() }));
+  app.get('/api/state', (req, res) => sendUnlessSame(req, res, { ...buildState(), cloud_sync: cloudSyncBrief(), standing: standingView(), disclosure: disclosureView() }));
+  app.get('/api/demo', (req, res) => sendUnlessSame(req, res, { ...demoState(), disclosure: demoDisclosure() }));
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
   monthRoutes(app); // Usage & Costs, month by month
@@ -399,7 +401,16 @@ export function apiRoutes(app) {
     await checkForUpdate({ force: true });
     res.json(updateView());
   });
-  app.post('/api/update/install', async (req, res) => res.json(await installUpdate({ busy: runningCount() + teamRunningCount() })));
+  app.post('/api/update/install', async (req, res) => res.json(await installUpdate({ busy: runningCount() + teamRunningCount(), replying: replyingCount() })));
+  /** Stops the download. The install request then answers that it was stopped. */
+  app.post('/api/update/stop', (req, res) => {
+    stopUpdate();
+    res.json(updateView());
+  });
+  app.post('/api/update/told', (req, res) => {
+    resultTold();
+    res.json({ ok: true });
+  });
 
   // ── Backups ──
   // Downloading a copy of everything and replacing everything both ask for your password again (a session alone isn't

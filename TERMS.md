@@ -103,7 +103,8 @@ You can stop using RunFex at any time. Before you uninstall:
 1. Save a backup if you want one.
 2. If you use the Cloud Runner, delete its copies and turn off usage stats.
 3. Use Privacy & data → Delete everything, then uninstall. It also deletes the
-   backups and recovery points in RunFex's folder, but not files you saved
+   backups, recovery points and separate copies in RunFex's folder, with changes
+   you haven't accepted, but not files you saved
    elsewhere.
 4. Delete `%APPDATA%\RunFex` to remove what is left.
 5. Revoke keys, and sign out of the AI apps if you no longer want them.

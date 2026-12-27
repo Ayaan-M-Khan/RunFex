@@ -2,7 +2,7 @@
  * The settings behind what may leave this computer (sending.js has the rules and where they're enforced): saving them,
  * what the pages show, what an AI may read of your other projects, skipped automations, and backups.
  */
-import { db, addEvent, getRaw, notify, setRaw } from './db.js';
+import { db, addEvent, getRaw, notify, setRaw, taskOfAlert } from './db.js';
 import { IS_WIN } from './local/cli.js';
 import { folderKey, realFolder } from './folders.js';
 import { POINT_LIMITS } from './recovery.js';
@@ -49,14 +49,28 @@ export function hiddenFolders(engineId) {
     .map((r) => r.folder).filter((f) => typeof f === 'string' && f && projectFor(f, projects)?.engines.includes(engineId) === false);
 }
 
-// Alerts about one task carry its id in their key ("mine:<task>:<time>"): see ingest.js, alerts.js, reminders.js, team.js.
-const ABOUT_TASK = /^(?:mine|done|failed|remind|sched|stall|overdue|check-wait):(\d+):/;
-/** Whether an AI may read an alert: not when it's about a task in a project that doesn't allow that AI. */
+/** Whether an AI may know about a task: not when the task is in a project that doesn't allow that AI. */
+export function mayKnow(engineId, taskId) {
+  const projects = engineId ? read().projects : [];
+  const folder = projects.length ? db.prepare("SELECT CASE WHEN json_valid(detail) THEN json_extract(detail, '$.folder') END AS folder FROM tasks WHERE id = ?").get(Number(taskId))?.folder : null;
+  return !(typeof folder === 'string' && projectFor(folder, projects)?.engines.includes(engineId) === false);
+}
+
+// Alerts about an automation carry its id: see automations.js and skippedAutomation below.
+const ABOUT_AUTOMATION = /^auto(?:-off|-local)?:(\d+):/;
+/**
+ * Whether an AI may read an alert: not when it's about a task or an automation in a project that doesn't allow that AI,
+ * nor when what it's about is gone, since its title still names it and nothing says which project it was in.
+ */
 export function mayRead(engineId, alertKey) {
   const projects = engineId ? read().projects : [];
-  const m = projects.length ? ABOUT_TASK.exec(alertKey ?? '') : null;
-  const folder = m && db.prepare("SELECT CASE WHEN json_valid(detail) THEN json_extract(detail, '$.folder') END AS folder FROM tasks WHERE id = ?").get(Number(m[1]))?.folder;
-  return !(typeof folder === 'string' && projectFor(folder, projects)?.engines.includes(engineId) === false);
+  if (!projects.length) return true;
+  const task = taskOfAlert(alertKey);
+  if (task) return Boolean(db.prepare('SELECT 1 FROM tasks WHERE id = ?').get(task)) && mayKnow(engineId, task);
+  const automation = ABOUT_AUTOMATION.exec(alertKey ?? '')?.[1];
+  if (!automation) return true;
+  const a = db.prepare('SELECT folder FROM automations WHERE id = ?').get(Number(automation));
+  return Boolean(a) && projectFor(a.folder, projects)?.engines.includes(engineId) !== false;
 }
 
 // ── Settings ──

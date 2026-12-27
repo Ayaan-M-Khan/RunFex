@@ -14,7 +14,7 @@ import { cancelClaudeTask, retryClaudeTask, startClaudeTask } from './runner.js'
 import { startTeamTask } from './team.js';
 import { BudgetError } from './budgets.js';
 import { listEngines } from './engine-list.js';
-import { hiddenFolders, mayRead, visibleTo } from './disclosure.js';
+import { hiddenFolders, mayKnow, mayRead, visibleTo } from './disclosure.js';
 import { read as sendingRules } from './sending.js';
 
 export class ToolInputError extends Error {}
@@ -74,6 +74,13 @@ const findTool = (state, toolId) => {
   return t;
 };
 
+/** A task's id, once this AI may know about the task. One it may not know about answers like one that isn't there. */
+const taskFor = (engine, v) => {
+  const taskId = id(v, 'task_id');
+  if (!mayKnow(engine, taskId)) throw new ToolInputError(`There is no task with id ${taskId}.`);
+  return taskId;
+};
+
 const stateFor = (engine) => visibleTo(engine, buildState());
 
 const TASK_FILTERS = ['running', 'upcoming', 'completed', 'failed', 'all'];
@@ -86,7 +93,7 @@ export const READ_TOOLS = [
     label: () => 'Looked at the overview',
     run(_input, engine) {
       const s = stateFor(engine);
-      return { facts: buildFacts(s), stats: s.stats, unread_alerts: s.unread, daily_summary: s.hidden.size ? null : s.summary?.text ?? null };
+      return { facts: buildFacts(s), stats: s.stats, unread_alerts: s.unread, daily_summary: s.hidden.size || hiddenFolders(engine).length ? null : s.summary?.text ?? null };
     },
   },
   {
@@ -118,9 +125,8 @@ export const READ_TOOLS = [
     input_schema: obj({ task_id: { type: 'integer' } }, ['task_id']),
     label: (i) => `Opened task #${i.task_id}`,
     run(input, engine) {
-      const taskId = id(input.task_id, 'task_id');
-      const found = taskById(taskId);
-      const t = found?.folder && hiddenFolders(engine).includes(found.folder) ? null : found;
+      const taskId = taskFor(engine, input.task_id);
+      const t = taskById(taskId);
       if (!t) throw new ToolInputError(`There is no task with id ${taskId}.`);
       const row = db.prepare('SELECT description, result FROM tasks WHERE id = ?').get(taskId);
       const history = db.prepare('SELECT at, progress FROM task_progress WHERE task_id = ? ORDER BY at DESC LIMIT 20').all(taskId).reverse();
@@ -277,15 +283,15 @@ export const ACTION_TOOLS = [
     description: 'Stop a background task the assistant is running or has queued. Tasks reported by other tools, and sessions in Claude Code, Codex or Gemini CLI, cannot be stopped from here.',
     input_schema: obj({ task_id: { type: 'integer' } }, ['task_id']),
     label: (i) => `Cancelled task #${i.task_id}`,
-    run: (input) => cancelClaudeTask(id(input.task_id, 'task_id')),
+    run: (input, engine) => cancelClaudeTask(taskFor(engine, input.task_id)),
   },
   {
     name: 'retry_claude_task',
     description: 'Run a finished or failed background task of the assistant again with the same instructions.',
     input_schema: obj({ task_id: { type: 'integer' } }, ['task_id']),
     label: (i) => `Restarted task #${i.task_id}`,
-    run(input) {
-      const taskId = id(input.task_id, 'task_id');
+    run(input, engine) {
+      const taskId = taskFor(engine, input.task_id);
       if (db.prepare('SELECT runner FROM tasks WHERE id = ?').get(taskId)?.runner === 'team') askedFirst();
       try {
         return retryClaudeTask(taskId, { by: 'ai' });
@@ -362,12 +368,13 @@ export function toolsForConversation(tools, personTexts) {
   };
   return tools.map((t) => (!Object.hasOwn(folderOf, t.name) ? t : {
     ...t,
-    run(input) {
+    run(input, engine) {
+      if (t.name === 'retry_claude_task') taskFor(engine, input.task_id);
       const folder = folderOf[t.name](input);
       if (folder && !mentionsFolder(said, normFolder(folder))) {
         throw new ToolInputError('For safety, a task in a folder starts from the chat only when you’ve written that folder’s path in this conversation yourself. Ask the person to type the folder’s full path, or start the task from the Tasks page.');
       }
-      return t.run(input);
+      return t.run(input, engine);
     },
   }));
 }

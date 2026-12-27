@@ -1,12 +1,15 @@
-import { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, nativeImage, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, nativeImage, nativeTheme, powerMonitor, screen, shell } from 'electron';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { moveAppFolder, moveProfile } from './migrate.js';
-import { explainDatabaseError } from '../server/start-error.js';
-import { startInstaller, startInstalledCopy } from './launch.js';
-import { guardNavigation, guardPermissions } from './navigation.js';
+import { explainStartError } from '../server/start-error.js';
+import { startInstaller, startInstalledCopy, startOnPort, stillRunning } from './launch.js';
+import { guardNavigation, guardPermissions, openFolder } from './navigation.js';
+import { createNotifier } from './notify.js';
+import { problemText, watchPage } from './page-health.js';
+import { MIN_SIZE, placeWindow, reachable, readState, saveState } from './window-state.js';
 import { systemExe } from '../server/local/cli.js';
 import { canManageInstalledWindowsIntegration, handOffTarget, isNormalLaunch, parseInstallLocation, samePath, shortcutsToRepair } from './identity.js';
 
@@ -172,20 +175,57 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
   let trayTimer = null;
   let quitting = false;
   let busyCount = () => 0;
+  let replyingCount = () => 0;
   let desktopSettings = () => ({});
   // With cloud sync on, a last copy goes up before the app quits or installs an update (server/cloud-sync.js).
   let backUpBeforeExit = async () => 'off';
   let stopRuns = null;
   let exitBackupDone = false;
   // Started by Windows at sign-in: stay in the tray until opened.
-  const startHidden = process.argv.includes('--hidden');
+  let startHidden = process.argv.includes('--hidden');
 
-  function showWindow(hash) {
-    if (!win) return;
+  // The screens' work areas (without the taskbar), the main one first.
+  const workAreas = () => {
+    const main = screen.getPrimaryDisplay();
+    return [main, ...screen.getAllDisplays().filter((d) => d.id !== main.id)].map((d) => d.workArea);
+  };
+
+  /** A window hidden while its monitor was unplugged comes back on one that's there. */
+  function ensureOnScreen() {
+    if (!win || win.isMaximized() || win.isFullScreen()) return;
+    const b = win.getNormalBounds();
+    const areas = workAreas();
+    if (reachable(b, areas)) return;
+    const { x, y, width, height } = placeWindow(b, areas);
+    win.setBounds({ x, y, width, height });
+  }
+
+  function showWindow({ hash = null, task = null } = {}) {
+    if (!win) {
+      startHidden = false; // still starting: it shows as soon as it's ready
+      return;
+    }
     if (win.isMinimized()) win.restore();
+    ensureOnScreen();
     win.show();
     win.focus();
-    if (hash) win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`).catch(() => {});
+    if (task) win.webContents.executeJavaScript(`window.accOpenTask && window.accOpenTask(${Number(task)})`).catch(() => {});
+    else if (hash) win.webContents.executeJavaScript(`location.hash = ${JSON.stringify(hash)}`).catch(() => {});
+  }
+
+  /** Quitting from the tray stops running tasks, like closing the window does, so it asks the same way. */
+  function quitFromTray() {
+    const work = stillRunning({ tasks: busyCount(), replies: replyingCount() });
+    if (work) {
+      const choice = dialog.showMessageBoxSync({
+        type: 'question', title: 'RunFex', message: work.message,
+        detail: `If you quit, ${work.many ? 'they stop' : 'it stops'}. What a task has changed so far stays, and you can run it again.`,
+        buttons: ['Keep running', 'Quit anyway'], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      if (choice !== 1) return;
+    }
+    quitting = true;
+    app.quit();
   }
 
   function updateTrayMenu() {
@@ -195,9 +235,9 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Open RunFex', click: () => showWindow() },
       { label: busy ? `${busy} task${busy === 1 ? '' : 's'} running` : 'Nothing running', enabled: false },
-      { label: 'Tasks', click: () => showWindow('#tasks') },
+      { label: 'Tasks', click: () => showWindow({ hash: '#tasks' }) },
       { type: 'separator' },
-      { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+      { label: 'Quit', click: quitFromTray },
     ]));
   }
 
@@ -216,15 +256,21 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     tray = null;
   }
 
+  const notifier = createNotifier((options) => new Notification(options), { open: (to) => showWindow(to) });
+
   function hideToTray(firstTime) {
     ensureTray();
     win.hide();
     if (firstTime && canNotify()) {
-      new Notification({ title: 'RunFex is still running', body: 'Tasks, syncs and alerts keep going. Open it again from the icon in the system tray.', icon: ICON, silent: true }).show();
+      notifier.show({ title: 'RunFex is still running', body: 'Tasks, syncs and alerts keep going. Open it again from the icon in the system tray.', kind: 'my_task_done' }, { icon: ICON, silent: true });
     }
   }
 
-  app.on('second-instance', () => showWindow());
+  // Opened again while it runs. Windows starting it at sign-in (--hidden) isn't you opening it.
+  app.on('second-instance', (_event, argv = []) => {
+    if (!argv.includes('--hidden')) showWindow();
+  });
+  app.on('activate', () => showWindow());
 
   /** Brings the window forward with the chat ready to type in, from any program. */
   function quickAsk() {
@@ -275,31 +321,29 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     // The desktop app keeps its own database in the user's app-data folder.
     process.env.ACC_DATA_DIR ??= path.join(app.getPath('userData'), 'data');
     const { startServer } = await import('../server/app.js');
-    try {
-      server = await startServer({ host: '127.0.0.1', port: 4317 });
-    } catch (err) {
-      if (err.code !== 'EADDRINUSE') throw err;
-      server = await startServer({ host: '127.0.0.1', port: 0 });
-    }
+    server = await startOnPort(startServer, 4317);
     const { getSettings } = await import('../server/db.js');
     const { runningCount } = await import('../server/runner.js');
     ({ stopAllRuns: stopRuns } = await import('../server/local/cli.js'));
     const { teamRunningCount } = await import('../server/team.js');
+    ({ replyingCount } = await import('../server/assistant.js'));
     ({ backUpBeforeExit } = await import('../server/cloud-sync.js'));
     busyCount = () => runningCount() + teamRunningCount();
     desktopSettings = () => getSettings().desktop ?? {};
     const { inQuietHours } = await import('../server/util.js');
+    const { wakeScheduler } = await import('../server/sync.js');
 
     const origin = `http://127.0.0.1:${server.port}`;
     Menu.setApplicationMenu(null);
     // No Windows title bar: the app's own top row is the bar, with Windows' minimize, maximize and close buttons drawn
     // over its right end in the app's colors. The window keeps its rounded corners, shadow and resizable edges.
     const startTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+    const placeFile = path.join(app.getPath('userData'), 'window.json');
+    const { maximized, ...place } = placeWindow(readState(placeFile), workAreas());
     win = new BrowserWindow({
-      width: 1320,
-      height: 860,
-      minWidth: 380,
-      minHeight: 560,
+      ...place,
+      minWidth: MIN_SIZE.width,
+      minHeight: MIN_SIZE.height,
       title: 'RunFex',
       icon: ICON,
       backgroundColor: TITLE_BAR[startTheme].color, // matches the page, so there's no flash
@@ -308,15 +352,45 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       show: false,
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
     });
-    win.once('ready-to-show', () => {
-      if (startHidden) ensureTray();
-      else win.show();
+    // Shown once the page is drawn, or after a while even if it isn't: a window that's missing explains nothing.
+    let firstShown = false;
+    const firstShow = () => {
+      if (firstShown || !win) return;
+      firstShown = true;
+      if (startHidden) return ensureTray();
+      if (maximized) win.maximize();
+      win.show();
+    };
+    win.once('ready-to-show', firstShow);
+    const showAnyway = setTimeout(firstShow, 10_000);
+    // Started hidden, the first time it's opened is when it takes up the whole screen again.
+    let maximizeLater = startHidden && maximized;
+    if (maximizeLater) win.once('show', () => {
+      maximizeLater = false;
+      win?.maximize();
     });
-    win.on('closed', () => (win = null));
+
+    let saving = null;
+    const savePlace = () => {
+      clearTimeout(saving);
+      if (win && !win.isDestroyed() && !win.isMinimized()) saveState(placeFile, { ...win.getNormalBounds(), maximized: win.isMaximized() || maximizeLater });
+    };
+    const saveSoon = () => {
+      clearTimeout(saving);
+      saving = setTimeout(savePlace, 500);
+    };
+    for (const event of ['resize', 'move', 'maximize', 'unmaximize']) win.on(event, saveSoon);
+    screen.on('display-removed', () => win?.isVisible() && ensureOnScreen());
+    win.on('closed', () => {
+      clearTimeout(saving);
+      clearTimeout(showAnyway);
+      win = null;
+    });
 
     // Closing the window: hide to the tray when that's switched on; otherwise warn before stopping running tasks.
     let hiddenBefore = false;
     win.on('close', (event) => {
+      savePlace();
       if (quitting) return;
       if (desktopSettings().keep_running) {
         event.preventDefault();
@@ -324,13 +398,13 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
         hiddenBefore = true;
         return;
       }
-      const busy = busyCount();
-      if (!busy) return;
+      const work = stillRunning({ tasks: busyCount(), replies: replyingCount() });
+      if (!work) return;
       const choice = dialog.showMessageBoxSync(win, {
         type: 'question',
         title: 'RunFex',
-        message: `${busy} task${busy === 1 ? ' is' : 's are'} still running`,
-        detail: 'If you quit, they stop. In the background they keep going, and the app stays in the system tray until you quit it there.',
+        message: work.message,
+        detail: `If you quit, ${work.many ? 'they stop. In the background they keep going' : 'it stops. In the background it keeps going'}, and the app stays in the system tray until you quit it there.`,
         buttons: ['Keep running in the background', 'Quit anyway', 'Cancel'],
         defaultId: 0,
         cancelId: 2,
@@ -356,9 +430,7 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       if (win && win.isVisible() && win.isFocused()) return;
       // Quiet hours: no pop-up; the alert still waits on the Alerts page.
       if (inQuietHours(desktopSettings().quiet)) return;
-      const note = new Notification({ title: n.title, body: n.body ?? '', icon: ICON, silent: n.severity === 'info' });
-      note.on('click', () => showWindow(n.kind === 'my_task_done' ? '#tasks' : '#notifications'));
-      note.show();
+      notifier.show(n, { icon: ICON, silent: n.severity === 'info' });
     };
     globalThis.accApplyDesktopSettings = (d = desktopSettings()) => {
       if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: Boolean(d.open_at_login), args: ['--hidden'] });
@@ -388,19 +460,8 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       const err = await shell.openPath(file);
       if (err) throw new Error(err);
     };
-    /** Opens a folder a task worked in, in File Explorer. Only ever a folder: a file would be opened or run instead. */
-    globalThis.accOpenFolder = async (dir) => {
-      const p = path.resolve(String(dir));
-      let isDir = false;
-      try {
-        isDir = fs.statSync(p).isDirectory();
-      } catch {
-        isDir = false;
-      }
-      if (!isDir) throw new Error('That folder no longer exists.');
-      const err = await shell.openPath(p);
-      if (err) throw new Error(err);
-    };
+    /** Opens a folder a task worked in, in File Explorer (navigation.js: only ever a folder). */
+    globalThis.accOpenFolder = (dir) => openFolder(dir, { stat: fs.statSync, openPath: shell.openPath });
 
     // Only a registered Windows installation using its normal profile can replace the installed app.
     if (mayManageInstalledWindowsIntegration()) {
@@ -408,7 +469,7 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
       globalThis.accInstallUpdate = async (file, asset) => {
         await backUpBeforeExit({ ms: 10_000 });
         await verifyInstaller(file, asset);
-        await handOffInstaller({ busyCount, launch: () => startInstaller(file, { spawnImpl: spawn }) });
+        await handOffInstaller({ busyCount: () => busyCount() + replyingCount(), launch: () => startInstaller(file, { spawnImpl: spawn }) });
         exitBackupDone = true;
         // Let the update request return while Setup waits for RunFex to exit.
         setTimeout(() => {
@@ -422,24 +483,42 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     guardPermissions(win.webContents.session, origin);
     guardNavigation(win.webContents, origin, (url) => shell.openExternal(url));
 
-    // If the page's scripts didn't load (Windows pauses the network around sleep, and a load caught in that fails), the
-    // window would show "Loading RunFex…" for good. When the app hasn't started a few seconds after a load, load it
-    // again, a few times at most.
-    let reloads = 0;
-    win.webContents.on('did-finish-load', () => {
-      setTimeout(async () => {
-        if (!win || win.isDestroyed()) return;
-        const stuck = await win.webContents.executeJavaScript("typeof window.accQuickAsk !== 'function' && Boolean(document.querySelector('#root > .boot'))").catch(() => false);
-        if (!stuck) reloads = 0;
-        else if (reloads < 3) {
-          reloads += 1;
-          win.webContents.reload();
-        }
-      }, 8000);
+    // The page is loaded again when it fails, hangs on "Loading RunFex…" (Windows pauses the network around sleep, and
+    // a load caught in that never finishes) or crashes. When that keeps happening, you're asked (page-health.js).
+    const askAboutPage = async (kind) => {
+      if (!win || win.isDestroyed() || quitting) return false;
+      if (!win.isVisible()) return new Promise((resolve) => win.once('show', () => resolve(true))); // hidden: tried again when you open it
+      const { response } = await dialog.showMessageBox(win, { type: 'warning', title: 'RunFex', ...problemText(kind), buttons: ['Try again', 'Quit'], defaultId: 0, cancelId: 0, noLink: true });
+      if (response === 0) return true;
+      quitFromTray();
+      return !quitting; // you kept the tasks running: then the page is tried again
+    };
+    const page = watchPage(win.webContents, { ask: askAboutPage });
+    let waiting = null; // the question on screen while the page doesn't answer
+    win.on('unresponsive', async () => {
+      if (waiting || !win?.isVisible()) return;
+      waiting = new AbortController();
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning', title: 'RunFex', message: 'RunFex’s window isn’t responding', detail: 'You can wait, or load the page again. Tasks that are running go on either way. Text you typed and didn’t send is lost.',
+        buttons: ['Wait', 'Load again'], defaultId: 0, cancelId: 0, noLink: true, signal: waiting.signal,
+      }).catch(() => ({ response: 0 }));
+      const answered = !waiting.signal.aborted;
+      waiting = null;
+      if (answered && response === 1 && win && !win.isDestroyed()) win.webContents.forcefullyCrashRenderer(); // watchPage loads it again
     });
+    win.on('responsive', () => waiting?.abort());
+
+    // After sleep, what came due meanwhile is looked at now, and the page shows how things stand.
+    powerMonitor.on('resume', () => setTimeout(() => {
+      wakeScheduler();
+      if (!win || win.isDestroyed()) return;
+      page.check();
+      win.webContents.executeJavaScript('window.accRefresh && window.accRefresh()').catch(() => {});
+    }, 3000)); // the network takes a moment to come back
 
     // On first run the window receives the one-time setup code, so nothing needs copying from a console.
-    await win.loadURL(server.setupCode ? `${origin}/?setup=${encodeURIComponent(server.setupCode)}` : origin);
+    // A load that fails is taken care of above, so it doesn't end the app.
+    await win.loadURL(server.setupCode ? `${origin}/?setup=${encodeURIComponent(server.setupCode)}` : origin).catch((err) => console.error('[acc] window:', err.message));
   }
 
   app.whenReady().then(() => {
@@ -448,20 +527,18 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
     repairShortcuts();
     return boot();
   }).catch((err) => {
-    const e = explainDatabaseError(err);
-    if (!e) dialog.showErrorBox('RunFex could not start', String(err?.stack ?? err));
-    else {
-      const pick = dialog.showMessageBoxSync({ type: 'error', title: 'RunFex', message: e.title, detail: `${e.message}\n\n${e.detail}`, buttons: ['Open data folder', 'Quit'], defaultId: 0, cancelId: 1, noLink: true });
-      if (pick === 0) shell.showItemInFolder(e.file);
-    }
+    console.error('[acc] start:', err);
+    const e = explainStartError(err);
+    const pick = dialog.showMessageBoxSync({ type: 'error', title: 'RunFex', message: e.title, detail: `${e.message}\n\n${e.detail}`, buttons: ['Try again', 'Open data folder', 'Quit'], defaultId: 0, cancelId: 2, noLink: true });
+    if (pick === 0) app.relaunch();
+    if (pick === 1) shell.showItemInFolder(e.file);
     exitBackupDone = true; // there's no open database to copy
     app.quit();
   });
 
-  // Without the tray, closing the window quits the app, like any other desktop application.
-  app.on('window-all-closed', () => {
-    if (!tray) app.quit();
-  });
+  // Closing the window quits the app, like any other desktop application. When it's to go on in the tray, the window is
+  // hidden instead (above), so one that closed is never waiting there with nothing left to open.
+  app.on('window-all-closed', () => app.quit());
   app.on('before-quit', (event) => {
     quitting = true;
     removeTray();

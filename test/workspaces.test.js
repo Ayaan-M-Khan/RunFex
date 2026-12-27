@@ -10,14 +10,14 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 for (const k of Object.keys(process.env)) if (/^GIT_/.test(k)) delete process.env[k];
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'runfex-ws-')));
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'runfex-ws-')));
 const DATA = path.join(tmp, 'data');
 process.env.ACC_DATA_DIR = DATA;
 process.env.ACC_DB_PATH = ':memory:';
 process.env.ACC_MASTER_KEY = crypto.randomBytes(32).toString('hex');
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
 process.env.FAKE_WORKER_LOG = path.join(tmp, 'runs.log');
-fs.writeFileSync(path.join(tmp, 'gitconfig'), '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n');
+fs.writeFileSync(path.join(tmp, 'gitconfig'), '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n[core]\nautocrlf = false\n'); // Git for Windows turns it on
 process.env.GIT_CONFIG_GLOBAL = path.join(tmp, 'gitconfig'); // only for this file's own git; RunFex drops GIT_*
 process.env.HOME = tmp;
 process.env.USERPROFILE = tmp;
@@ -174,6 +174,20 @@ test('leaving your uncommitted changes out starts from the last commit, and touc
   assert.equal(file(r, 'b.txt').conflict.kind, 'gone');
   await R.discard(ws, { confirm: true });
   assert.equal(read(d, 'a.txt'), 'mine\n');
+});
+
+test('with line endings converted on checkout, as Git for Windows does, only the AI’s changes are listed', async () => {
+  const d = repo({ 'a.txt': 'one\ntwo\n', 'b.txt': 'b\n' });
+  git(d, 'config', 'core.autocrlf', 'true');
+  fs.rmSync(path.join(d, 'b.txt'));
+  git(d, 'checkout', '-q', '--', 'b.txt');
+  assert.equal(read(d, 'b.txt'), 'b\r\n');
+  const { ws } = await run(d, { write: { 'a.txt': 'one\nTWO\n' } });
+  const r = await review(ws);
+  assert.deepEqual(r.files.map((f) => [f.path, f.conflict]), [['a.txt', null]]);
+  await R.decide(ws, { path: 'a.txt', v: r.files[0].v, action: 'accept' });
+  assert.equal(read(d, 'a.txt'), 'one\nTWO\n', 'the endings your file had are kept');
+  assert.equal(read(d, 'b.txt'), 'b\r\n');
 });
 
 test('a plain folder: links, generated folders and password files stay out, and it still reviews', async () => {
@@ -353,16 +367,16 @@ test('keep as a branch: one commit on its own branch, yours untouched, and the c
 });
 
 test('the patch applies with git, with new, deleted, renamed-looking and oddly named files', async () => {
-  const d = folder({ 'a.txt': lines(20), 'b c.txt': 'x', 'gone.txt': 'g\n', 'é"q.txt': 'q\n', 'bin.dat': 'a\0b' });
-  const { ws } = await run(d, { write: { 'a.txt': lines(20).replace('line 3\n', '').replace('line 18\n', 'line 18\r\n'), 'b c.txt': 'y\n', 'é"q.txt': 'Q\n', 'sub/new file.txt': 'no newline', 'empty.txt': '', 'bin.dat': 'a\0c' }, delete: ['gone.txt'] });
+  const d = folder({ 'a.txt': lines(20), 'b c.txt': 'x', 'gone.txt': 'g\n', "é'q.txt": 'q\n', 'bin.dat': 'a\0b' });
+  const { ws } = await run(d, { write: { 'a.txt': lines(20).replace('line 3\n', '').replace('line 18\n', 'line 18\r\n'), 'b c.txt': 'y\n', "é'q.txt": 'Q\n', 'sub/new file.txt': 'no newline', 'empty.txt': '', 'bin.dat': 'a\0c' }, delete: ['gone.txt'] });
   const res = await api('GET', `/api/workspaces/${ws}/patch`);
   assert.equal(res.status, 200);
   assert.match(res.text, /Not in this patch[^\n]*bin\.dat/);
-  const copy = folder({ 'a.txt': lines(20), 'b c.txt': 'x', 'gone.txt': 'g\n', 'é"q.txt': 'q\n', 'bin.dat': 'a\0b' });
+  const copy = folder({ 'a.txt': lines(20), 'b c.txt': 'x', 'gone.txt': 'g\n', "é'q.txt": 'q\n', 'bin.dat': 'a\0b' });
   fs.writeFileSync(path.join(tmp, 'p.patch'), res.text);
   git(copy, 'apply', path.join(tmp, 'p.patch'));
   const { copy: work } = await review(ws);
-  for (const f of ['a.txt', 'b c.txt', 'é"q.txt', 'sub/new file.txt', 'empty.txt']) assert.equal(read(copy, f), read(work, f), f);
+  for (const f of ['a.txt', 'b c.txt', "é'q.txt", 'sub/new file.txt', 'empty.txt']) assert.equal(read(copy, f), read(work, f), f);
   assert.ok(!fs.existsSync(path.join(copy, 'gone.txt')));
   await R.discard(ws, { confirm: true });
 });

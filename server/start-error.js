@@ -12,7 +12,7 @@ export const databaseFile = (env = process.env) => env.ACC_DB_PATH || path.join(
 const text = (err) => `${err?.errstr ?? ''} ${err?.message ?? ''}`;
 const CASES = [
   { kind: 'damaged', codes: [11, 26], match: /malformed|not a database/i, what: 'The file that holds your RunFex data is damaged, so it can’t be read.',
-    steps: ['Close RunFex and copy the whole data folder somewhere safe. Don’t delete anything.', 'If you have a backup (Settings → Backup, or cloud sync), move acc.db, acc.db-wal and acc.db-shm out of the data folder, start RunFex, create your account again and restore the backup.', 'No backup? Keep the copy: a SQLite recovery tool can often read most of it.'] },
+    steps: ['Close RunFex and copy the whole data folder somewhere safe. Don’t delete anything.', 'If you have a backup (Settings → Backup, or cloud sync), move acc.db, acc.db-wal and acc.db-shm out of the data folder, start RunFex, create your account again and restore the backup.', 'No backup? Look in the backups folder inside the data folder: RunFex keeps ones it made there. Otherwise keep the copy: a SQLite recovery tool can often read most of it.'] },
   { kind: 'busy', codes: [5, 6], match: /database (table )?is locked/i, what: 'Another program is using RunFex’s data.',
     steps: ['Close any other RunFex window, including one in the system tray, and any backup or sync program working on the data folder.', 'Start RunFex again. If it still happens, restart the computer.'] },
   { kind: 'full', codes: [13], match: /disk is full|ENOSPC/i, what: 'The disk is full, so RunFex can’t save anything.', steps: ['Free some space on the disk that holds the data folder, then start RunFex again.'] },
@@ -34,7 +34,25 @@ export function explainDatabaseError(err, env = process.env) {
     kind: c.kind,
     title: 'RunFex can’t open its data',
     message: `${c.what} Nothing was changed or deleted.`,
-    detail: `${c.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\nData file: ${file}\nError: ${text(err).trim() || 'unknown'}`,
+    detail: `${c.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\nData file: ${file}\nError: ${(err?.errstr && err?.message?.includes(err.errstr) ? err.message : text(err).trim()) || 'unknown'}`,
     file,
+  };
+}
+
+/** Anything else that keeps the desktop app from starting, in the same shape, so it never just closes or shows only code. */
+export function explainStartError(err, env = process.env) {
+  const known = explainDatabaseError(err, env);
+  if (known) return known;
+  const said = String(err?.stack || err?.message || err || 'unknown').slice(0, 1500);
+  const missing = err?.code === 'ERR_MODULE_NOT_FOUND' || err?.code === 'MODULE_NOT_FOUND';
+  return {
+    kind: missing ? 'incomplete' : 'unknown',
+    title: 'RunFex could not start',
+    message: missing ? 'Part of the program is missing, so its installation is incomplete. Your data is kept apart from the program and wasn’t changed.' : 'Something went wrong while RunFex was starting. Your data wasn’t deleted or reset.',
+    detail: `${[
+      ...(missing ? ['Install RunFex again from https://github.com/Ayaan-M-Khan/RunFex/releases. That keeps your data.'] : ['Try again. If it still happens, restart the computer.', 'If it started after an update, install RunFex again from https://github.com/Ayaan-M-Khan/RunFex/releases. That keeps your data.']),
+      'If that doesn’t help, report the error below at https://github.com/Ayaan-M-Khan/RunFex/issues. Take out anything personal first, such as folder names.',
+    ].map((s, i) => `${i + 1}. ${s}`).join('\n')}\n\nData folder: ${dataDir(env)}\nError: ${said}`,
+    file: databaseFile(env),
   };
 }

@@ -46,6 +46,13 @@ pull requests and on pushes to `main`.
    automatic relaunch and confirms the existing install location, sign-in,
    setting, conversation, and shortcuts carry over.
 
+8. The `reinstall` scenario installs the candidate in a folder whose path has
+   spaces, seeds the same data, and uninstalls it with the command Windows'
+   Installed apps list uses. The program, its registration and its shortcuts
+   must be gone and every data file unchanged. It then installs the candidate
+   there again and runs the step 3 sign-in, setting, conversation and shortcut
+   checks.
+
 ## Interactive check
 
 1. In the disposable VM, pin Meridian v1.33.0 to the taskbar. Run the fresh

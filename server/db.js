@@ -563,6 +563,11 @@ export function addEvent(integrationId, kind, message) {
  * Creates a notification once per dedupe key, if that kind is switched on. Returns true when created.
  * In the desktop app, a new one also becomes a Windows notification (see electron/main.js).
  */
+// Alerts about one task carry its id in their key ("mine:<task>:<time>"): see ingest.js, alerts.js, reminders.js, team.js.
+const ABOUT_TASK = /^(?:mine|done|failed|remind|sched|stall|overdue|check-wait):(\d+):/;
+/** The id of the task an alert is about, from its key, or null. */
+export const taskOfAlert = (key) => Number(ABOUT_TASK.exec(key ?? '')?.[1]) || null;
+
 export function notify({ kind, severity, title, body, dedupe }) {
   if (getSettings().notify[kind] === false) return false;
   const res = db
@@ -572,7 +577,7 @@ export function notify({ kind, severity, title, body, dedupe }) {
     .run(kind, severity, title, body, dedupe ?? null, nowIso());
   if (res.changes > 0 && typeof globalThis.accDesktopNotify === 'function') {
     try {
-      globalThis.accDesktopNotify({ kind, severity, title, body });
+      globalThis.accDesktopNotify({ kind, severity, title, body, task: taskOfAlert(dedupe) });
     } catch (err) {
       console.error('[acc] desktop notification:', err.message);
     }
