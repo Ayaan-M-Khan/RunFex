@@ -12,7 +12,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIMITS, PROBLEMS, describeChanges, diffText, forgetChanges, isBinary, isSecretFile, recordChanges, samePath, target } from './changes.js';
+import { Conflict, LIMITS, PROBLEMS, currentHash, describeChanges, diffText, forgetChanges, isBinary, isSecretFile, recordChanges, samePath, target, writeWhole } from './changes.js';
 import { addEvent, db, tx } from './db.js';
 import { listEngines } from './engine-list.js';
 import { claimFolder, folderBusy, releaseFolder } from './folders.js';
@@ -438,40 +438,6 @@ export async function reviewFile(id, rel, side = null) {
 }
 
 // ── Writing into your folder ──
-
-class Conflict extends Error {}
-const currentHash = (full) => {
-  const st = lstat(full);
-  return !st ? null : st.isFile() ? sha1(fs.readFileSync(full)) : 'other';
-};
-
-/** Swaps a file in whole. `expected`: what's there must still be (null: nothing), looked at just before. */
-function writeWhole(full, buf, expected, mode) {
-  const tmp = path.join(path.dirname(full), `.runfex-${crypto.randomBytes(6).toString('hex')}.tmp`);
-  const fd = fs.openSync(tmp, 'wx', mode);
-  try {
-    try {
-      for (let at = 0; at < buf.length;) at += fs.writeSync(fd, buf, at);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    if (process.platform !== 'win32') fs.chmodSync(tmp, mode);
-    if (currentHash(full) !== expected) throw new Conflict();
-    if (expected == null) {
-      try {
-        fs.linkSync(tmp, full); // never replaces a file made in this instant
-        return;
-      } catch (err) {
-        if (err.code === 'EEXIST') throw new Conflict();
-        if (lstat(full)) throw new Conflict(); // a disk without hard links
-      }
-    }
-    fs.renameSync(tmp, full);
-  } finally {
-    fs.rmSync(tmp, { force: true });
-  }
-}
 
 const entry = (buf, rel) => {
   if (!buf) return null;

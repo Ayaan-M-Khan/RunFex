@@ -688,21 +688,42 @@ export const PROBLEMS = {
   EACCES: 'RunFex isn’t allowed to change it', EROFS: 'its disk is read-only', ENOSPC: 'the disk is full',
 };
 
-/** Writes a file's earlier contents over what the task left. If that fails partway, what was there is written again. */
-function overwrite(full, buf, expected) {
-  const was = fs.readFileSync(full);
-  if (sha1(was) !== expected) return EDITED;
+/** A file that isn't what it was expected to be, so it isn't written. */
+export class Conflict extends Error {}
+export const currentHash = (full) => {
+  const st = fs.lstatSync(full, { throwIfNoEntry: false });
+  return !st ? null : st.isFile() ? sha1(fs.readFileSync(full)) : 'other';
+};
+
+/**
+ * Swaps a file into one of your folders whole, so stopping partway never leaves half of it there. `expected`: the checksum
+ * of what's there must still be this (null: nothing), looked at just before.
+ */
+export function writeWhole(full, buf, expected, mode) {
+  const tmp = path.join(path.dirname(full), `.runfex-${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const fd = fs.openSync(tmp, 'wx', mode);
   try {
-    fs.writeFileSync(full, buf);
-  } catch (err) {
     try {
-      if (!fs.readFileSync(full).equals(was)) fs.writeFileSync(full, was);
-    } catch {
-      /* the earlier copy is still kept, so it can be put back once the disk works again */
+      for (let at = 0; at < buf.length;) at += fs.writeSync(fd, buf, at);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
     }
-    throw err;
+    if (process.platform !== 'win32') fs.chmodSync(tmp, mode);
+    if (currentHash(full) !== expected) throw new Conflict();
+    if (expected == null) {
+      try {
+        fs.linkSync(tmp, full); // never replaces a file made in this instant
+        return;
+      } catch (err) {
+        if (err.code === 'EEXIST') throw new Conflict();
+        if (fs.lstatSync(full, { throwIfNoEntry: false })) throw new Conflict(); // a disk without hard links
+      }
+    }
+    fs.renameSync(tmp, full);
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
-  return null;
 }
 
 /** Moves a file back without ever replacing one that's there. */
@@ -713,6 +734,21 @@ function moveBack(from, to) {
     return null;
   }
   fs.mkdirSync(path.dirname(to), { recursive: true });
+  try {
+    fs.linkSync(from, to); // the whole file at once, and never over one that's there
+  } catch (err) {
+    if (err.code === 'EEXIST') return PROBLEMS.EEXIST;
+    return copyBack(from, to); // a disk without hard links
+  }
+  try {
+    fs.unlinkSync(from);
+  } catch (err) {
+    fs.unlinkSync(to); // open in another program: it stays where the task left it
+    throw err;
+  }
+  return null;
+}
+function copyBack(from, to) {
   fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
   if (!fs.readFileSync(from).equals(fs.readFileSync(to))) {
     fs.unlinkSync(to);
@@ -738,14 +774,12 @@ function carryOut(root, s, r, source) {
     return null;
   }
   const buf = earlier(r);
-  if (s.do === 'restore') return overwrite(full, buf, r.after_hash);
-  fs.mkdirSync(path.dirname(full), { recursive: true });
+  const back = s.do === 'recreate';
+  if (back) fs.mkdirSync(path.dirname(full), { recursive: true });
   try {
-    // Never replace a file recreated between the check and the write.
-    fs.writeFileSync(full, buf, { flag: 'wx' });
+    writeWhole(full, buf, back ? null : r.after_hash, back ? 0o666 & ~process.umask() : fs.lstatSync(full).mode & 0o777);
   } catch (err) {
-    // Made here but not finished (the disk filled up): not left half written.
-    if (err.code !== 'EEXIST' && fs.existsSync(full) && fs.statSync(full).size < buf.length) fs.rmSync(full, { force: true });
+    if (err instanceof Conflict) return back ? PROBLEMS.EEXIST : EDITED;
     throw err;
   }
   return null;
@@ -861,12 +895,14 @@ export function putBack(taskId, { paths = null } = {}) {
 }
 
 let copiesDropped = 0;
-/** Earlier copies kept so a task's changes can be put back are dropped 30 days after the last of them; its diffs stay. */
+/**
+ * Earlier copies kept so a task's changes can be put back are dropped 30 days after it finished, or after you last
+ * accepted some of them; its diffs stay. */
 export function dropOldCopies(now = Date.now()) {
   if (now - copiesDropped < 3_600_000) return 0;
   copiesDropped = now;
   const cutoff = new Date(now - 30 * 86_400_000).toISOString();
   return Number(db.prepare(`UPDATE task_changes SET before_text = NULL WHERE before_text IS NOT NULL
     AND task_id IN (SELECT id FROM tasks WHERE MAX(COALESCE(finished_at, updated_at),
-      COALESCE(CASE WHEN json_valid(changes) THEN json_extract(changes, '$.to') END, '')) < ?)`).run(cutoff).changes);
+      COALESCE(CASE WHEN json_valid(changes) AND json_extract(changes, '$.reviewed') THEN json_extract(changes, '$.to') END, '')) < ?)`).run(cutoff).changes);
 }

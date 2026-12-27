@@ -114,22 +114,47 @@ test('text that the database can’t hold exactly is never written back cut shor
 test('a write that fails halfway leaves the file as the task left it, and it can be put back later', async (t) => {
   const root = project({ 'a.txt': 'before\n', 'b.txt': 'before\n' });
   const id = await taskThat(root, () => put(root, { 'a.txt': 'after\n', 'b.txt': 'after\n' }));
-  const write = fs.writeFileSync;
+  const write = fs.writeSync;
   let fail = true;
-  t.mock.method(fs, 'writeFileSync', (file, data, ...rest) => {
-    if (fail && file === at(root, 'a.txt')) {
+  t.mock.method(fs, 'writeSync', (fd, data, ...rest) => {
+    if (fail) { // a.txt comes first
       fail = false;
-      write(file, '');
+      write(fd, 'bef');
       throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
     }
-    return write(file, data, ...rest);
+    return write(fd, data, ...rest);
   });
   const r = putBack(id);
   assert.deepEqual(r.put_back, ['b.txt']);
   assert.match(whys(r)['a.txt'], /disk is full/i);
   assert.equal(read(root, 'a.txt'), 'after\n');
+  assert.deepEqual(fs.readdirSync(root).sort(), ['a.txt', 'b.txt'], 'nothing half written is left next to it');
   assert.deepEqual(putBack(id).put_back, ['a.txt']);
   assert.equal(read(root, 'a.txt'), 'before\n');
+});
+
+test('RunFex stopping in the middle of a write never leaves half a file in your folder', async (t) => {
+  const root = project({ 'changed.txt': 'before\n', 'deleted.txt': 'before\n' });
+  const id = await taskThat(root, () => put(root, { 'changed.txt': 'after\n', 'deleted.txt': null }));
+  // At every point where it could stop, each file is whole: as the task left it, or as it was.
+  const seen = new Set();
+  const look = () => {
+    seen.add(`changed: ${read(root, 'changed.txt')}`);
+    seen.add(`deleted: ${exists(root, 'deleted.txt') ? read(root, 'deleted.txt') : 'not there'}`);
+  };
+  for (const name of ['openSync', 'writeSync', 'writeFileSync', 'renameSync', 'linkSync']) {
+    const real = fs[name];
+    t.mock.method(fs, name, (...a) => {
+      const inside = [a[0], a[1]].some((p) => String(p).startsWith(root));
+      if (name === 'writeFileSync' && inside) assert.fail('written in place, which stopping cuts short');
+      const out = real(...a);
+      if (inside || name === 'writeSync') look();
+      return out;
+    });
+  }
+  assert.equal(putBack(id).put_back.length, 2);
+  t.mock.restoreAll();
+  assert.deepEqual([...seen].sort(), ['changed: after\n', 'changed: before\n', 'deleted: before\n', 'deleted: not there']);
 });
 
 test('put back picks up after being interrupted: files already as they were count as done', async () => {
