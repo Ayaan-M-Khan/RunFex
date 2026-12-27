@@ -14,6 +14,8 @@ import { standingUsed } from './standing.js';
 import { localOnly } from './sending.js';
 import { countedOnce } from './usage.js';
 import { listBudgets } from './budgets.js';
+import { attention } from './attention.js';
+import { localBackupBrief } from './local-backups.js';
 import { notGoodCount, toRateCounts } from './history.js';
 import { lastNDays, median, nowIso, notCancelledSql, rowTokens, startOfLocalDay, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
@@ -167,6 +169,13 @@ function listedTasks() {
     ORDER BY t.updated_at DESC, t.id DESC`).all();
 }
 
+/** The last work that finished or failed, for Overview. Sessions only go idle, so they aren't in it. */
+function recentlyFinished() {
+  const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => (c.name === 'result' ? '(t.result IS NOT NULL) AS result' : `t.${c.name}`)).join(', ');
+  return db.prepare(`SELECT ${cols}, i.name AS tool_name FROM tasks t JOIN integrations i ON i.id = t.integration_id
+    WHERE t.finished_at IS NOT NULL AND t.status IN ('completed', 'failed') AND t.kind IS NOT 'session' ORDER BY t.finished_at DESC, t.id DESC LIMIT 5`).all();
+}
+
 /** What each tool is doing, counted over all its tasks: { running (the latest one's name), sessions, last_at }. */
 function toolActivity() {
   const out = new Map(db.prepare('SELECT i.id, (SELECT MAX(updated_at) FROM tasks t WHERE t.integration_id = i.id) AS last_at FROM integrations i').all()
@@ -276,7 +285,7 @@ export function buildState(now = new Date()) {
   const stats = {
     connected: enabled.length,
     active: enabled.filter((t) => t.active).length,
-    needs_attention: enabled.filter((t) => t.status === 'error').length,
+    needs_attention: enabled.filter((t) => ['error', 'signin', 'missing'].includes(t.status)).length,
     ...live,
     ...finished,
     to_rate: toRate.all,
@@ -320,6 +329,10 @@ export function buildState(now = new Date()) {
     .sort((a, b) => (a.scheduled_for ?? '9999').localeCompare(b.scheduled_for ?? '9999'));
 
   const automations = listAutomations();
+  const reviews = listReviews();
+  const budgets = listBudgets(now);
+  const update = updateView();
+  const backup = localBackupBrief();
   return {
     demo: false,
     generated_at: nowIso(),
@@ -343,8 +356,11 @@ export function buildState(now = new Date()) {
     coming_up: comingUp(automations, { paused: Boolean(settings.automations_paused) || localOnly(), now }),
     automations_paused: Boolean(settings.automations_paused),
     recent_folders: recentFolders(),
-    reviews: listReviews(), // changes waiting for you in separate copies (workspace-review.js)
-    budgets: listBudgets(now),
-    update: updateView(),
+    attention: attention({ tools, reviews, budgets, stats, update, backup }, now),
+    recent: viewTasks(recentlyFinished(), now, adapterOf),
+    backup, // on this computer; cloud sync's own line is added in routes.js
+    reviews, // changes waiting for you in separate copies (workspace-review.js)
+    budgets,
+    update,
   };
 }

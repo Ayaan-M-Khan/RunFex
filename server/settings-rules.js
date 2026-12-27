@@ -13,6 +13,18 @@ export const WARN_AT = [50, 75, 90];
 /** Keys that bring the desktop app forward from any program (electron/main.js). 'off' registers none. */
 export const SHORTCUTS = ['off', 'Ctrl+Alt+M', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'];
 
+/** Overview's sections (public/features/home.js draws them, in this order unless you arrange them). */
+export const OVERVIEW_SECTIONS = ['numbers', 'attention', 'running', 'recent', 'tools', 'summary', 'upcoming', 'backup', 'activity', 'limits'];
+
+/** How you arranged Overview: known sections, each once. One left out of `order` (added in a later version) is shown in its usual place. */
+function cleanOverview(v) {
+  if (v === null) return null;
+  const list = (x) => Array.isArray(x) && x.length <= 100 && x.every((id) => typeof id === 'string');
+  if (!isObj(v) || !list(v.order) || !list(v.hidden)) throw new HttpError(400, 'Overview takes the order of its sections and which are hidden.');
+  const known = (x) => [...new Set(x)].filter((id) => OVERVIEW_SECTIONS.includes(id));
+  return { order: known(v.order), hidden: known(v.hidden) };
+}
+
 export function cleanBudget(v) {
   if (v == null || v === '') return null;
   const n = Number(v);
@@ -38,6 +50,7 @@ export function applySettings(s, body) {
     if (!Array.isArray(body.budget_warn) || body.budget_warn.some((n) => !WARN_AT.includes(n))) throw new HttpError(400, `Limits can warn at ${WARN_AT.join('%, ')}%.`);
     s.budget_warn = WARN_AT.filter((n) => body.budget_warn.includes(n));
   }
+  if ('overview' in body) s.overview = cleanOverview(body.overview);
   if ('sync_minutes' in body) s.sync_minutes = intIn(body.sync_minutes, 5, 1440, 'Sync interval');
   if ('summary_interval_hours' in body) s.summary_interval_hours = intIn(body.summary_interval_hours, 1, 168, 'Summary interval');
   if ('spike_multiplier' in body) {

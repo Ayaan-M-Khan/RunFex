@@ -479,6 +479,8 @@ export const DEFAULT_SETTINGS = {
   // Desktop app only: keep running in the tray when the window closes, start at sign-in, show Windows notifications,
   // and the keys that bring it forward from any program ('off', or one of SHORTCUTS in routes.js).
   desktop: { keep_running: false, open_at_login: false, notifications: true, check_updates: true, shortcut: 'off', quiet: 'off' },
+  // Overview's sections as you arranged them: { order, hidden } of their ids (settings-rules.js), or null as it comes.
+  overview: null,
   // Automations: true stops every scheduled run until it's turned off again (automations.js).
   automations_paused: false,
   // Pause every automation when reported spending passes the monthly ceiling (alerts.js). Once per month: resume
