@@ -26,6 +26,7 @@ const { startClaudeTask } = await import('../server/runner.js');
 const { createAutomation, runDueAutomations, setChain } = await import('../server/automations.js');
 const { automationTimeline } = await import('../server/automation-timeline.js');
 const { saveDisclosure } = await import('../server/disclosure.js');
+const { makeBackup } = await import('../server/backup.js');
 
 for (const a of LOCAL_ADAPTERS) a.resolve = () => null;
 claudeCode.resolve = () => ({ command: process.execPath, prefix: [FAKE], env: {}, path: FAKE });
@@ -115,4 +116,17 @@ test('an update cut off partway finishes the next time: work you had cancelled s
   const r = run();
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), ['cancelled', 2]);
+});
+
+test('a backup with a long history can be brought back from its file, and one past the limit says so plainly', async () => {
+  const base = `http://127.0.0.1:${srv.port}`;
+  const post = (url, body, cookie) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-ACC-Request': '1', ...(cookie ? { cookie } : {}) }, body: JSON.stringify(body) });
+  const setup = await post('/api/auth/setup', { setupCode: srv.setupCode, username: 'tester', password: 'correct horse battery' });
+  const cookie = setup.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+  // 25,000 tasks with long results make a file of this size.
+  const r = await post('/api/restore/preview', { backup: { ...makeBackup('1.35.0'), padding: 'x'.repeat(70 * 1024 * 1024) } }, cookie);
+  assert.equal(r.status, 200, await r.text());
+  const small = await post('/api/automations', { name: 'x'.repeat(300_000) }, cookie);
+  assert.equal(small.status, 413);
+  assert.match((await small.json()).error, /too large/i);
 });

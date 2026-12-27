@@ -53,8 +53,8 @@ export function createApp({ loopbackOnly = true } = {}) {
     next();
   });
 
-  // Backups can be large, so only someone signed in may send one; everything else stays small.
-  app.use('/api/restore', requireAuth, express.json({ limit: '64mb' }));
+  // A backup of a long history can be hundreds of MB, so only someone signed in may send one; everything else stays small.
+  app.use('/api/restore', requireAuth, express.json({ limit: '400mb' }));
   app.use('/api', express.json({ limit: '256kb' }));
 
   // Browsers can't send a custom header cross-site without CORS preflight, which this server never grants.
@@ -105,9 +105,11 @@ export function createApp({ loopbackOnly = true } = {}) {
     const message =
       err.type === 'entity.parse.failed'
         ? 'The request body is not valid JSON.'
-        : status >= 500
-          ? 'Something went wrong on the server. Check its console for details.'
-          : err.message;
+        : err.type === 'entity.too.large'
+          ? 'That’s too large to send to RunFex.'
+          : status >= 500
+            ? 'Something went wrong on the server. Check its console for details.'
+            : err.message;
     res.status(status).json({ error: message, ...(err.over_budget ? { over_budget: err.over_budget } : {}) });
   });
   return app;
