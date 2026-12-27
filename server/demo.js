@@ -286,6 +286,12 @@ export function demoState(now = new Date()) {
       description: 'Add a dark mode toggle to the header that remembers the choice and follows the system setting by default.',
       folder: 'C:\\Users\\alex\\projects\\website', changes: { files: 3, added: 30, removed: 1 },
       standing: 'both', demo_standing: { general: DEMO_STANDING.general, project: { folder: 'C:\\Users\\alex\\projects\\website', text: DEMO_STANDING.project } },
+      demo_summary: {
+        goal: 'Add a dark mode toggle to the header that remembers the choice and follows the system setting by default.',
+        steps: { done: ['Plan', 'Build', 'Review'], not_reached: [] }, rounds: { used: 0, max: 1 }, folder: true, check: null, open: [], open_more: 0, decide: [],
+        files: { count: 3, more: 0, partial: false, list: [{ path: 'README.md', change: 'changed', state: null }, { path: 'src/components/ThemeToggle.js', change: 'added', state: null }, { path: 'src/styles/theme.css', change: 'changed', state: null }] },
+        usage: { runs: 3, reported: 3, tokens: 48_200 },
+      },
       // The demo can't read a folder, so the task panel shows these instead of loading the task's changes.
       demo_changes: {
         folder: 'C:\\Users\\alex\\projects\\website', files: 3, added: 30, removed: 1, more: 0, partial: false, from: ago(96), to: ago(81),

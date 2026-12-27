@@ -4,6 +4,7 @@ import { createMonths } from './features/months.js';
 import { createStatistics } from './features/statistics.js';
 import { createProjects } from './features/projects.js';
 import { createBudgets } from './features/budgets.js';
+import { createTeam } from './features/team.js';
 import { createInstructions } from './features/instructions.js';
 import { SEARCH_HELP, createTasks, doneSteps, endNote, leftChanges, markTerms, reallyFailed, recovery, taskStatus } from './features/tasks.js';
 import { chatExtras } from './features/chat.js';
@@ -1204,7 +1205,7 @@ const TEAM_ORDER = [['planner', 'Plan'], ['builder', 'Build'], ['reviewer', 'Rev
 /** Who does each part of an AI team task, as a row of steps. */
 function lineupStrip(l) {
   if (!l) return '<p class="fine">Connect an AI to use the team.</p>';
-  return `<div class="lineup">${TEAM_ORDER.map(([r, label], i) => `${i ? '<span class="lineup-arrow" aria-hidden="true">→</span>' : ''}<span class="lineup-step">${engineById(l[r].id, l[r].label)}<span><b>${label}</b> ${esc(l[r].label)}</span></span>`).join('')}</div>`;
+  return `<div class="lineup">${teams.parts(l).map(([, label, who], i) => `${i ? '<span class="lineup-arrow" aria-hidden="true">→</span>' : ''}<span class="lineup-step">${engineById(who.id, who.label)}<span><b>${label}</b> ${esc(who.label)}</span></span>`).join('')}</div>`;
 }
 
 /** The same, with which companies get the work. */
@@ -2189,6 +2190,7 @@ const VIEWS = {
               </select></label>`;
           }).join('')}</div>
           <div class="lineup-label">Right now</div>${lineupStrip(d.team.lineup)}
+          ${teams.settingsRows(st, dis)}
         </section>
 
         <section class="card" id="set-key" tabindex="-1"><div class="card-head">${ICON.key}<h3>Claude API key (optional)</h3></div>
@@ -4036,7 +4038,7 @@ async function openTask(id, { refresh = false } = {}) {
     ${reviews.section(t)}
     ${noteSection(t)}
     ${tagSection(t)}
-    ${t.team ? teamTimeline(t) : ''}
+    ${t.team ? `<div id="team-sum">${S.data.demo ? teams.section(t.demo_summary) : ''}</div>${teamTimeline(t)}` : ''}
     <div class="section" id="task-detail">${t.description ? `<h4>${t.team ? 'Goal' : mine ? 'Instructions' : session ? 'Details' : 'Description'}</h4><p class="pre">${esc(t.description)}</p>` : ''}</div>
     ${canAsk ? `<div class="form-actions"><button class="btn" data-action="ask-task" data-id="${t.id}">${ICON.chat}Ask the assistant about this</button></div>` : ''}
     ${mine && !S.data.demo && t.controls.includes('follow_up') ? followUpForm(t) : ''}
@@ -4057,6 +4059,8 @@ async function openTask(id, { refresh = false } = {}) {
     if (S.openTask !== shown) return; // closed, or drawn again meanwhile: that one fills itself in
     // Each AI's part can be rated on its own: each answer in Ask all, and in an AI team each AI's plan, work, review
     // and diagnosis, at the first step where it did that part (a builder's fixes are part of its work).
+    const sum = $('#team-sum');
+    if (sum) sum.innerHTML = teams.section(detail.team_summary);
     const rateable = detail.rateable ?? [];
     const offered = new Set();
     for (const s of detail.detail?.stages ?? []) {
@@ -4120,8 +4124,8 @@ function followUpForm(t) {
 // Why a piece of work wasn't good: the same list as server/ratings.js. Optional, and one at most.
 const RATE_REASONS = { wrong: 'Wrong or made up', incomplete: 'Incomplete', instructions: 'Didn’t do what I asked', slow: 'Too slow', long: 'Too long' };
 // What each part you can rate is called ("How was Codex’s plan?"), and what a rating of it counts for.
-const RATE_PART = { result: 'work', answer: 'answer', combined: 'combined answer', planner: 'plan', builder: 'work', reviewer: 'review', debugger: 'diagnosis', reply: 'reply' };
-const RATE_FOR = { planner: 'planning', reviewer: 'reviews', debugger: 'finding the cause of problems' };
+const RATE_PART = { result: 'work', answer: 'answer', combined: 'combined answer', planner: 'plan', builder: 'work', reviewer: 'review', debugger: 'diagnosis', tester: 'test writing', writer: 'documentation', reply: 'reply' };
+const RATE_FOR = { planner: 'planning', reviewer: 'reviews', debugger: 'finding the cause of problems', writer: 'writing' };
 
 /** After Not good: what was wrong, if you want to say. Pressing the chosen reason again takes it back. */
 function reasonChips(chosen, attrs) {
@@ -4254,7 +4258,7 @@ function notifTask(n, row, demo) {
 }
 
 // ── A task as a Markdown report ──
-const REPORT_PART = { result: 'Result', answer: 'Answer', combined: 'Combined answer', planner: 'Plan', builder: 'Work', reviewer: 'Review', debugger: 'Diagnosis' };
+const REPORT_PART = { result: 'Result', answer: 'Answer', combined: 'Combined answer', planner: 'Plan', builder: 'Work', reviewer: 'Review', debugger: 'Diagnosis', tester: 'Tests', writer: 'Documentation' };
 /**
  * One task as a Markdown file: what it was, who ran it and when, why that AI, your note, each step of an AI team, the
  * result, the files it changed and how you rated it. Text from the AI is kept as written, inside the report.
@@ -4276,6 +4280,7 @@ function taskReport(t, detail) {
   const ask = detail?.description ?? t.description;
   if (ask) lines.push('', `## ${t.team ? 'Goal' : 'Instructions'}`, '', ask);
   lines.push(...standing.reportLines(detail?.standing));
+  lines.push(...teams.reportLines(detail?.team_summary));
   if (t.team?.stages?.length) {
     lines.push('', '## Steps', '');
     for (const s of t.team.stages) lines.push(`- **${s.label ?? s.role}** (${s.engine_label ?? s.engine}): ${s.status}${s.verdict ? `, ${s.verdict}` : ''}${s.note ? `. ${s.note}` : ''}${s.error ? `. ${s.error}` : ''}`);
@@ -4598,7 +4603,7 @@ function teamTimeline(t) {
         <span class="tl-dot">${st.icon ? ICON[st.icon] : '<span class="spin"></span>'}</span>
         <div class="min0">
           <div class="tl-head">${s.role === 'check' ? `<span class="logo xs hue-brand">${ICON.check}</span>` : engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.role === 'check' ? 'RunFex runs your command' : s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' || s.verdict === 'fail' || s.status === 'waiting' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
-          ${s.note ? `<div class="faint small">${esc(s.note)}</div>` : ''}${s.error ? `<div class="err-text small">${esc(s.error)}</div>` : ''}
+          ${s.note ? `<div class="faint small">${esc(s.note)}</div>` : ''}${s.given ? `<div class="faint small">${esc(s.given)}</div>` : ''}${s.error ? `<div class="err-text small">${esc(s.error)}</div>` : ''}
           <div class="tl-out" id="tl-out-${esc(s.key)}"></div>
         </div></li>`;
     }).join('')}</ol></div>`;
@@ -4613,12 +4618,12 @@ function openTeamTask(preset = {}) {
       <div class="field"><label for="tt-folder">Folder to work in (optional)</label>
         <div class="folder-row"><input class="input" id="tt-folder" name="folder" autocomplete="off" placeholder="Leave empty for a text result, or paste a folder path" value="${esc(preset.folder ?? '')}"><button class="btn" type="button" data-action="pick-folder">${ICON.folder}Choose…</button></div>
         ${recentChips('tt-folder')}
-        <span class="help">With a folder, the builder can create and change files in it, and the planner, reviewer and debugger can read them. None of them run shell commands, except Codex inside its own sandbox. Use a folder you have a copy of, such as a git project.</span></div>
+        <span class="help">With a folder, the builder can create and change files in it, and so can the test engineer and documentation writer if you use them. The planner, reviewer and debugger can only read them. None of them run shell commands, except Codex inside its own sandbox. Use a folder you have a copy of, such as a git project.</span></div>
       ${reviews.modeField('tt-way', 'tt-folder', preset.isolation)}
       <div class="field" id="tt-check-field"${preset.folder ? '' : ' hidden'}><label for="tt-check">Check command (optional)</label>
         <input class="input mono" id="tt-check" name="check" autocomplete="off" spellcheck="false" maxlength="300" placeholder="e.g. npm test">
         <span class="help">RunFex runs it after the build and after the fixes, and the team fixes what fails. It runs your project’s code, including what the AI wrote, so use it only for a folder you trust. One program and its arguments, without <code>&amp;&amp;</code> or <code>|</code>. If the AI changes what it runs, such as <code>package.json</code>, you’re asked first. Remembered for this folder.</span></div>
-      <div><div class="lineup-label">Who does what</div><div id="tt-lineup">${teamStrip(lineup)}</div></div>
+      <div><div class="lineup-label">Who does what</div><div id="tt-lineup">${teamStrip(lineup)}</div>${teams.formNote()}</div>
       <div class="form-actions"><button class="btn primary" type="submit">${ICON.play}Start team task</button><a class="btn ghost" href="#settings" data-action="close">Change roles</a></div>
       <div class="error-text" data-error></div>
     </form>`, { center: true });
@@ -6391,6 +6396,8 @@ Object.assign(FORMS, projectSettings.forms);
 const sending = createDisclosure({ S, ICON, esc, api, toast, load, openPanel, closeModal });
 Object.assign(ACTIONS, sending.actions);
 Object.assign(FORMS, sending.forms);
+// AI teams: rounds, extra roles and a finished team's summary (features/team.js).
+const teams = createTeam({ S, ICON, esc, api, toast, load, fmtNum, renderPage: () => renderPage() });
 // Limits on what your AIs use (features/budgets.js).
 const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, closeModal, ask: sending.ask, bar, barCls });
 Object.assign(ACTIONS, budgets.actions);
@@ -6485,7 +6492,7 @@ async function onChange(e) {
   }
   if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
   if (act === 'toggle-demo') return toggleDemo();
-  if (sending.change(el) || budgets.change(el)) return;
+  if (sending.change(el) || budgets.change(el) || teams.change(el)) return;
   if (act === 'cloud-stats') {
     el.disabled = true;
     try {

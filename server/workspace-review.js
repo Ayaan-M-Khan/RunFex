@@ -12,7 +12,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIMITS, PROBLEMS, describeChanges, forgetChanges, isBinary, isSecretFile, recordChanges, samePath, target } from './changes.js';
+import { LIMITS, PROBLEMS, describeChanges, diffText, forgetChanges, isBinary, isSecretFile, recordChanges, samePath, target } from './changes.js';
 import { addEvent, db, tx } from './db.js';
 import { listEngines } from './engine-list.js';
 import { claimFolder, folderBusy, releaseFolder } from './folders.js';
@@ -980,8 +980,8 @@ export async function diffsInCopy(id) {
   const { files, partial } = await pendingOf(ws);
   const rows = files.slice(0, SHOWN).map((f) => {
     const t = textsOf(ws, f);
-    const d = t ? diffText(t.before ?? '', t.after ?? '') : null;
-    return { path: f.path, change: f.change, diff: d?.diff ?? null, note: d ? d.note : f.secret ? 'contents left out: files like this often hold passwords or keys' : 'binary, or too large to compare line by line' };
+    const d = t ? diffText(t.before, t.after) : null;
+    return { path: f.path, change: f.change, diff: d?.diff ?? null, note: d ? d.note : noDiff(ws, f) };
   });
   return { rows, more: files.length - rows.length, partial, known: true, left_out: [] };
 }
