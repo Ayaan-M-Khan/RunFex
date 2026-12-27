@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PANELS, createRecent, fitWidth, keepTabIn, widthAfterKey } from '../public/features/shell.js';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-test-shell-'));
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'acc-test-shell-'))); // written as RunFex keeps folders
 process.env.ACC_DATA_DIR = path.join(tmp, 'data');
 process.env.ACC_DB_PATH = ':memory:';
 process.env.ACC_MASTER_KEY = crypto.randomBytes(32).toString('hex');

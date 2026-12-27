@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'runfex-alerts135-')));
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'runfex-alerts135-')));
 process.env.ACC_DATA_DIR = path.join(tmp, 'data');
 process.env.ACC_DB_PATH = path.join(tmp, 'acc.db');
 process.env.ACC_MASTER_KEY = crypto.randomBytes(32).toString('hex');

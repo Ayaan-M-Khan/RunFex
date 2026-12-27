@@ -17,11 +17,11 @@ Reviewed on 26 December 2026 against RunFex 1.34.0 (commit `82bcaf4`). This is a
 | # | Item | Source and author | Licence | Credited in the tree? | Status | Action |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `vendor/temp/lib/temp.js` | [temp 0.9.4](https://github.com/bruce/node-temp), Bruce Williams | MIT | Yes: licence unchanged, README names the author | Confirmed, in order | Keep `LICENSE` with it. Build tool only; not in the app. |
-| 2 | `GOOGLE_G` in `public/app.js` | Google LLC. A four-colour, 48-unit drawing of its "G" | Trademark. No open licence is claimed | The README says MIT does not cover it | Confirmed as Google's logo. The file it was copied from is not recorded | Done: it is now only on the two "Continue with Google" buttons, and the README says MIT does not cover it. Google offers a [download bundle](https://developers.google.com/identity/branding-guidelines); using that file would settle the source. |
+| 2 | `GOOGLE_G` in `public/core/icons.js` | Google LLC. A four-colour, 48-unit drawing of its "G" | Trademark. No open licence is claimed | The README says MIT does not cover it | Confirmed as Google's logo. The file it was copied from is not recorded | Done: it is now only on the two "Continue with Google" buttons, and the README says MIT does not cover it. Google offers a [download bundle](https://developers.google.com/identity/branding-guidelines); using that file would settle the source. |
 | 3 | `base32Encode` and `base32Decode` in `server/totp.js` | Near match to [base32-encode](https://www.npmjs.com/package/base32-encode) 2.0.0 and [base32-decode](https://www.npmjs.com/package/base32-decode) 1.0.0, Linus Unnebäck: same steps, and the same names `bits` and `value` | MIT | No | Potential. This is the usual way to write base32, and a common origin or chance is possible | Done as a precaution: his MIT notice is in the third-party notices and in the app's licenses panel. |
 | 4 | `editScript` in `server/changes.js` | The method is Eugene W. Myers' published 1986 diff algorithm, named in the comment | A method, not copied code, as far as found | Yes, by name | No matching code found | None |
 | 5 | Six-digit codes in `server/totp.js` | RFC 6238 and RFC 4226, named in the comment | A standard | Yes, by name | No matching code found | None |
-| 6 | `md()`, `csvCell()` and `esc()` in `public/app.js` | Short common techniques. `esc()` uses the same five HTML entities as Lodash and others | None needed for a list of entities | No | No matching code found beyond that list | None |
+| 6 | `md()`, `csvCell()` and `esc()` in `public/core/` (`markdown.js`, `format.js`) | Short common techniques. `esc()` uses the same five HTML entities as Lodash and others | None needed for a list of entities | No | No matching code found beyond that list | None |
 | 7 | Colours `#faf9f5` and others in `public/design/foundation.css` | `#faf9f5` is also the "Light" colour in Anthropic's [published brand guidelines](https://raw.githubusercontent.com/anthropics/skills/main/skills/brand-guidelines/SKILL.md) | Single colours are not normally protected by copyright; overall look is a separate, trademark question | No | Confirmed that the value is equal. No sign either way of why it was chosen | See [trademark-review.md](trademark-review.md) |
 
 ## Icons
@@ -124,7 +124,7 @@ Co-author lines name Claude Opus 5.5 (95) and Claude Opus 5.6 (11). No other AI 
 | Third-party | Google's "G"; licence texts in `scripts/licenses/texts/` |
 | Modified third-party | `vendor/temp`; possibly the two base32 functions |
 
-Most large files, such as `public/app.js`, have commits of several kinds, so files can't be sorted cleanly.
+Most large files, such as `public/app.js` before it was split up, have commits of several kinds, so files can't be sorted cleanly.
 
 ### What this means for ownership
 

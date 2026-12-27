@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'runfex-overview-')));
 process.env.ACC_DATA_DIR = path.join(tmp, 'data');
@@ -146,8 +147,8 @@ test('an arrangement is checked, kept and put back', async () => {
   assert.equal((await put({ overview: null }, false)).status, 401);
   assert.equal((await put({ overview: { order: ['tools', 'nope', 'tools', 'numbers'], hidden: ['summary', 'nope'] } })).status, 200);
   assert.deepEqual(getSettings().overview, { order: ['tools', 'numbers'], hidden: ['summary'] });
-  // After a restart, from the same database.
-  const again = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', `const m = await import(${JSON.stringify(new URL('../server/db.js', import.meta.url).href)}); process.stdout.write(JSON.stringify(m.getSettings().overview))`], { env: process.env, encoding: 'utf8' });
+  // After a restart, from the same database. Not waited for in a way that would hold up the server above.
+  const again = await promisify(execFile)(process.execPath, ['--no-warnings', '--input-type=module', '-e', `const m = await import(${JSON.stringify(new URL('../server/db.js', import.meta.url).href)}); process.stdout.write(JSON.stringify(m.getSettings().overview))`], { env: process.env, encoding: 'utf8' });
   assert.deepEqual(JSON.parse(again.stdout), { order: ['tools', 'numbers'], hidden: ['summary'] });
   // Through a backup, where a damaged one leaves yours alone.
   const b = structuredClone(makeBackup());
