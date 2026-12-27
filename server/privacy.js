@@ -48,9 +48,9 @@ export const DATA_FLOWS = [
   },
   {
     to: 'Google, if you sign in with Google',
-    what: 'Sign-in happens on Google’s own page in your browser. RunFex sends Google your OAuth client’s ID and secret with a one-time code, and asks only for your Google account’s ID and email, to match it to your account here.',
-    when: 'Only when you link a Google account or choose Continue with Google.',
-    terms: 'Uses the OAuth client you registered in your own Google Cloud account. Your client secret is encrypted on this computer.',
+    what: 'Sign-in happens on Google’s own page in your browser. RunFex sends Google the app’s sign-in ID and a one-time code, and gets your Google account’s ID, email, name and picture address. It keeps the ID to recognise you, the email to show which account is linked, and the picture only if you choose it. Google’s access tokens aren’t kept, and none of your work is sent.',
+    when: 'Only when you choose Continue with Google, link a Google account, confirm it’s you with it, or use your Google picture. You never need Google to use RunFex.',
+    terms: 'This isn’t cloud sync: signing in copies nothing to Google. If you added your own Google client, its secret is encrypted on this computer.',
   },
   {
     to: 'GitHub',

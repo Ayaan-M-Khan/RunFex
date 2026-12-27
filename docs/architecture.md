@@ -88,4 +88,4 @@ You type "review this folder" in the command bar and press Enter:
 
 ## More
 
-[design.md](design.md) for the interface, [data-flow.md](data-flow.md) for what leaves the computer, [workspaces.md](workspaces.md) for separate copies, [backups.md](backups.md), [performance.md](performance.md), and [runfex-compatibility.md](runfex-compatibility.md) for the old names that must stay.
+[design.md](design.md) for the interface, [authentication.md](authentication.md) for accounts and sign-in, [data-flow.md](data-flow.md) for what leaves the computer, [workspaces.md](workspaces.md) for separate copies, [backups.md](backups.md), [performance.md](performance.md), and [runfex-compatibility.md](runfex-compatibility.md) for the old names that must stay.

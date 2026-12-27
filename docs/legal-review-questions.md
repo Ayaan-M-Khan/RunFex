@@ -121,9 +121,11 @@ yet.
    personal plan? Is there a limit on parallel runs?
 4. The Gemini API terms describe the service as for professional or business
    purposes. May a person use their own Cloud Runner for personal projects?
-5. Sign in with Google: how does the API Services User Data Policy work for an app
-   with one user? May many private clients share the name of a public product? Can
-   a new project with a desktop client choose the "Personal" audience?
+5. Sign in with Google: official builds are to carry one client for everyone. Is a
+   person, not a company, a suitable owner and data contact for it? Does the draft
+   privacy policy meet the API Services User Data Policy? Is a `github.io` address
+   accepted as an authorised domain? For people who add their own client: may many
+   private clients share the name of a public product?
    ([google-oauth.md](google-oauth.md))
 
 **GitHub**

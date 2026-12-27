@@ -4,7 +4,12 @@ How you sign in, what leaves your computer, and how RunFex protects it.
 
 ## Sign-in & security
 
-The sign-in page asks for your username and password, or offers **Continue with Google** once you've linked a Google account. After the first time it greets you by name, so you only type your password (**Not you?** shows the username box again). **Sign-in & security** in the icon bar has the rest:
+The first time, RunFex offers **Continue with Google** or **Continue with a local account**. Both make an account on this computer only. You never need Google, and a local account works offline. A copy built from source may have no Google sign-in, and says so.
+
+- **With Google:** your browser opens Google's page, you choose an account, and RunFex comes back to the front. Check your name, add a password if you like (it lets you in offline, or if you lose your Google account), and you're in.
+- **It isn't cloud sync.** Signing in with Google on another computer starts an empty workspace there. To bring your work along, use a [backup or cloud sync](backups-and-cloud.md).
+
+After that, the sign-in page asks for your username and password, or offers **Continue with Google** if you've linked a Google account. After the first time it greets you by name, so you only type your password (**Not you?** shows the username box again). **Sign-in & security** in the icon bar has the rest:
 
 - **Password.** Change it there (everyone else signed in is signed out). New passwords need 12+ characters, can't be a common password, and can't contain your username. A strength bar and rule ticks show as you type. Passwords are stored as scrypt hashes (N = 2^17); one saved by an older version is redone at that cost the next time you sign in.
 - **Two-step verification.**
@@ -12,19 +17,21 @@ The sign-in page asks for your username and password, or offers **Continue with 
   - Signing in with your password then also needs the 6-digit code. Each code works once.
   - You get ten recovery codes (like `7KQ4-M2XP-R9TB`), each working once, for when you don't have your phone. They're shown once, and only salted scrypt hashes of them are kept. Making new ones asks for your password and a code.
   - The authenticator secret is encrypted on this computer.
-- **Sign in with Google.** Google needs to know which app is asking, so you register the app once in your own Google Cloud account (free):
-  1. Open [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials) and pick or create a project.
-  2. If asked, set up the consent screen: app name "RunFex", audience **External**, your email as the contact. Add the Google account you'll use under **Audience → Test users**.
-  3. **Create credentials → OAuth client ID**, type **Desktop app**.
-  4. Paste the client ID and secret into **Sign-in & security**, then **Link a Google account**. Saving or removing the client and linking an account each ask for your RunFex password.
+- **Your account.** The name shown, your Google picture if you want it, when the account was made and when you last signed in. **Download account data** saves what's kept about it.
+- **Google.** Link a Google account, change which one is linked, or unlink it. Each asks for your password.
+  - Only the linked account can sign in. An account with the same email isn't enough: RunFex goes by Google's own account ID.
+  - Without a password you can't unlink Google, because nothing else would let you in. Set one first.
+  - After unlinking, Google may still list RunFex in [your Google Account](https://myaccount.google.com/connections). Remove it there too.
 - **How Google sign-in works:**
-  - Google's page opens in your normal browser, because Google doesn't allow sign-in inside app windows. You pick your account there, and the app window signs you in.
-  - It uses the authorization code flow with PKCE, a one-time state and nonce, and a direct code exchange with Google. It checks the ID token's RS256 signature against Google's published keys, and the issuer, audience, expiry and verified email.
+  - Google's page opens in your normal browser, because Google doesn't allow sign-in inside app windows. The browser tab that finishes sign-in never holds a session.
+  - RunFex gets your Google account's ID, email, name and picture address, and nothing else from your Google account. It keeps none of Google's tokens.
+  - It uses the authorization code flow with PKCE, a one-time state and nonce, and a return address on this computer that exists only for that sign-in. It checks the ID token's signature, issuer, audience, expiry and verified email.
   - Without `ACC_PUBLIC_URL`, it can be started only on the computer RunFex runs on. With it, sign-in must finish in the browser that started it.
-  - A Google account signs in only once it's linked to your account here; it never creates one. The browser tab that finishes sign-in never holds a session.
   - When two-step verification is on, signing in with Google asks for its code too.
-  - **Forgot your password?** Right after signing in with Google (and its code, when two-step is on), you can set a new one without the old one.
-- **Signed-in sessions.** Every session is listed, with its device, how you signed in, when it started and when it was last active. Sign out any of them, or everywhere else.
+  - **Forgot your password?** Right after signing in with Google (and its code, when two-step is on), you can set a new one without the old one. [Getting back in](../account-recovery.md) covers the rest.
+- **An account without a password.** Where RunFex would ask for your password, it asks you to confirm with Google instead. That counts for 10 minutes.
+- **Your own Google client.** If you'd rather not use the one in RunFex, or your copy has none, make one in Google Cloud ([steps 1 to 16](../google-oauth-setup.md)) and paste its ID and secret under **Use your own Google client instead**.
+- **Signed-in sessions.** Every session is listed, with its device, how you signed in, when it started and when it was last active. Sign out any of them, everywhere else, or everywhere.
   - "Keep me signed in" lasts 30 days.
   - Without it, a session ends when the app closes, or after 12 hours without use.
 - **Limits and alerts.**
@@ -48,7 +55,7 @@ There's no analytics, tracking or advertising, and the project has no server tha
   - To the AI you use, under your own account with that company, when you chat, run a task or an automation, or the AI writes the daily summary (every few hours by default; **Settings → Assistant** can build it from fixed rules instead). Ask all sends the same request to every connected AI, up to six. An AI given a folder can read the files in it.
   - To the usage APIs you connected with a key.
   - To your Cloud Runner, if you connect it: its access key; with cloud sync on, encrypted copies of your data that only your passphrase opens; and with usage stats on (the default once it's connected), a summary of counts and this computer's name for its Overview page, never prompts, answers, project names or files.
-  - To Google, if you set up Sign in with Google.
+  - To Google, if you sign in with Google.
   - To GitHub for the update check and downloads. GitHub sees your IP address, as any site does.
   - Backups on this computer, recovery points and the diagnostics report go nowhere by themselves.
   - Electron, which the app is built on, downloads spellcheck dictionaries from Google by default.

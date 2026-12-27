@@ -1,7 +1,7 @@
 # RunFex usage notes and terms
 
 > **Draft, pending review by the owner and a lawyer.** Written on 26 December
-> 2026 for RunFex 1.35.0. This isn't legal advice.
+> 2026 for RunFex 1.35.0, updated on 27 December for Google sign-in. This isn't legal advice.
 
 ## The MIT License comes first
 
@@ -34,6 +34,9 @@ services it works with. You don't have to accept this page to use RunFex.
 - RunFex starts the provider's own app, which you installed and signed in to.
   Sign in only with accounts you're allowed to use, and don't use RunFex to
   share or resell someone's access.
+- Signing in to RunFex with Google is optional and uses your Google account under
+  Google's terms. The project can't recover a RunFex account or a Google account
+  for you, so set a password too ([getting back in](docs/account-recovery.md)).
 - Keep your password, keys, passphrase and recovery codes safe. If a key may
   have leaked, revoke it at the provider. A lost cloud sync passphrase can't be
   recovered.
@@ -110,7 +113,9 @@ You can stop using RunFex at any time. Before you uninstall:
    you haven't accepted, but not files you saved
    elsewhere.
 4. Delete `%APPDATA%\RunFex` to remove what is left.
-5. Revoke keys, and sign out of the AI apps if you no longer want them.
+5. Revoke keys, sign out of the AI apps if you no longer want them, and remove
+   RunFex from your [Google Account](https://myaccount.google.com/connections) if
+   you signed in with it.
 
 Copies you already received stay under the MIT License.
 

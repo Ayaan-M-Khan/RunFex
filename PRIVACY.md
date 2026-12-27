@@ -1,7 +1,8 @@
 # RunFex privacy policy
 
 > **Draft, pending review by the owner and a lawyer.** Written from the source
-> code of RunFex 1.35.0 on 26 December 2026. It isn't legal advice and doesn't
+> code of RunFex 1.35.0 on 26 December 2026, with accounts and Google sign-in
+> as they will be in the version after it. It isn't legal advice and doesn't
 > claim compliance with any particular law.
 
 RunFex is a free, open-source app for running AI tools from one place. This page
@@ -17,6 +18,8 @@ technical detail, field by field, is in
   tracking or advertising, and it doesn't sell data.
 - When you use an AI service you connected, what it needs to do the work is sent
   to that provider, under your account and its own policies.
+- You can use RunFex without a Google account. If you sign in with Google, the
+  project doesn't receive anything: Google answers the app on your computer.
 - Optional cloud features send data to an app in **your own** Google AI Studio
   account, not to the project.
 - RunFex asks GitHub whether there is a new version. You can turn that off.
@@ -28,7 +31,11 @@ apps and services you connect, or changed copies of RunFex made by others.
 
 RunFex keeps these in its own folder (`%APPDATA%\RunFex` on Windows):
 
-- your username, a hash of your password, and two-step sign-in details;
+- your username, the name you want shown, a hash of your password if you set
+  one, and two-step sign-in details;
+- if you use Google sign-in: your Google account's ID, email and picture
+  address, and the picture itself only if you choose it;
+- where and when you signed in;
 - the tools you connect, account details they report (such as your email), and
   your API keys;
 - conversations, prompts, attached files, results, automations and standing
@@ -94,8 +101,8 @@ Studio account, running on Google's servers.
   on this computer with your passphrase. The project can't recover the
   passphrase.
 
-**To Google,** if you set up Sign in with Google. RunFex receives your Google
-account ID and email.
+**To Google,** if you sign in with Google. See the next section.
+
 
 **To GitHub,** to check for updates and download them. GitHub sees your IP
 address, the time and that the request came from RunFex's updater. Turn the
@@ -106,6 +113,35 @@ spelling dictionaries from Google on Windows and Linux. Electron says what you
 type isn't sent.
 
 Any service you connect to can see your IP address.
+
+## Signing in with Google
+
+This is optional. A local account works without Google and without the internet.
+
+- **What RunFex asks Google for:** your Google account's ID, email address, name
+  and picture address. It can't see your Gmail, Drive, contacts, calendar or
+  password.
+- **What it is used for:** the ID recognises you when you sign in. The email shows
+  which account is linked. The name and email suggest a name and username when you
+  make the account, and you can change them. The picture is downloaded only if you
+  choose it. Nothing else.
+- **Where it is kept:** in RunFex's database on your computer. Google's access
+  tokens are used once and not kept.
+- **Who gets it:** nobody. It isn't sold, used for ads, sent to the project or to
+  an AI, or used to train one. It isn't in RunFex's backup files or cloud copies.
+  Recovery points, which stay on your computer, do hold it.
+- **What Google learns:** that you signed in to RunFex, when, and your IP address,
+  under Google's own policy.
+- **It isn't cloud sync.** Signing in doesn't copy your work to Google. Signing in
+  on another computer starts an empty workspace there.
+- **Stopping:** unlink Google in Sign-in & security (set a password first, so you
+  can still get in). RunFex then forgets the ID, email and picture. Remove RunFex
+  from your Google Account too, at
+  [myaccount.google.com/connections](https://myaccount.google.com/connections).
+
+RunFex's use of information received from Google APIs is meant to follow the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy),
+including its Limited Use requirements.
 
 ## The AI apps are separate
 
@@ -155,14 +191,16 @@ their own policies say.
   key, spelling dictionaries, the AI apps' own sign-in checks, or anything you
   do in those apps outside RunFex.
 - **See it:** Privacy & data shows counts of what is stored and opens the folder.
+- **See your account data:** Sign-in & security → Download account data saves what
+  is kept about your account, without password hashes or secrets.
 - **Take a copy:** download a JSON backup. It leaves out your password and keys,
   but **the file isn't encrypted** and holds your prompts, results and file
   diffs. Keep it somewhere safe. Statistics and task history also save as CSV
   files, with names of tasks and projects but not what you asked or the results.
 - **Delete some of it:** delete a task, conversation, automation or tool. Delete
   older backups and recovery points too if they hold it.
-- **Delete everything:** Privacy & data → Delete everything clears RunFex's
-  database, the backups, recovery points and separate copies in its folder
+- **Delete your account and everything else:** Privacy & data → Delete everything
+  clears RunFex's database with your account in it, the backups, recovery points and separate copies in its folder
   (with changes you haven't accepted), and what the window remembered. Branches
   you kept stay in your repository. If you use the Cloud Runner, delete its copies and
   turn off usage stats first. To remove the remaining app files too, quit RunFex

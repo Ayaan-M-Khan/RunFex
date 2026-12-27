@@ -1,0 +1,60 @@
+# Google sign-in in production
+
+For whoever publishes RunFex. The first-time steps are in the [setup guide](google-oauth-setup.md).
+
+## How a build gets its client
+
+`npm run dist` runs `scripts/google-client.mjs` first. It writes `server/google-client.json`, which git ignores, from two variables:
+
+| Variable | Where it comes from | |
+| --- | --- | --- |
+| `RUNFEX_GOOGLE_CLIENT_ID` | `.env.release`, or the build's environment | Public |
+| `RUNFEX_GOOGLE_CLIENT_SECRET` | The same | Only if Google asks for it. **Not confidential** in a desktop app |
+| `RUNFEX_REQUIRE_GOOGLE_CLIENT=1` | The same | Stops a build without a client |
+
+With neither set, the file is removed and the build has local accounts only. That is what forks and pull requests get. The values are never printed.
+
+Anyone can read the client out of an installed app. That is how desktop apps work, and Google treats them so: PKCE, the return address on this computer and the one-time values protect a sign-in, not the secret. Someone who copies the client can show a sign-in page with RunFex's name, but gets only the answer of people who agree to it on their own computer. It gives no access to anyone's RunFex.
+
+Development uses `.env` and another Google Cloud project. `npm run dist` doesn't read `.env`.
+
+## Before a release with Google sign-in
+
+- [ ] Production project: **External**, **In production**, only the three basic scopes.
+- [ ] The home page, privacy policy and terms are public, on a verified domain, and match what the app does.
+- [ ] Branding verified and published. If not, know that Google shows a domain instead of the name.
+- [ ] `.env.release` has the production client and `RUNFEX_REQUIRE_GOOGLE_CLIENT=1`.
+- [ ] The build prints `Google sign-in: this build carries a Google client.`
+- [ ] `git status` shows no `.env` or `google-client.json`.
+- [ ] On a Windows account without RunFex: install, register with Google, quit, reopen, sign out, sign in.
+- [ ] On a copy of an older profile: the old account signs in, links Google and unlinks it.
+- [ ] The privacy policy's draft note is resolved.
+
+## Changing the client
+
+A desktop client's secret isn't confidential, so it needs changing only if Google asks or it is abused.
+
+**A new secret, same client.** Google allows two at a time. Add the second, put it in `.env.release`, publish a release, wait until most people have updated, disable the old one, watch for a week, then delete it. Copies with the old secret can't use Google after that and say to update.
+
+**A new client.** Existing links keep working: Google's account ID is the same for every client. Release with the new one, then delete the old one later.
+
+**A new Google Cloud project** works the same way, but the branding has to be verified again.
+
+Accounts made with Google may have no password. If the old client stops before people update, those people can't sign in until they do. The updater checks for a new version from inside the app, so they'd have to download it by hand. Give notice, and never delete a client in a hurry.
+
+## If something goes wrong
+
+| Problem | First step |
+| --- | --- |
+| Google turned the client off | Read the email it sent to the contacts. Say on the website that passwords still work, and how to add your own client |
+| The client is abused by another app | Tell Google through the console. Make a new client and release it |
+| A **Web application** secret leaked | That one is confidential. Add a new secret, change the server, delete the old one the same day. Taking it out of git's latest commit isn't enough |
+| Google's sign-in is down | Nothing to do: RunFex says so, and passwords keep working |
+| Sign-in has to be turned off in one copy | Start it with `ACC_GOOGLE_SIGNIN=off`. Don't do this for an account without a password |
+
+## Every six months
+
+- Check that both owners of the project can still sign in, and that the contact address works.
+- Compare the privacy policy with [data-flow.md](data-flow.md).
+- Read [Google's OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies) again for changes.
+- Sign in once with the development client. Google can delete clients unused for six months.
