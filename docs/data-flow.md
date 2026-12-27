@@ -62,7 +62,7 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
 | 12 | Attachments | To give text files to an AI | You attach them (4 files, 40 KB each, 100 KB together) | Their full text, inside the conversation | No | With the conversation |
 | 13 | Project names and paths | To group work and start runs in the right folder | You choose a folder; also from AI app logs | `tasks.detail`, `automations.folder`, standing instructions, check commands and `app_runs` | No | With the item |
 | 14 | File diffs | To show what a task changed | RunFex reads the task's folder before and after | `task_changes.diff`, up to 2 MB a task. Text isn't kept for file names that suggest secrets, such as `.env` or private keys, but other files can contain secrets | No | With the task |
-| 15 | Original contents, for undo | So Put back can restore a file exactly | The text of a changed or deleted file from before the task | `task_changes.before_text`, up to 8 MB a task; not files whose names suggest secrets, binary files or files over 512 KB | No | 30 days after the task finishes, or until put back |
+| 15 | Original contents, for undo | So Put back can restore a file exactly | The text of a changed or deleted file from before the task | `task_changes.before_text`, up to 8 MB a task (32 MB for changes accepted from a separate copy); not files whose names suggest secrets, binary files or files over 512 KB | No | 30 days after the task finishes, or until put back |
 | 16 | Standing instructions | To apply your preferences to runs | You write them | `settings`, and a copy on each task that used them (`tasks.standing`) | No | Until you remove them; the copy stays with the task |
 | 17 | Automation prompts | To run saved work | You write them | `automations`: prompt, folder, schedule, last fill-in values | No | Until you delete the automation |
 | 18 | Task details | To show status, search, sort and remind | From runs, your scripts, the Cloud Runner feed and you | `tasks`, `task_progress`, `automation_runs`, `ratings`: name, status, times, error, tags, note, reminder, rating | No | With the task |
@@ -75,6 +75,7 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
 | 25 | Interface preferences | To restore the window as you left it | You use the app | The app's browser storage: theme, open tabs, filters, projects you had open | No | Until changed or erased; the open-project list is cleared when you sign out |
 | 26 | Backups on this computer | To undo a mistake | You press the button, or choose every day or every week (off by default) | `backups/backup-….json`, with a small details file beside each (date, size, checksum, counts) | No. Keys and password aren't in them | Until you delete them; scheduled ones past the number you choose to keep, if you choose one |
 | 27 | Recovery points | To go back after a restore or an update | Made by RunFex before a restore, before going back to an earlier point, and at the first start of a version that changes how data is stored. The first start of 1.35.0 over an older version makes one | `backups/recovery-….db`, with a details file | As in the live database: keys and the authenticator secret are encrypted, the rest isn't | Until you delete them or erase; never removed by themselves |
+| 28 | Separate copies | To let you review a task's changes before they reach your folder | Made when a task, AI team or automation uses "Review before applying" or a separate branch (`server/workspaces.js`) | `workspaces/<id>/`: the files the AI works in, the same files as they were at the start, and what you rejected. In a Git repository also a worktree entry and a `runfex/…` branch there. The review's record is in `workspaces`, `workspace_files` and `reviews`. Files that may hold passwords and aren't tracked by Git are left out | No | Until every change is decided, then about a day. The record stays with the task |
 
 ## Inventory: who gets it, and your controls
 
@@ -111,6 +112,7 @@ you restore.
 | 25 | Interface preferences | No | No one | No | Erase, or delete the app's folder | Not included |
 | 26 | Backups on this computer | No | No one | They are files you can copy | Settings → Backup, or erase | This is the backup |
 | 27 | Recovery points | No | No one | No. Keep them on this computer | Settings → Backup, or erase | Not in backup files or cloud copies |
+| 28 | Separate copies | Not by RunFex. An AI working in one can read its files and send them to its provider, as in your own folder. Which AIs are allowed is checked against your folder, not the copy | The AI doing the work | Accept the changes, keep them as a branch, or save a patch | Decide on every change, discard the copy, or erase. A branch you kept, or that has commits, stays in your repository | The copies aren't included. A record of the review (file names, decisions, diffs) is, to look at only |
 
 "Backup" in the last column doesn't cover recovery points, which hold every row
 kept in the database.
@@ -271,7 +273,9 @@ them; it doesn't see or control everything they send.
 ## What erasing doesn't reach
 
 "Delete everything" empties RunFex's database on this computer, compacts it, and
-deletes the backups and recovery points in its folder. It also clears what the
+deletes the backups, recovery points and separate copies in its folder, with any
+changes you haven't accepted. If another program holds one of those folders open,
+RunFex says which to delete by hand. It also clears what the
 window you did it in kept in browser storage. It doesn't remove:
 
 - backup files, exports and copied reports you saved elsewhere;
@@ -281,7 +285,8 @@ window you did it in kept in browser storage. It doesn't remove:
   opened RunFex in another browser, what that browser remembers. To remove all of
   it and be sure no copy is left, quit RunFex and delete `%APPDATA%\RunFex`;
 - the AI apps' own logs and accounts, and anything a provider has received;
-- files that tasks changed in your folders;
+- files that tasks changed in your folders, and `runfex/…` branches you kept or that
+  have commits;
 - keys at the provider: revoke those there.
 
 Uninstalling RunFex leaves `%APPDATA%\RunFex` in place by default.
