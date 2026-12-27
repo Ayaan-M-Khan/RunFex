@@ -273,7 +273,7 @@ export function createAbout(h) {
   return {
     section,
     /** Under the sign-in form: both documents are readable before there's an account. */
-    signInLinks: () => `<div class="si-legal"><button type="button" class="si-link" data-action="about-doc" data-doc="privacy">Privacy policy</button><button type="button" class="si-link" data-action="about-doc" data-doc="terms">Terms of use</button></div>`,
+    signInLinks: () => `<div class="si-legal"><button type="button" class="si-link" data-action="about-doc" data-doc="privacy">Privacy policy</button><button type="button" class="si-link" data-action="about-doc" data-doc="terms">Terms of use</button><button type="button" class="si-link" data-action="about-doc" data-doc="license">Open-source license</button></div>`,
     /** For the command palette. */
     commands(cmd) {
       cmd('Open-source licenses', openLicenses, { icon: ICON.info, hint: 'About' });

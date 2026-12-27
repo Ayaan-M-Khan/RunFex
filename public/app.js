@@ -36,7 +36,7 @@ import { createMapPage } from './features/map-page.js';
 import { createMonths } from './features/months.js';
 import { createNewTask } from './features/new-task.js';
 import { createOverview } from './features/overview.js';
-import { bar, barCls, emptyBlock, SEVERITY_ICON, tile } from './features/parts.js';
+import { bar, barCls, emptyBlock, setSignInWith, SEVERITY_ICON, tile } from './features/parts.js';
 import { createPrivacyPage } from './features/privacy-page.js';
 import { createProjectsPage } from './features/projects-page.js';
 import { createProjects } from './features/projects.js';
@@ -374,7 +374,7 @@ async function onSubmit(e) {
   if (errEl) errEl.textContent = '';
   if (btn) {
     btn.disabled = true;
-    btn.textContent = kind === 'add-tool' || kind === 'secret' ? 'Testing connection…' : kind === 'login' ? 'Signing in…' : kind === 'setup' ? 'Creating account…' : kind === 'verify' ? 'Verifying…'
+    btn.textContent = kind === 'add-tool' || kind === 'secret' ? 'Testing connection…' : kind === 'login' ? 'Signing in…' : ['setup', 'google-register'].includes(kind) ? 'Creating account…' : kind === 'verify' ? 'Verifying…'
       : kind === 'cloud-on' ? 'Encrypting and uploading…' : kind === 'cloud-restore' ? 'Restoring…' : kind === 'runner-link' ? 'Opening your browser…' : kind === 'run-blanks' ? 'Starting…' : 'Saving…';
   }
   try {
@@ -535,7 +535,7 @@ async function onChange(e) {
   }
   if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
   if (act === 'toggle-demo') return toggleDemo();
-  if (sending.change(el) || budgets.change(el) || teams.change(el) || home.change(el)) return;
+  if (signIn.change(el) || sending.change(el) || budgets.change(el) || teams.change(el) || home.change(el)) return;
   if (act === 'cloud-stats') return changeCloudStats(el);
   if (act === 'ratings-filter-engine' || act === 'ratings-filter-kind') return filterRatings(el, act);
   if (act === 'chat-files') {
@@ -797,7 +797,7 @@ async function boot() {
       }
     }, 5_000);
     document.addEventListener('input', (e) => {
-      if (e.target.closest?.('form[data-form="setup"], form[data-form="change-password"]') && ['f-pass', 'f-user', 'cp-next'].includes(e.target.id)) updatePasswordRules(e.target.form);
+      if (e.target.closest?.('form[data-form="setup"], form[data-form="google-register"], form[data-form="change-password"]') && ['f-pass', 'f-user', 'cp-next'].includes(e.target.id)) updatePasswordRules(e.target.form);
       if (e.target.id === 'pal-q' && S.pal) {
         S.pal.q = e.target.value;
         S.pal.active = 0;
@@ -981,6 +981,8 @@ async function boot() {
   }
   if (!st.user) return showAuth();
   S.user = st.user;
+  S.desktop = Boolean(st.desktop);
+  setSignInWith(st.user);
   writeStore(LAST_USER, st.user.username ?? null); // the next sign-in only asks for the password
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);
   renderShell();

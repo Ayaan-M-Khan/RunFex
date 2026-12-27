@@ -28,117 +28,191 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
     refresh.forget();
     closeModal();
     if (S.pal) closePalette({ restore: false });
+    stopGoogleFlow();
     document.body.classList.remove('dock-open');
     clearTimeout(S.timer);
     S.mapInst?.destroy();
     S.mapInst = null;
     const st = await fetch('/api/auth/status').then((r) => r.json()).catch(() => ({ setupRequired: false }));
-    S.auth = { setup: Boolean(st.setupRequired), google: Boolean(st.google), version: st.version ?? '', view: view ?? (st.setupRequired ? 'setup' : 'login'), challenge: null, flow: null, message };
+    S.desktop = Boolean(st.desktop);
+    S.auth = {
+      setup: Boolean(st.setupRequired), google: Boolean(st.google), googleReason: st.google_reason ?? null, googleOnly: Boolean(st.google_only), version: st.version ?? '',
+      view: view ?? (st.setupRequired ? 'welcome' : 'login'), challenge: null, message,
+    };
     renderAuth();
   }
+  /** Another step of signing in, with a reason to show when something went wrong. */
+  function go(view, message = '', more = {}) {
+    S.auth = { ...S.auth, view, message, ...more };
+    renderAuth();
+  }
+  const firstStep = () => (S.auth.setup ? 'welcome' : 'login');
 
-  function renderAuth() {
-    const a = S.auth;
-    const preset = new URLSearchParams(location.search).get('setup');
-    const passField = (id, label, auto, extra = '') => `<div class="si-field"><label for="${id}">${label}</label>
-      <div class="si-pass"><input class="si-input" id="${id}" name="${id === 'f-pass' ? 'password' : id === 'f-pass2' ? 'confirm' : 'password'}" type="password" autocomplete="${auto}" required maxlength="200" ${extra}>
+  const googleButton = () => `<button type="button" class="si-btn google" data-action="google-signin">${GOOGLE_G}<span>Continue with Google</span></button>`;
+  const or = '<div class="si-or" role="separator"><span>or</span></div>';
+  const errorBox = (a) => `<div class="si-error" data-error role="alert">${esc(a.message ?? '')}</div>`;
+  const remember = '<label class="si-check"><input type="checkbox" name="remember" id="f-remember" value="1"><span>Keep me signed in on this computer for 30 days</span></label>';
+  const passField = (id, label, auto, extra = 'required') => `<div class="si-field"><label for="${id}">${label}</label>
+      <div class="si-pass"><input class="si-input" id="${id}" name="${id === 'f-pass2' ? 'confirm' : 'password'}" type="password" autocomplete="${auto}" maxlength="200" ${extra}>
         <button type="button" class="si-eye" data-action="toggle-pass" data-target="${id}" aria-label="Show password" aria-pressed="false" title="Show password">${EYE}</button></div></div>`;
-    const remember = `<label class="si-check"><input type="checkbox" name="remember" id="f-remember" value="1"><span>Keep me signed in on this computer for 30 days</span></label>`;
-    const errorBox = `<div class="si-error" data-error role="alert">${esc(a.message ?? '')}</div>`;
-    let main;
-    if (a.view === 'setup') {
-      main = `<form class="si-form" data-form="setup" autocomplete="on">
-        <h1>Create your account</h1>
-        <p class="si-lead">The only account for RunFex on this computer.</p>
-        <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>
-        <div class="si-two">${passField('f-pass', 'Password', 'new-password', 'minlength="12" aria-describedby="pw-rules"')}${passField('f-pass2', 'Confirm password', 'new-password')}</div>
+  /** A new password, twice, with how strong it looks. `required` is an attribute, or '' while it's optional. */
+  const newPassword = (required) => `<div class="si-two">${passField('f-pass', 'Password', 'new-password', `minlength="12" aria-describedby="pw-rules" ${required}`)}${passField('f-pass2', 'Confirm password', 'new-password', required)}</div>
         <div class="si-meter" aria-hidden="true"><i id="pw-bar"></i></div>
-        <ul class="si-rules" id="pw-rules"><li data-rule="len">At least 12 characters</li><li data-rule="mix">A mix of letters, numbers or symbols</li><li data-rule="user">Doesn’t contain your username</li></ul>
-        ${preset ? `<input type="hidden" name="setupCode" value="${esc(preset)}">` : '<div class="si-field"><label for="f-code">Setup code</label><input class="si-input" id="f-code" name="setupCode" autocomplete="one-time-code" required spellcheck="false"><span class="si-help">Printed in the server console when it started.</span></div>'}
+        <ul class="si-rules" id="pw-rules"><li data-rule="len">At least 12 characters</li><li data-rule="mix">A mix of letters, numbers or symbols</li><li data-rule="user">Doesn’t contain your username</li></ul>`;
+  const usernameField = (value = '') => `<div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64" value="${esc(value)}"></div>`;
+  /** The desktop app knows its setup code; a server prints it, and you type it in. */
+  const setupCode = () => {
+    const preset = new URLSearchParams(location.search).get('setup');
+    if (preset) return `<input type="hidden" id="f-code" name="setupCode" value="${esc(preset)}">`;
+    return `<div class="si-field"><label for="f-code">Setup code</label><input class="si-input" id="f-code" name="setupCode" autocomplete="one-time-code" required spellcheck="false" value="${esc(S.auth.code ?? '')}"><span class="si-help">Printed in the server console when it started.</span></div>`;
+  };
+
+  /** What each step of signing in shows. */
+  const steps = {
+    welcome: (a) => `<div class="si-form">
+        <h1>Welcome to RunFex</h1>
+        <p class="si-lead">Manage your AI tools, automate your workflows, and stay in control of your projects.</p>
+        ${setupCode()}
+        ${a.google ? `${googleButton()}${or}` : ''}
+        <button type="button" class="si-btn${a.google ? '' : ' primary'}" data-action="auth-local">${a.google ? 'Continue with a local account' : 'Create a local account'}</button>
+        ${errorBox(a)}
+        <p class="si-fine">Your workspace is stored on this computer by default. You choose which services to connect.${a.google ? ' Google only tells RunFex who you are: your name, email and picture. It gets nothing from your workspace.' : ''}</p>
+        ${!a.google && a.googleReason ? `<p class="si-fine">${esc(a.googleReason)} Everything else works the same.</p>` : ''}
+      </div>`,
+    setup: (a) => `<form class="si-form" data-form="setup" autocomplete="on">
+        <h1>Create your account</h1>
+        <p class="si-lead">The only account for RunFex on this computer. It works without the internet.</p>
+        ${usernameField()}
+        ${newPassword('required')}
+        ${setupCode()}
         ${remember}
         <button class="si-btn primary" type="submit">Create account</button>
-        ${errorBox}
+        ${errorBox(a)}
         <p class="si-fine">RunFex keeps its database on the computer it runs on, and has no analytics or advertising of its own. What you ask an AI goes to its provider, under your own account and its policies. Before anything is sent, RunFex shows what goes where. Privacy &amp; data lists what’s sent and where.</p>
         <details class="si-more"><summary>Moving from another computer?</summary><p>Create your account here first, then bring your data over from your Cloud Runner. RunFex shows you how once you’re in.</p></details>
-      </form>`;
-    } else if (a.view === 'verify') {
-      main = `<form class="si-form" data-form="verify" autocomplete="off">
+        <button type="button" class="si-link" data-action="auth-back">Back</button>
+      </form>`,
+    'google-register': (a) => `<form class="si-form" data-form="google-register" autocomplete="on">
+        <div class="si-step">Google confirmed ${esc(a.who.email)}</div>
+        <h1>Finish setting up</h1>
+        <p class="si-lead">This makes a new, empty workspace on this computer. Your Google account doesn’t bring work over from another one.</p>
+        <div class="si-field"><label for="f-name">Your name</label><input class="si-input" id="f-name" name="display_name" autocomplete="name" maxlength="60" value="${esc(a.who.name ?? '')}"></div>
+        ${a.who.picture ? '<label class="si-check"><input type="checkbox" name="use_picture" value="1"><span>Use my Google picture, kept on this computer</span></label>' : ''}
+        <label class="si-check"><input type="checkbox" name="with_password" value="1" data-action-change="auth-with-password"><span>Also set a password (recommended)</span></label>
+        <div class="si-extra" id="si-extra" hidden>${usernameField(a.who.username)}${newPassword('')}</div>
+        <p class="si-note"><span><b>If you lose access to your Google account,</b> a password is the only other way in. RunFex can’t reset either for you. You can also add one later in Sign-in &amp; security.</span></p>
+        ${remember}
+        <button class="si-btn primary" type="submit">Start using RunFex</button>
+        ${errorBox(a)}
+        <button type="button" class="si-link" data-action="google-cancel">Use another way to sign in</button>
+      </form>`,
+    verify: (a) => `<form class="si-form" data-form="verify" autocomplete="off">
         <div class="si-step">Two-step verification</div>
         <h1>Enter your code</h1>
         <p class="si-lead">Open your authenticator app and enter the 6-digit code for RunFex.</p>
         <div class="si-field"><label for="f-code2">Verification code</label><input class="si-input si-code" id="f-code2" name="code" inputmode="text" autocomplete="one-time-code" required maxlength="16" spellcheck="false" placeholder="123 456"></div>
         <button class="si-btn primary" type="submit">Verify and sign in</button>
-        ${errorBox}
+        ${errorBox(a)}
         <p class="si-fine">Lost your phone? Enter one of your recovery codes, like 7KQ4-M2XP-R9TB, instead. Each works once.</p>
         <button type="button" class="si-link" data-action="auth-back">Use a different account</button>
-      </form>`;
-    } else if (a.view === 'google-wait') {
-      main = `<div class="si-form">
-        <div class="si-step">Sign in with Google</div>
-        <h1>Continue in your browser</h1>
-        <p class="si-lead">Google’s sign-in page opened in your web browser. Choose your account there; this window signs you in as soon as you’re done.</p>
-        <div class="si-wait"><span class="spin"></span><span>Waiting for Google…</span></div>
-        ${errorBox}
-        <div class="si-row"><button type="button" class="si-btn" data-action="google-reopen">Open the page again</button><button type="button" class="si-link" data-action="google-cancel">Cancel</button></div>
-        <p class="si-fine">Google doesn’t allow its sign-in page inside apps, so it opens in your browser. Nothing from your browser is shared with this app except the sign-in result.</p>
-      </div>`;
-    } else {
+      </form>`,
+    'google-wait': (a) => `<div class="si-form">
+        <h1>Complete sign-in in your browser</h1>
+        <p class="si-lead">Return to RunFex after selecting your Google account.</p>
+        <div class="si-wait" role="status"><span class="spin"></span><span>Waiting for Google…</span></div>
+        ${errorBox(a)}
+        <div class="si-two"><button type="button" class="si-btn" data-action="google-reopen">Open browser again</button><button type="button" class="si-btn" data-action="google-copy">Copy link</button></div>
+        <div class="si-row si-between"><button type="button" class="si-link" data-action="google-cancel">Use another sign-in method</button><button type="button" class="si-link" data-action="google-cancel">Cancel</button></div>
+        <p class="si-fine">Google’s page opens in your own browser, never inside RunFex, so RunFex doesn’t see your Google password.</p>
+      </div>`,
+    'google-failed': (a) => `<div class="si-form">
+        <h1>Google sign-in didn’t finish</h1>
+        ${errorBox(a)}
+        <button type="button" class="si-btn primary" data-action="google-signin">Try again</button>
+        <button type="button" class="si-btn" data-action="auth-back">Use another sign-in method</button>
+      </div>`,
+    login(a) {
       // Signed in here before: just the password, with your name to show whose account it is.
       const known = readStore(LAST_USER);
-      const who = known
-        ? `<div class="si-who"><span class="si-avatar" aria-hidden="true">${esc([...known][0] ?? '')}</span><span class="si-who-name"><b>${esc(known)}</b><span>Your RunFex account on this computer</span></span><button type="button" class="si-link" data-action="auth-other-user">Not you?</button></div>
-          <input id="f-user" name="username" autocomplete="username" value="${esc(known)}" hidden>`
-        : `<p class="si-lead">Use your RunFex account on this computer.</p>
-          <div class="si-field"><label for="f-user">Username</label><input class="si-input" id="f-user" name="username" autocomplete="username" required autocapitalize="off" spellcheck="false" maxlength="64"></div>`;
-      main = `<form class="si-form" data-form="login" autocomplete="on">
-        ${known ? '<div class="si-step">Welcome back</div>' : ''}
-        <h1>Sign in</h1>
-        ${who}
+      const card = known ? `<div class="si-who"><span class="si-avatar" aria-hidden="true">${esc([...known][0] ?? '')}</span><span class="si-who-name"><b>${esc(known)}</b><span>Your RunFex account on this computer</span></span>${a.googleOnly ? '' : '<button type="button" class="si-link" data-action="auth-other-user">Not you?</button>'}</div>` : '';
+      const title = `${known ? '<div class="si-step">Welcome back</div>' : ''}<h1>Sign in</h1>`;
+      if (a.googleOnly) {
+        return `<div class="si-form">
+        ${title}
+        ${card || '<p class="si-lead">The account on this computer signs in with Google.</p>'}
+        ${a.google ? `${remember}${googleButton()}` : `<p class="si-note"><span><b>This account signs in with Google, which isn’t available now.</b> ${esc(a.googleReason ?? '')} Install the official RunFex release to sign in again. Your data stays where it is.</span></p>`}
+        ${errorBox(a)}
+        <p class="si-fine">This account has no password. Once you’re in, you can add one in Sign-in &amp; security, and then sign in without the internet too.</p>
+      </div>`;
+      }
+      return `<form class="si-form" data-form="login" autocomplete="on">
+        ${title}
+        ${known ? `${card}<input id="f-user" name="username" autocomplete="username" value="${esc(known)}" hidden>` : `<p class="si-lead">Use your RunFex account on this computer.</p>${usernameField()}`}
         ${passField('f-pass', 'Password', 'current-password')}
         <div class="si-caps" id="caps" hidden>Caps Lock is on</div>
         ${remember}
         <button class="si-btn primary" type="submit">Sign in</button>
-        ${errorBox}
-        ${a.google ? `<div class="si-or" role="separator"><span>or</span></div><button type="button" class="si-btn google" data-action="google-signin">${GOOGLE_G}<span>Continue with Google</span></button>` : ''}
+        ${errorBox(a)}
+        ${a.google ? `${or}${googleButton()}` : ''}
         <p class="si-fine">Forgot your password? ${a.google ? 'Continue with Google, then set a new one in Sign-in &amp; security.' : 'There’s no email reset, because your account exists only in this copy of RunFex. Once signed in, link a Google account in Sign-in &amp; security, and you can use it to set a new password if you forget this one.'}</p>
       </form>`;
-    }
+    },
+  };
+
+  function renderAuth() {
+    const a = S.auth;
     $('#root').innerHTML = `<div class="si">
-      <div class="si-shell${a.view === 'setup' ? ' wide' : ''}">
+      <div class="si-shell${a.view === 'setup' || a.view === 'google-register' ? ' wide' : ''}">
         <div class="si-brand"><div class="si-mark" aria-hidden="true">${ICON.brand}</div><div class="si-name">RunFex</div></div>
-        <main class="si-main">${main}</main>
+        <main class="si-main">${steps[a.view](a)}</main>
         <p class="si-foot">${a.version ? `Version ${esc(a.version)} · ` : ''}Not affiliated with the AI companies whose tools it shows.</p>
         ${about.signInLinks()}
       </div></div>`;
-    const first = a.view === 'login' && $('#f-user')?.hidden ? $('#f-pass') : $('#f-user') ?? $('#f-code2') ?? $('.si-main button');
-    first?.focus();
+    // The first field there is to fill in, else the first button.
+    const field = [...document.querySelectorAll('.si-main .si-input')].find((el) => !el.hidden && !el.closest('[hidden]'));
+    (field ?? $('.si-main button'))?.focus();
   }
 
-  /** Opens Google's sign-in page in the browser and waits for the result. */
+  const NOT_OPENED = 'Your browser didn’t open. Copy the link, and open it in a browser on this computer.';
+  /** Opens Google's page in your browser. Resolves false when the desktop app couldn't start one. */
+  async function openGoogle(g) {
+    if (S.desktop) return api('/api/auth/google/open', { method: 'POST', body: { flow: g.flow } }).then((r) => r.opened, () => false);
+    window.open(g.url, '_blank', 'noopener');
+    return true;
+  }
+
+  /** Opens Google's sign-in page in the browser and waits for the result. One at a time: a new one ends the last. */
   async function googleFlow(path, body, onDone) {
+    stopGoogleFlow();
     const r = await api(path, { method: 'POST', body });
-    S.googleFlow = { flow: r.flow, url: r.url, started: Date.now() };
-    window.open(r.url, '_blank', 'noopener');
+    const g = { flow: r.flow, url: r.url, started: Date.now() };
+    S.googleFlow = g;
     const tick = async () => {
-      const g = S.googleFlow;
-      if (!g || g.flow !== r.flow) return;
+      if (S.googleFlow !== g) return;
       if (Date.now() - g.started > 10 * 60_000) {
         S.googleFlow = null;
         return onDone({ status: 'expired' });
       }
+      let p;
       try {
-        const p = await api('/api/auth/google/poll', { method: 'POST', body: { flow: g.flow } });
-        if (p.status === 'pending') {
-          g.timer = setTimeout(tick, 1500);
-          return;
-        }
-        S.googleFlow = null;
-        onDone(p);
-      } catch (err) {
+        p = await api('/api/auth/google/poll', { method: 'POST', body: { flow: g.flow } });
+      } catch {
         g.timer = setTimeout(tick, 3000);
+        return;
       }
+      if (S.googleFlow !== g) return;
+      if (p.status === 'pending') {
+        g.timer = setTimeout(tick, 1500);
+        return;
+      }
+      if (p.status !== 'register') S.googleFlow = null; // a new account needs it until its form is sent
+      onDone(p);
     };
-    S.googleFlow.timer = setTimeout(tick, 1500);
+    g.timer = setTimeout(tick, 1500);
+    if (await openGoogle(g) || S.googleFlow !== g) return;
+    const box = S.auth?.view === 'google-wait' && $('.si-error');
+    if (box) box.textContent = NOT_OPENED;
+    else toast('Your browser didn’t open. Set a default browser in Windows, then try again.', true);
   }
   function stopGoogleFlow() {
     const g = S.googleFlow;
@@ -163,10 +237,32 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
     for (const li of form.querySelectorAll('[data-rule]')) li.classList.toggle('ok', Boolean(pw) && rules[li.dataset.rule]);
   }
 
+  /** The box that shows the password fields on a first run with Google. True when it was this one. */
+  function change(el) {
+    if (el.dataset.actionChange !== 'auth-with-password') return false;
+    $('#si-extra').hidden = !el.checked;
+    for (const i of document.querySelectorAll('#si-extra input')) i.required = el.checked;
+    if (el.checked) $('#f-pass').focus();
+    return true;
+  }
+
   const forms = {
     async setup(fd) {
       if (fd.password !== fd.confirm) throw new Error('The two passwords don’t match.');
       await api('/api/auth/setup', { method: 'POST', body: { username: fd.username, password: fd.password, setupCode: fd.setupCode, remember: fd.remember === '1' } });
+      await boot();
+    },
+    async 'google-register'(fd) {
+      const password = fd.with_password === '1' ? fd.password : undefined;
+      if (password && password !== fd.confirm) throw new Error('The two passwords don’t match.');
+      try {
+        await api('/api/auth/google/register', { method: 'POST', body: { flow: S.googleFlow?.flow, display_name: fd.display_name, username: password && fd.username, password, use_picture: fd.use_picture === '1', remember: fd.remember === '1' } });
+      } catch (err) {
+        if (err.status === 401) return go('google-failed', err.message);
+        if (err.status === 409) return showAuth('login', err.message);
+        throw err;
+      }
+      S.googleFlow = null;
       await boot();
     },
     async login(fd) {
@@ -200,39 +296,48 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
       input.focus();
     },
     'auth-back'() {
-      showAuth('login');
+      showAuth();
+    },
+    'auth-local'() {
+      go('setup', '', { code: $('#f-code')?.value });
     },
     'auth-other-user'() {
       writeStore(LAST_USER, null);
-      S.auth = { ...S.auth, message: '' };
-      renderAuth();
+      go('login');
     },
     async 'google-signin'() {
-      const remember = Boolean($('#f-remember')?.checked);
-      S.auth = { ...S.auth, view: 'google-wait', message: '' };
-      renderAuth();
+      const field = $('#f-code');
+      if (field && !field.value.trim()) {
+        $('[data-error]').textContent = 'Enter the setup code from the server console first.';
+        return field.focus();
+      }
+      const code = field?.value ?? S.auth.code;
+      const keep = $('#f-remember')?.checked ?? S.auth.keep ?? false;
+      go('google-wait', '', { code, keep });
       try {
-        await googleFlow('/api/auth/google/start', { remember }, (p) => {
+        await googleFlow('/api/auth/google/start', { remember: keep, setupCode: code }, (p) => {
           if (p.status === 'done') return boot();
-          if (p.status === 'two_factor') {
-            S.auth = { ...S.auth, view: 'verify', challenge: p.challenge, message: '' };
-            return renderAuth();
-          }
-          S.auth = { ...S.auth, view: 'login', message: p.status === 'expired' ? 'Google sign-in took too long. Try again.' : p.error ?? 'Google sign-in didn’t finish.' };
-          renderAuth();
+          if (p.status === 'two_factor') return go('verify', '', { challenge: p.challenge });
+          if (p.status === 'register') return go('google-register', '', { who: p });
+          go('google-failed', p.status === 'expired' ? 'Google sign-in took too long.' : p.error ?? 'Something went wrong.');
         });
       } catch (err) {
-        S.auth = { ...S.auth, view: 'login', message: err.message };
-        renderAuth();
+        go(firstStep(), err.message);
       }
     },
-    'google-reopen'() {
-      if (S.googleFlow?.url) window.open(S.googleFlow.url, '_blank', 'noopener');
+    async 'google-reopen'() {
+      if (!S.googleFlow) return;
+      const ok = await openGoogle(S.googleFlow);
+      if (S.auth.view === 'google-wait') $('.si-error').textContent = ok ? '' : NOT_OPENED;
+    },
+    async 'google-copy'() {
+      if (!S.googleFlow) return;
+      await navigator.clipboard.writeText(S.googleFlow.url);
+      toast('Link copied. Open it in a browser on this computer.');
     },
     'google-cancel'() {
       stopGoogleFlow();
-      S.auth = { ...S.auth, view: 'login', message: '' };
-      renderAuth();
+      go(firstStep());
     },
 
     async logout() {
@@ -247,5 +352,5 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
     },
   };
 
-  return { googleFlow, showAuth, stopGoogleFlow, updatePasswordRules, forms, actions };
+  return { googleFlow, showAuth, stopGoogleFlow, updatePasswordRules, change, forms, actions };
 }

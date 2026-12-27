@@ -4,6 +4,7 @@ import { cap1, esc, numOrNull, plural } from '../core/format.js';
 import { ICON } from '../core/icons.js';
 import { engineLogo } from '../core/logos.js';
 import { readStore } from '../core/store.js';
+import { hasPassword, ownerField } from './parts.js';
 
 const NOTIFY_LABELS = {
   my_task_done: ['Your tasks', 'When an assistant or AI team task you started finishes or fails'],
@@ -92,7 +93,7 @@ export function createSettingsPage({
         They replace everything in the app now. Your account and Claude API key stay as they are; other tools’ keys need adding again. Automations come back switched off, so you can look them over and turn on the ones you want.
         <div data-preview></div>
         ${standing.restoreNote(b.standing)}${sending.restoreNote(b.disclosure)}
-        <div class="field"><label for="restore-password">Your password</label><input class="input" id="restore-password" type="password" autocomplete="current-password"></div>
+        ${ownerField('restore-password', 'Your password')}
         <div class="form-actions"><button class="btn danger" data-action="confirm-restore">Replace with the backup</button><button class="btn ghost" data-action="cancel-restore">Cancel</button></div></div>`;
       localBackups.previewFile($('#restore-confirm [data-preview]'), b);
     } catch (err) {
@@ -334,7 +335,7 @@ export function createSettingsPage({
             <div class="switch"><span><span class="switch-label">Theme</span><span class="faint small">Saved on this device</span></span>
               <div class="seg" role="group" aria-label="Theme">${['system', 'dark', 'light'].map((v) => `<button type="button" class="seg-btn" data-action="set-theme" data-theme="${v}" aria-pressed="${theme === v}">${cap1(v)}</button>`).join('')}</div></div>
             <label class="switch"><span><span class="switch-label">Show demo data</span><span class="faint small">Sample tools and tasks, labeled as demo. Your data is untouched.</span></span><input type="checkbox" id="s-demo" data-action-change="toggle-demo" ${S.demo ? 'checked' : ''}></label>
-            <div class="switch static"><span><span class="switch-label">Signed in as <b>${esc(S.user.username)}</b></span></span><button class="btn small" data-action="logout">Sign out</button></div>
+            <div class="switch static"><span><span class="switch-label">Signed in as <b>${esc(S.user.display_name ?? S.user.username)}</b></span><span class="faint small">Your name, picture, password, Google account and sessions</span></span><a class="btn small" href="#security">Manage account</a><button class="btn small" data-action="logout">Sign out</button></div>
           </section>
         </div>`;
     },
@@ -380,15 +381,15 @@ export function createSettingsPage({
     // A copy of everything you have, so like restoring and erasing it asks for your password (a session alone isn't enough).
     'backup-download'() {
       openPanel('Download a copy of your data', `<form class="form" data-form="backup-download">
-        <p class="muted small">The file has your tools, tasks and results, conversations, alerts, automations and settings, but never your password or keys. Enter your password to download it.</p>
-        <div class="field"><label for="bk-pass">Your password</label><input class="input" id="bk-pass" name="password" type="password" autocomplete="current-password" required maxlength="200"></div>
+        <p class="muted small">The file has your tools, tasks and results, conversations, alerts, automations and settings, but never your password or keys. Confirm it’s you to download it.</p>
+        ${ownerField('bk-pass', 'Your password')}
         <div class="form-actions"><button class="btn primary" type="submit">${ICON.download}Download</button><button class="btn ghost" type="button" data-action="close">Cancel</button></div>
         <div class="error-text" data-error></div></form>`, { center: true });
     },
     async 'confirm-restore'(el) {
       el.disabled = true;
       const password = $('#restore-password')?.value ?? '';
-      if (!password) {
+      if (!password && hasPassword()) {
         el.disabled = false;
         $('#restore-password')?.focus();
         return toast('Enter your password to restore.', true);

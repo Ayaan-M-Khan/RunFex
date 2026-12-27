@@ -1,6 +1,6 @@
 /** Pieces that several pages draw the same way: status pills, bars, figures, a tool’s state and a task’s timing. */
 import { cap1, dur, esc, fmtPct, rel, sumOrNull, when } from '../core/format.js';
-import { EYE, ICON } from '../core/icons.js';
+import { EYE, GOOGLE_G, ICON } from '../core/icons.js';
 import { methodName } from './billing.js';
 import { taskStatus } from './tasks.js';
 
@@ -146,3 +146,28 @@ export function limitMeters(t) {
 
 /** A password box with a button that shows what's typed. */
 export const pwField = (id, name, label, auto, extra = '') => `<div class="field"><label for="${id}">${label}</label><div class="si-pass"><input class="input" id="${id}" name="${name}" type="password" autocomplete="${auto}" required maxlength="200" ${extra}><button type="button" class="si-eye" data-action="toggle-pass" data-target="${id}" aria-label="Show password" aria-pressed="false">${EYE}</button></div></div>`;
+
+// ── Confirming it's you ──
+// Most accounts confirm with their password. One made with Google and no password confirms with Google instead, which
+// the server then accepts for ten minutes.
+const CONFIRM_MS = 9.5 * 60_000;
+const me = { password: true, confirmedAt: 0 };
+/** What the server said about how you sign in: { has_password, confirmed }. */
+export function setSignInWith(u) {
+  me.password = u?.has_password !== false;
+  if (u?.confirmed) me.confirmedAt ||= Date.now();
+  else me.confirmedAt = 0;
+}
+export const noteConfirmed = () => (me.confirmedAt = Date.now());
+export const hasPassword = () => me.password;
+const CONFIRMED = `<span class="cg-ok" role="status">${ICON.check}Google confirmed it’s you</span>`;
+export const confirmHtml = (state = null) => (state === 'waiting' ? '<span class="cg-wait" role="status"><span class="spin"></span>Waiting for Google in your browser…</span><button class="btn small ghost" type="button" data-action="google-confirm-cancel">Cancel</button>'
+  : Date.now() - me.confirmedAt < CONFIRM_MS ? CONFIRMED
+    : `<button class="btn google-btn" type="button" data-action="google-confirm">${GOOGLE_G}<span>Continue with Google</span></button>`);
+
+/** The field that asks for your password before something important, or the Google button in its place. */
+export const ownerField = (id, label, name = 'password') => (me.password ? pwField(id, name, label, 'current-password')
+  : `<div class="field"><label for="${id}">Confirm it’s you</label><input type="hidden" id="${id}" name="${name}" value=""><div class="confirm-google">${confirmHtml()}</div></div>`);
+
+/** Your picture, if you chose to keep one, or your first letter. `v` changes when the picture does. */
+export const avatarHtml = (u, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${u.picture ? `<img src="/api/account/picture?v=${u.pictureAt ?? 0}" alt="">` : esc(([...(u.display_name ?? u.username)][0] ?? '').toUpperCase())}</span>`;

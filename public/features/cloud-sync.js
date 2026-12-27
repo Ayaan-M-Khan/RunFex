@@ -5,7 +5,7 @@
 import { $, glide, toast } from '../core/dom.js';
 import { esc, fmtBytes, rel, when } from '../core/format.js';
 import { ICON } from '../core/icons.js';
-import { pwField } from './parts.js';
+import { hasPassword, ownerField } from './parts.js';
 
 const copies = (n) => `${n} ${n === 1 ? 'copy' : 'copies'}`;
 const REFUSED_KEY = /refused the access key/;
@@ -88,7 +88,7 @@ function cloudRestoreForm(b) {
     <b>Restore this copy?</b> It replaces everything in the app now: tools, tasks and their results, conversations, alerts, automations, standing instructions and settings. Your account, the Claude API key and the Cloud Runner connection stay as they are; other tools’ keys need adding again.
     <div class="form-row">
       <div class="field"><label for="cr-phrase">The copy’s passphrase</label><input class="input" id="cr-phrase" name="passphrase" type="password" autocomplete="off" maxlength="1024" required></div>
-      <div class="field"><label for="cr-password">Your RunFex password</label><input class="input" id="cr-password" name="password" type="password" autocomplete="current-password" required></div>
+      ${ownerField('cr-password', 'Your RunFex password')}
     </div>
     <label class="switch"><span><span class="switch-label">Keep backing up this computer</span><span class="faint small">With the same passphrase, so your computers share one set of copies.</span></span><input type="checkbox" name="keep_syncing" checked></label>
     <div data-preview></div>
@@ -223,7 +223,7 @@ export function createCloudSync({ S, api, load, afterRestore, updateStatus }) {
         <div class="field"><label for="cs-pass2">Passphrase again</label><input class="input" id="cs-pass2" name="confirm" type="password" autocomplete="new-password" required></div>
       </div>
       <div class="field"><label for="cs-device">Name for this computer</label><input class="input" id="cs-device" name="device" maxlength="80" value="${esc(c.device)}"></div>
-      ${pwField('cs-account', 'password', 'Your RunFex password', 'current-password')}
+      ${ownerField('cs-account', 'Your RunFex password')}
       <p class="fine">${from ? `Use the passphrase you chose on <b>${esc(from)}</b>, so your computers share one set of copies.` : `At least ${c.min_passphrase} characters. Use the same passphrase on your other computers.`} RunFex can’t recover it, and without it the copies in the cloud can’t be opened, so keep it somewhere safe.</p>
       <label class="switch" data-mismatch hidden><span><span class="switch-label">Start over with this passphrase</span><span class="faint small">Only if you’ve lost the old one. Copies made with the old one stay in the runner but won’t open with this one, so use this one on your other computers from now on.</span></span><input type="checkbox" name="new_passphrase"></label>
       <div class="form-actions"><button class="btn primary" type="submit">${ICON.shield}Turn on and back up</button><button class="btn ghost" type="button" data-action="cloud-setup-cancel">Cancel</button></div>
@@ -243,7 +243,7 @@ export function createCloudSync({ S, api, load, afterRestore, updateStatus }) {
     }).join('');
     const del = S.cloudDeleteOpen
       ? `<div class="callout warn small">Delete all ${copies(list.length)} from the cloud? This can’t be undone. Your data on this computer stays as it is.${S.cloudSync?.enabled ? ' Cloud sync stays on and uploads a new copy within the hour; turn it off first to stop that.' : ''}
-          <div class="field"><label for="cloud-delete-password">Your password</label><input class="input" id="cloud-delete-password" type="password" autocomplete="current-password"></div>
+          ${ownerField('cloud-delete-password', 'Your password')}
           <div class="form-actions"><button class="btn danger small" data-action="cloud-delete">${ICON.trash}Delete them</button><button class="btn ghost small" data-action="cloud-delete-cancel">Cancel</button></div></div>`
       : '';
     return `<div class="cloud-list"><div class="cloud-list-head"><b class="small">In the cloud</b>
@@ -410,7 +410,7 @@ export function createCloudSync({ S, api, load, afterRestore, updateStatus }) {
     },
     async 'cloud-delete'(el) {
       const password = $('#cloud-delete-password')?.value ?? '';
-      if (!password) {
+      if (!password && hasPassword()) {
         $('#cloud-delete-password')?.focus();
         return toast('Enter your password to delete them.', true);
       }

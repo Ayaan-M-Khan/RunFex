@@ -3,6 +3,8 @@
  * restoring, and going back to a recovery point. Also the preview shown before any restore, from a file or the cloud.
  * app.js passes in its helpers (`h`) and adds the actions and forms below to its own.
  */
+import { ownerField } from './parts.js';
+
 export function createBackups(h) {
   const { S, esc, ICON, plural } = h;
   let view = null;
@@ -51,7 +53,7 @@ export function createBackups(h) {
       <p class="small">RunFex first keeps a recovery point: an exact copy of what’s here now, listed under Settings → Backup, so you can go back.</p></div>`;
   }
 
-  const password = (id) => `<div class="field"><label for="${id}">Your password</label><input class="input" id="${id}" name="password" type="password" autocomplete="current-password" required maxlength="200"></div>`;
+  const password = (id) => ownerField(id, 'Your password');
   const buttons = (label, tone = 'danger') => `<div class="form-actions"><button class="btn ${tone} small" type="submit">${label}</button><button class="btn ghost small" type="button" data-action="lb-close">Cancel</button></div><div class="error-text" data-error></div>`;
 
   function rowForm(b) {

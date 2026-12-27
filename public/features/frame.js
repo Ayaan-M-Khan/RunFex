@@ -10,7 +10,7 @@ import { PAGES } from '../core/pages.js';
 import { setHtml } from '../core/patch.js';
 import { readStore, writeStore } from '../core/store.js';
 import { syncStanding } from './cloud-sync.js';
-import { toolStatus } from './parts.js';
+import { avatarHtml, toolStatus } from './parts.js';
 
 /** Sets a part of the frame (tabs, explorer, status bar), touching only what differs. Returns whether anything did. */
 function setFrame(el, html) {
@@ -81,7 +81,7 @@ export function createFrame({ S, openPanel, loadLocal, sending, shell }) {
           <details class="wb-sec" data-side="next" ${shell.sectionOpen('next')}><summary>${ICON.chevron}<span>Up next</span><span class="wb-sec-n" id="sec-n-next"></span></summary><div id="nav-next"></div></details>
           <details class="wb-sec" data-side="recent" id="sec-recent" ${shell.sectionOpen('recent')} hidden><summary>${ICON.chevron}<span>Viewed last</span></summary><div id="nav-recent"></div></details>
         </div>
-        <div class="sidebar-foot"><span class="avatar">${esc(S.user.username.slice(0, 1).toUpperCase())}</span><span class="who">${esc(S.user.username)}</span><button class="btn small ghost" data-action="logout">Sign out</button></div>
+        <div class="sidebar-foot"><a class="sidebar-me" href="#security" title="Your account">${avatarHtml(S.user)}<span class="who">${esc(S.user.display_name ?? S.user.username)}</span></a><button class="btn small ghost" data-action="logout">Sign out</button></div>
         ${shell.edge('side')}
       </aside>
       <div class="wb-main main">

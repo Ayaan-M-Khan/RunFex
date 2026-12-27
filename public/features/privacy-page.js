@@ -2,6 +2,7 @@
 import { $, toast } from '../core/dom.js';
 import { esc, plural, rel } from '../core/format.js';
 import { ICON } from '../core/icons.js';
+import { ownerField } from './parts.js';
 import { forgetAll } from './stored.js';
 
 export function createPrivacyPage({ S, api, load, renderPage, openPanel, closeModal, about }) {
@@ -111,7 +112,7 @@ export function createPrivacyPage({ S, api, load, renderPage, openPanel, closeMo
             ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
           ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">
             <p><b>This permanently deletes everything RunFex keeps</b>: your account, tools and keys, usage, tasks and results, conversations, alerts, automations, settings, the backups and recovery points on this computer, and separate copies with any changes you haven’t accepted. It can’t be undone. The AI apps you connected and their own history aren’t affected, and neither are copies in your Cloud Runner: delete those first in Settings → Cloud sync. The app then starts over as if newly installed.</p>
-            <div class="form-row"><div class="field"><label for="er-pass">Your password</label><input class="input" id="er-pass" name="password" type="password" autocomplete="current-password" required></div>
+            <div class="form-row">${ownerField('er-pass', 'Your password')}
               <div class="field"><label for="er-confirm">Type DELETE to confirm</label><input class="input" id="er-confirm" name="confirm" autocomplete="off" required pattern="DELETE" spellcheck="false"></div></div>
             <div class="form-actions"><button class="btn danger" type="submit">${ICON.trash}Delete everything</button><button class="btn ghost" type="button" data-action="erase-cancel">Keep my data</button></div>
             <div class="error-text" data-error></div></form>` : ''}
