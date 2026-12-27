@@ -90,6 +90,7 @@ export function createProjects(h) {
     actions: {
       'project-settings': (el) => openEditor(el.dataset.folder),
       'project-settings-remove': (el) => save({ folder: el.dataset.folder, profile: null }, 'Project settings removed. The check command and instructions stay.'),
+      'project-open-folder': (el) => h.api('/api/projects/open-folder', { method: 'POST', body: { folder: el.dataset.folder } }),
       async 'project-open-editor'(el) {
         try {
           const r = await h.api('/api/projects/open-editor', { method: 'POST', body: { folder: el.dataset.folder } });

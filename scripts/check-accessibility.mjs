@@ -180,10 +180,9 @@ try {
       await page.reload();
       await page.waitForSelector('#content .page');
       await page.waitForTimeout(300);
-      const tool = await page.evaluate(() => document.querySelector('a.nav-tool')?.getAttribute('href')?.slice(1));
-      for (const name of PAGES) {
-        const hash = name === 'tool' ? tool : name;
-        if (!hash) continue;
+      // Two tools' pages: one that works, and one with a problem to show.
+      const tools = await page.evaluate(() => ['a.nav-tool', 'a.nav-tool:has(.d-err)'].map((x) => document.querySelector(x)?.getAttribute('href').slice(1)).filter(Boolean));
+      for (const [name, hash] of PAGES.flatMap((p) => (p === 'tool' ? tools.map((t) => ['tool', t]) : [[p, p]]))) {
         await page.evaluate((h) => { location.hash = h; }, hash);
         await page.waitForTimeout(450);
         const where = `${name}, ${theme}, ${size}`;
@@ -205,9 +204,9 @@ try {
       // Dialogs: focus goes in, stays in, Escape closes them, and it goes back.
       const dialogs = real
         ? [['tools', '#content [data-action="add-tool"]'], ['tasks', '[data-action="new-claude-task"]'], ['tasks', '[data-action="new-team-task"]'], ['automations', '[data-action="new-automation"]'],
-          ['projects', '[data-action="project-settings"]'], ['projects', '[data-action="standing-edit"]'], ['projects', '[data-action="project-ais"]'], ['settings', '[data-action="limit-new"]'],
+          ['tasks', '[data-action="new-claude-task"] and send'], ['projects', '[data-action="project-settings"]'], ['projects', '[data-action="standing-edit"]'], ['projects', '[data-action="project-ais"]'], ['settings', '[data-action="limit-new"]'],
           ['privacy', '[data-action="about-providers"]'], ['privacy', '[data-action="about-licenses"]'], ['privacy', '[data-action="about-doc"]'], ['settings', '[data-action="backup-download"]']]
-        : [['tasks', '#task-list [data-action="open-task"]']];
+        : [['tasks', '#task-list [data-action="open-task"]'], ['tasks', '.task-row:has(.err-text)']];
       for (const [hash, opener] of [...dialogs, ['dashboard', '[data-action="open-palette"]'], ['dashboard', '?']]) {
         await page.evaluate((h) => { location.hash = h; }, hash);
         await page.waitForTimeout(350);
@@ -216,13 +215,20 @@ try {
           await page.locator('#content a[href], #content button').first().focus();
           await page.keyboard.press('?');
         } else {
-          const el = page.locator(opener).locator('visible=true').first();
+          const el = page.locator(opener.replace(' and send', '')).locator('visible=true').first();
           if (!(await el.count())) { report(where, 'no button for this dialog'); continue; }
           await el.focus();
           await page.keyboard.press('Enter');
         }
         await page.waitForTimeout(400);
-        const box = '#modal-root .panel, .pal, dialog[open]';
+        // The question asked before anything is sent, on top of a form.
+        if (opener.endsWith(' and send')) {
+          await page.fill('.panel input[name="name"]', 'Sample');
+          await page.fill('.panel textarea', 'Sample');
+          await page.locator('.panel button[type="submit"]').first().click();
+          await page.waitForTimeout(400);
+        }
+        const box = opener.endsWith(' and send') ? 'dialog[open]' : '#modal-root .panel, .pal, dialog[open]';
         if (!(await page.locator(box).count())) { report(where, 'nothing opened'); continue; }
         const inside = () => page.evaluate((b) => Boolean(document.activeElement?.closest(b)), box);
         if (!(await inside())) report(where, 'focus doesn’t go into the dialog');
@@ -234,6 +240,9 @@ try {
         await page.keyboard.press('Escape');
         await page.waitForTimeout(150);
         if (await page.locator(box).count()) report(where, 'Escape doesn’t close it');
+        else if (opener.endsWith(' and send')) {
+          if (await page.locator('.panel textarea').inputValue().catch(() => '') !== 'Sample') report(where, 'Escape also closes the form underneath');
+        }
         else if (await page.evaluate(() => document.activeElement === document.body)) report(where, 'focus isn’t given back');
       }
       console.error(`${theme}, ${size}: checked in ${Math.round((Date.now() - began) / 1000)} s`);

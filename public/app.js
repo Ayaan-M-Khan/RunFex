@@ -17,6 +17,7 @@ import { createBackups } from './features/backups.js';
 import { createRoutePreview } from './features/routing-preview.js';
 import { createDiagnostics } from './features/diagnostics.js';
 import { createUpdates } from './features/updates.js';
+import { createShell, keepTabIn } from './features/shell.js';
 import { createRefresh, latest } from './core/refresh.js';
 import { setHtml } from './core/patch.js';
 
@@ -51,6 +52,8 @@ const svg = (body, attrs = 'fill="none" stroke="currentColor" stroke-width="1.5"
   `<svg viewBox="0 0 16 16" ${attrs} aria-hidden="true">${body}</svg>`;
 const ICON = {
   sliders: svg('<path d="M2 4.5h7M13 4.5h1M2 11.5h1M7 11.5h7"/><circle cx="11" cy="4.5" r="1.8"/><circle cx="5" cy="11.5" r="1.8"/>'),
+  back: svg('<path d="M13 8H3M7 4L3 8l4 4"/>'),
+  forward: svg('<path d="M3 8h10M9 4l4 4-4 4"/>'),
   copy: svg('<rect x="5" y="5" width="8.5" height="8.5" rx="1.6"/><path d="M11 5V3.6A1.1 1.1 0 0 0 9.9 2.5H3.6A1.1 1.1 0 0 0 2.5 3.6v6.3A1.1 1.1 0 0 0 3.6 11H5"/>'),
   tag: svg('<path d="M2.5 2.5h5.2l6 6-5.2 5.2-6-6z"/><circle cx="5.3" cy="5.3" r=".9"/>'),
   columns: svg('<rect x="1.5" y="2.5" width="13" height="11" rx="1.6"/><path d="M8 2.5v11"/>'),
@@ -263,7 +266,7 @@ async function request(path, { method = 'GET', body, timeout = 30_000, etag = nu
     throw new Error(json.error || 'Sign in to continue.');
   }
   if (!res.ok && !(etag && res.status === 304)) {
-    throw Object.assign(new Error(json.error || `Request failed (${res.status}).`), { overBudget: res.status === 409 ? json.over_budget : undefined });
+    throw Object.assign(new Error(json.error || `Request failed (${res.status}).`), { status: res.status, overBudget: res.status === 409 ? json.over_budget : undefined });
   }
   return { res, json };
 }
@@ -526,16 +529,19 @@ function renderShell() {
           <button class="wb-icon" data-action="reload" title="Refresh" aria-label="Refresh">${ICON.refresh}</button>
         </div></div>
       <div class="wb-tree nav">
-        <details class="wb-sec" open><summary>${ICON.chevron}<span>Connected</span><span class="wb-sec-n" id="sec-n-tools"></span></summary><div class="nav-tools" id="nav-tools"></div></details>
-        <details class="wb-sec" open><summary>${ICON.chevron}<span>Running</span><span class="wb-sec-n" id="sec-n-running"></span></summary><div id="nav-running"></div></details>
-        <details class="wb-sec" open><summary>${ICON.chevron}<span>Up next</span><span class="wb-sec-n" id="sec-n-next"></span></summary><div id="nav-next"></div></details>
+        <details class="wb-sec" data-side="tools" ${shell.sectionOpen('tools')}><summary>${ICON.chevron}<span>Connected</span><span class="wb-sec-n" id="sec-n-tools"></span></summary><div class="nav-tools" id="nav-tools"></div></details>
+        <details class="wb-sec" data-side="running" ${shell.sectionOpen('running')}><summary>${ICON.chevron}<span>Running</span><span class="wb-sec-n" id="sec-n-running"></span></summary><div id="nav-running"></div></details>
+        <details class="wb-sec" data-side="next" ${shell.sectionOpen('next')}><summary>${ICON.chevron}<span>Up next</span><span class="wb-sec-n" id="sec-n-next"></span></summary><div id="nav-next"></div></details>
+        <details class="wb-sec" data-side="recent" id="sec-recent" ${shell.sectionOpen('recent')} hidden><summary>${ICON.chevron}<span>Viewed last</span></summary><div id="nav-recent"></div></details>
       </div>
       <div class="sidebar-foot"><span class="avatar">${esc(S.user.username.slice(0, 1).toUpperCase())}</span><span class="who">${esc(S.user.username)}</span><button class="btn small ghost" data-action="logout">Sign out</button></div>
+      ${shell.edge('side')}
     </aside>
     <div class="wb-main main">
       <div class="wb-tabs" id="wb-tabs" role="tablist" aria-label="Open pages"></div>
       <header class="wb-bar topbar">
         <nav class="wb-crumbs topbar-title" aria-label="You are here"><span class="wb-crumb-root">RunFex</span><span class="wb-crumb-sep" aria-hidden="true">›</span><h1 id="page-title"></h1></nav>
+        ${shell.ways()}
         <button class="wb-search" data-action="open-palette" aria-label="Search or run a command">${ICON.search}<span>Search</span><kbd>Ctrl P</kbd></button>
         <button class="btn icon-btn ghost" data-action="toggle-dock" aria-pressed="false" aria-label="Chat panel" title="Chat panel (Ctrl+L)">${ICON.chat}</button>
         <a class="btn icon-btn ghost" href="#notifications" aria-label="Alerts" title="Alerts">${ICON.bell}<span class="dot-badge" id="bell-count" hidden></span></a>
@@ -654,14 +660,19 @@ const SHORTCUTS = [
   ['Ctrl Tab', 'Next tab'],
   ['Ctrl Shift Tab', 'Previous tab'],
   ['Alt 1 to 9', 'Go to tab 1 to 9'],
+  ['Alt ← or Alt →', 'Go back or forward to a page you were on'],
   ['Ctrl W', 'Close this tab'],
   ['Ctrl Shift T', 'Open the last closed tab again'],
+  ['Enter', 'Send a chat message (Shift Enter starts a new line)'],
+  ['Ctrl Enter', 'Send a follow-up, or save a note, on a task'],
+  ['↑ or ↓', 'In the command bar: what you asked before'],
+  ['← or →', 'Move along a row of filters, or change a panel’s width from its edge'],
   ['Esc', 'Close a panel or the palette'],
   ['?', 'Show these shortcuts'],
 ];
 function openShortcuts() {
   const keys = (k) => k.split(' or ').map((alt) => alt.split(' ').map((x) => (x === 'to' ? '<span class="faint">to</span>' : `<kbd>${esc(x)}</kbd>`)).join(' ')).join(' <span class="faint">or</span> ');
-  openPanel('Keyboard shortcuts', `<dl class="shortcuts">${SHORTCUTS.map(([k, what]) => `<dt>${keys(k)}</dt><dd>${esc(what)}</dd>`).join('')}</dl>`, { center: true });
+  openPanel('Keyboard shortcuts', `<dl class="shortcuts">${SHORTCUTS.map(([k, what]) => `<dt>${keys(k)}</dt><dd>${esc(what)}</dd>`).join('')}</dl><p class="faint small">While you type in a box, keys do what they usually do there. Only the ones with Ctrl or Alt also work then, apart from Alt with an arrow.</p>`, { center: true });
 }
 
 /** How a tool's recent syncs went: "19 of the last 20 worked · usually 1.4 s · last failed 1d ago". */
@@ -703,6 +714,7 @@ function updateExplorer() {
   ];
   const paused = d.automations_paused && (d.automations ?? []).some((a) => a.enabled && a.next_run_at);
   setFrame(next, items.length || paused ? `${items.join('')}${paused ? `<a class="wb-item" href="#automations" title="Nothing runs on a schedule until you resume them">${ICON.pause}<span class="wb-item-name">Automations paused</span></a>` : ''}` : '<div class="wb-empty">Nothing scheduled</div>');
+  updateRecent();
   const setN = (id, n) => {
     const e = $(id);
     if (e && e.textContent !== (n ? String(n) : '')) e.textContent = n ? String(n) : '';
@@ -711,6 +723,15 @@ function updateExplorer() {
   // How many there are, not how many are listed here.
   setN('#sec-n-running', d.stats.running);
   setN('#sec-n-next', reminders.length + d.upcoming.length + autos.length);
+}
+
+/** The explorer's Viewed last: hidden until there's something in it. */
+function updateRecent() {
+  const box = $('#sec-recent');
+  if (!box) return;
+  const html = shell.recentHtml(6);
+  box.hidden = !html;
+  setFrame($('#nav-recent'), html);
 }
 
 /** The status bar: which AI answers, connections, live work, the next automation, and the app's version. */
@@ -805,6 +826,7 @@ function updateChrome() {
     setFrame(up, d?.update?.available ? `${ICON.download}<span>Update to ${esc(d.update.latest)}</span>` : '');
   }
   updateTabs();
+  shell.updateWays();
   updateExplorer();
   updateStatus();
   navTools();
@@ -856,7 +878,7 @@ function schedulePoll() {
 function focusSpot(root) {
   const a = document.activeElement;
   if (!a || a === document.body || !root.contains(a)) return null;
-  const sel = a.id ? `#${CSS.escape(a.id)}` : ['data-action', 'data-id', 'data-value', 'data-reason', 'data-turn', 'data-filter', 'data-setting', 'data-tab', 'name', 'href']
+  const sel = a.id ? `#${CSS.escape(a.id)}` : ['data-action', 'data-id', 'data-key', 'data-value', 'data-reason', 'data-turn', 'data-filter', 'data-setting', 'data-tab', 'name', 'href']
     .filter((n) => a.hasAttribute(n)).map((n) => `[${n}="${CSS.escape(a.getAttribute(n))}"]`).join('');
   if (!sel) return null;
   const full = a.id ? sel : `${a.tagName.toLowerCase()}${sel}`;
@@ -1297,7 +1319,7 @@ function chatItem(it, i) {
     const icon = it.pending ? '<span class="spin"></span>' : it.ok ? ICON.check : ICON.x;
     return `<div class="act ${it.pending ? '' : it.ok ? 'ok' : 'err'}">${icon}<span>${esc(it.label)}${it.error ? ` · ${esc(it.error)}` : ''}</span></div>`;
   }
-  return `<div class="chat-note ${it.role === 'error' ? 'err' : ''}">${esc(it.text)}</div>`;
+  return `<div class="chat-note ${it.role === 'error' ? 'err' : ''}">${esc(it.text)}${it.role === 'error' ? shell.copyButton(it.text, 'Copy error') : ''}</div>`;
 }
 
 function renderMsgs() {
@@ -1651,7 +1673,7 @@ const VIEWS = {
           <li><b>Use it here</b><span>Its usage and sessions appear on this page, and the assistant can run through it.</span></li>
         </ol>
         ${waiting ? `<div class="callout info waiting"><span class="spin"></span>${waiting === 'install' ? 'Waiting for the install to finish. This page updates when it’s done.' : 'Waiting for you to finish signing in. This page updates when you’re signed in.'}</div>` : ''}
-        ${t.last_error ? `<div class="callout err">${esc(t.last_error)}</div>` : ''}
+        ${t.last_error ? `<div class="callout err">${esc(t.last_error)}${shell.copyButton(t.last_error, 'Copy error')}</div>` : ''}
       </section>` : '';
 
     const capRows = Object.entries(t.capabilities).map(([k, v]) => `<tr><td><b>${CAP_NAME[k]}</b><div class="faint small">${esc(k === 'limits' && v === 'manual' ? 'The monthly budget you set below' : CAP_LONG[v])}</div></td><td>${pill(v === 'none' ? 's-queued' : v === 'api' || v === 'local' ? 's-ok' : 's-info', capShort(k, v))}</td></tr>`).join('');
@@ -1670,7 +1692,7 @@ const VIEWS = {
         const have = d.tools.find((x) => x.adapter === t.replaced_by.id);
         return `<div class="callout info upgrade">${ICON.signin}<span class="grow">${esc(t.notes[0] ?? '')} This entry is tracked by hand.</span>${have ? `<a class="btn small primary" href="#tool-${have.id}">Open ${esc(have.name)}</a>` : `<button class="btn small primary" data-action="connect-local" data-id="${esc(t.replaced_by.id)}">Connect ${esc(t.replaced_by.name)}</button>`}</div>`;
       })() : ''}
-      ${t.last_error && !setup ? `<div class="callout err">${esc(t.last_error)}</div>` : ''}
+      ${t.last_error && !setup ? `<div class="callout err">${esc(t.last_error)}${shell.copyButton(t.last_error, 'Copy error')}</div>` : ''}
       ${t.status === 'pending' ? '<div class="callout info">The first check hasn’t finished yet.</div>' : ''}
       ${setup}
 
@@ -2388,6 +2410,63 @@ function projectListHtml() {
     ${open ? group(gone) : ''}</div>`;
 }
 
+/** Reads the projects, once at a time. The demo has its own. */
+function loadProjects() {
+  const demo = Boolean(S.data?.demo);
+  if (S.projectsLoading?.demo === demo) return S.projectsLoading.read;
+  const read = api(demo ? '/api/demo/projects' : '/api/projects').then((r) => {
+    if (demo !== Boolean(S.data?.demo) || !S.user) return;
+    S.projects = { ...r, demo };
+    S.projectsAt = Date.now();
+  }).finally(() => {
+    if (S.projectsLoading?.read === read) S.projectsLoading = null;
+  });
+  S.projectsLoading = { demo, read };
+  return read;
+}
+
+function sawProject(key) {
+  const p = S.projects?.projects.find((x) => x.key === key);
+  if (!p?.folder || S.projects.demo) return;
+  shell.recent.seen({ kind: 'project', id: p.key, name: p.name });
+  updateRecent();
+}
+
+/** Opens Projects at one of them, open. */
+function openProject(key) {
+  S.projectWanted = key;
+  S.projectQuery = '';
+  if (!S.projects?.projects.some((p) => p.key === key)) S.projectsAt = 0; // it may be newer than the list here
+  closeModal();
+  if (S.page === 'projects') renderPage();
+  else location.hash = '#projects';
+}
+/** `sure`: the list was read just now, so a project that isn't in it is gone. */
+function showWantedProject({ sure = false } = {}) {
+  const key = S.projectWanted;
+  if (key == null || !S.projects || S.projects.demo !== Boolean(S.data?.demo) || !$('#project-list')) return;
+  const p = S.projects.projects.find((x) => x.key === key);
+  if (!p && !sure) return;
+  S.projectWanted = null;
+  if (!p) {
+    shell.recent.forget('project', key);
+    updateRecent();
+    return toast('That project isn’t listed any more.', true);
+  }
+  S.projectOpen ??= new Set(firstProjectKey() ? [firstProjectKey()] : []);
+  S.projectOpen.add(key);
+  writeStore('acc-proj-open', JSON.stringify([...S.projectOpen].slice(-50)));
+  if (isGoneProject(p)) S.projectsGoneOpen = true;
+  $('#project-list').innerHTML = projectListHtml();
+  sawProject(key);
+  // After the page has been scrolled to its top.
+  setTimeout(() => {
+    const head = document.querySelector(`.proj-head[data-key="${CSS.escape(key)}"]`);
+    head?.scrollIntoView({ block: 'start' });
+    head?.focus({ preventScroll: true });
+  });
+}
+
 const isGoneProject = (p) => Boolean(p.folder) && !p.exists;
 /** The project open at first: the most recently active one whose folder still exists. */
 const firstProjectKey = () => (S.projects?.projects ?? []).find((p) => !isGoneProject(p))?.key ?? null;
@@ -2414,7 +2493,7 @@ function projectCard(p, searching) {
       ${standing.projectNote(p)}
       <div class="rows">${p.items.map(projectItem).join('')}</div>
       ${p.more ? `<p class="faint small">${plural(p.more, 'older session')} not shown.</p>` : ''}
-      <div class="form-actions">${standing.projectButtons(p)}${projectSettings.projectButtons(p)}${budgets.projectButtons(p)}${sending.projectButtons(p)}${p.open_task_id && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="open-task-folder" data-id="${p.open_task_id}">${ICON.folder}Open folder</button>` : ''}</div>
+      <div class="form-actions">${standing.projectButtons(p)}${projectSettings.projectButtons(p)}${budgets.projectButtons(p)}${sending.projectButtons(p)}${p.folder && p.exists && S.data.desktop_app && !S.data.demo ? `<button class="btn small" data-action="project-open-folder" data-folder="${esc(p.folder)}">${ICON.folder}Open folder</button>` : ''}</div>
     </div>` : ''}
   </div>`;
 }
@@ -2948,10 +3027,32 @@ function paletteItems() {
   for (const t of d?.tools ?? []) if (t.kind !== 'builtin') items.push({ kind: 'tool', label: t.name, hint: `${t.vendor} · ${toolStatus(t).label}`, icon: logo(t, 'xs'), run: () => (location.hash = `#tool-${t.id}`) });
   for (const t of (d?.tasks ?? []).filter((x) => x.kind !== 'session').sort((x, y) => Boolean(y.pinned) - Boolean(x.pinned)).slice(0, 40)) items.push({ kind: 'task', label: t.name, hint: `${t.pinned ? 'Pinned · ' : ''}Task · ${taskStatus(t).label}`, icon: ICON.tasks, run: () => openTask(t.id) });
   const real = d && !d.demo;
+  const inState = new Set((d?.tasks ?? []).map((t) => t.id));
+  for (const x of shell.recentItems()) items.push({ kind: 'recent', again: x.kind === 'project' || inState.has(x.id), label: x.name, hint: x.kind === 'task' ? 'Viewed last · Task' : 'Viewed last · Project', icon: x.kind === 'task' ? ICON.tasks : ICON.folder, run: () => shell.openRecent(x) });
+  // Projects: the page's list once it has loaded, else read for the palette.
+  if (real && S.projects?.demo === false) {
+    for (const p of S.projects.projects.filter((x) => x.folder).slice(0, 60)) items.push({ kind: 'project', label: p.name, hint: `Project · ${p.folder}`, icon: ICON.folder, run: () => openProject(p.key) });
+  } else if (real) loadProjects().then(() => {
+    if (!S.pal) return;
+    S.pal.items = paletteItems();
+    renderPalette();
+  }).catch(() => {});
   if (real && d.engine) {
     cmd('Open the chat panel', () => toggleDock(true), { icon: ICON.chat, keys: 'Ctrl L' });
+    cmd('New chat', async () => {
+      if (S.chat.streaming) return toast('A reply is still being written. Stop it first, or wait for it.', true);
+      if (!chatOnScreen()) toggleDock(true);
+      ACTIONS['new-chat']();
+    }, { icon: ICON.plus });
     cmd('New assistant task', () => openNewTask(), { icon: ICON.spark });
     cmd('New AI team task', () => openTeamTask(), { icon: ICON.team });
+    if (d.engines.filter((x) => x.ready).length > 1) cmd('Ask all your AIs the same thing', () => {
+      S.heroMode = 'compare';
+      writeStore('acc-hero-mode', S.heroMode);
+      if (S.page === 'dashboard') renderPage();
+      else location.hash = '#dashboard';
+      setTimeout(() => $('.command-input')?.focus(), 60);
+    }, { icon: ICON.team, hint: 'Ask all' });
     // Saved prompts and other automations run from here; conversations open from here.
     for (const a of d.automations ?? []) cmd(`Run: ${a.name}`, () => ACTIONS['run-automation']({ dataset: { id: a.id } }), { icon: ICON.repeat, hint: a.manual ? 'Saved prompt' : 'Automation' });
     // Conversations: the chat's list once it has loaded, else a copy fetched for the palette (the chat loads its own).
@@ -2982,7 +3083,29 @@ function paletteItems() {
     else location.hash = '#notifications';
   }, { icon: ICON.bell, hint: 'Alerts' });
   if (real && (d.automations ?? []).some((a) => !a.manual)) cmd(d.automations_paused ? 'Resume automations' : 'Pause all automations', () => ACTIONS['pause-automations']({}), { icon: d.automations_paused ? ICON.play : ICON.pause });
-  if (real) cmd('Connect a tool', () => openAddTool(), { icon: ICON.plus });
+  if (real) {
+    cmd('Connect a tool', () => openAddTool(), { icon: ICON.plus });
+    cmd('Add a limit', () => ACTIONS['limit-new']({ dataset: {} }), { icon: ICON.shield, hint: 'What your AIs may use' });
+    cmd('Check every AI connection', async () => {
+      location.hash = '#diagnostics';
+      await diagnostics.read({ force: true });
+      return ACTIONS['diag-all']();
+    }, { icon: ICON.pulse, hint: 'Diagnostics' });
+    cmd('Copy diagnostics for support', async () => {
+      await diagnostics.read({ force: true });
+      return ACTIONS['diag-copy']();
+    }, { icon: ICON.copy, hint: 'Diagnostics' });
+    cmd('Back up now on this computer', () => ACTIONS['lb-create']({ disabled: false, isConnected: false }), { icon: ICON.shield, hint: 'Backup' });
+    if (d.desktop_app) cmd('Open the app’s data folder', () => ACTIONS['open-data-folder'](), { icon: ICON.folder });
+  }
+  cmd('Go back', () => shell.go('back'), { icon: ICON.back, keys: 'Alt ←' });
+  cmd('Go forward', () => shell.go('forward'), { icon: ICON.forward, keys: 'Alt →' });
+  cmd('Usual width for the explorer and the chat panel', () => shell.resetWidths(), { icon: ICON.grid, hint: 'Window' });
+  if (shell.recentItems().length) cmd('Forget what I viewed last', () => {
+    shell.recent.clear();
+    updateRecent();
+    toast('Forgotten');
+  }, { icon: ICON.trash, hint: 'Window' });
   cmd('Refresh', () => load({ force: true }), { icon: ICON.refresh });
   cmd('Theme: dark', () => setTheme('dark'), { icon: ICON.sun });
   cmd('Theme: light', () => setTheme('light'), { icon: ICON.sun });
@@ -3063,11 +3186,11 @@ function paletteResults() {
   const cmdOnly = raw.startsWith('>');
   const q = (cmdOnly ? raw.slice(1) : raw).trim().toLowerCase();
   let list = S.pal.items.filter((it) => (cmdOnly ? it.kind === 'cmd' : true));
-  if (!q && !cmdOnly) list = [...list.filter((it) => it.kind === 'page'), ...list.filter((it) => it.kind === 'cmd')];
+  if (!q && !cmdOnly) list = [...list.filter((it) => it.kind === 'recent').slice(0, 5), ...list.filter((it) => it.kind === 'page'), ...list.filter((it) => it.kind === 'cmd')];
   // Only what matches, best first; on a tie, pages before tools before the rest.
   // With ai: or status: and the like, only what the server finds: names here would match the letters.
   const operators = !cmdOnly && /(?:^|\s)(?:tag|ai|status|folder|file|is|before|after):\S/i.test(raw);
-  const named = (operators ? [] : list)
+  const named = (operators ? [] : list.filter((it) => !q || it.kind !== 'recent' || !it.again)) // those are listed as themselves too
     .map((it) => ({ it, match: matchScore(it.label, q) }))
     .filter((x) => x.match > 0)
     .map((x) => ({ ...x, score: x.match + (x.it.kind === 'page' ? 2 : x.it.kind === 'tool' ? 1 : 0) }))
@@ -3290,6 +3413,9 @@ function renderDock() {
   const el = $('#dock');
   if (!el) return;
   const show = dockShown();
+  // Keep what you were typing, and where you were typing it, across a redraw and while the panel is closed.
+  const ta = $('#dock #chat-input');
+  if (ta && (ta.value || !show)) S.chat.draft = ta.value;
   el.hidden = !show;
   document.body.classList.toggle('dock-open', show);
   $('[data-action="toggle-dock"]')?.setAttribute('aria-pressed', String(Boolean(S.dock)));
@@ -3297,11 +3423,8 @@ function renderDock() {
     el.innerHTML = '';
     return;
   }
-  // Keep what you were typing, and where you were typing it, across a redraw.
-  const ta = $('#dock #chat-input');
-  if (ta?.value) S.chat.draft = ta.value;
   const refocus = document.activeElement === ta || (S.dockFocusUntil ?? 0) > Date.now();
-  el.innerHTML = `<div class="dock-head"><span class="dock-title">${ICON.chat}Chat</span><span class="faint small">Ctrl+L</span>
+  el.innerHTML = `${shell.edge('dock')}<div class="dock-head"><span class="dock-title">${ICON.chat}Chat</span><span class="faint small">Ctrl+L</span>
       <a class="btn icon-btn ghost" href="#assistant" title="Open as a page" aria-label="Open the chat as a page">${ICON.external}</a>
       <button class="btn icon-btn ghost" data-action="toggle-dock" aria-label="Close the chat panel" title="Close (Ctrl+L)">${ICON.close}</button></div>
     <div class="dock-body">${chatBody(S.data, { docked: true })}</div>`;
@@ -3738,17 +3861,13 @@ const AFTER = {
     loadCloudSync();
   },
   projects() {
-    const demo = Boolean(S.data?.demo);
-    if (S.projectsLoading || (S.projects && S.projects.demo === demo && Date.now() - S.projectsAt < 30_000)) return;
-    S.projectsLoading = true;
-    api(demo ? '/api/demo/projects' : '/api/projects')
-      .then((r) => {
-        S.projects = { ...r, demo };
-        S.projectsAt = Date.now();
-        if (S.page === 'projects') renderPage({ soft: true });
-      })
-      .catch((err) => toast(err.message, true))
-      .finally(() => (S.projectsLoading = false));
+    showWantedProject();
+    if (S.projects?.demo === Boolean(S.data?.demo) && Date.now() - S.projectsAt < 30_000) return;
+    loadProjects().then(() => {
+      if (S.page !== 'projects') return;
+      renderPage({ soft: true });
+      showWantedProject({ sure: true });
+    }).catch((err) => toast(err.message, true));
   },
   security() {
     if (S.data?.demo || S.secLoading || (S.sec && Date.now() - S.secAt < 20_000)) return;
@@ -3909,7 +4028,10 @@ function openPanel(title, body, { center = false, wide = false, focus = true } =
   if (!focus && open) return void (kept ? giveBackFocus(null, kept) : null);
   // The first control you can use, or the dialog itself when it has none (or puts the cursor somewhere itself).
   const first = focus && [...document.querySelectorAll('#modal-root .panel-body :is(input, button)')].find((el) => !el.disabled && el.type !== 'hidden' && el.offsetParent);
-  (first || $('#modal-root .panel')).focus({ preventScroll: !first });
+  // Only text, and more than fits: the arrow keys scroll it.
+  const text = $('#modal-root .panel-body');
+  if (!first && text.scrollHeight > text.clientHeight + 1) text.tabIndex = 0;
+  (first || (text.tabIndex === 0 ? text : $('#modal-root .panel'))).focus({ preventScroll: !first });
 }
 /** Puts focus back where it was before a dialog, on the same control if it was drawn again, else on the page. */
 function giveBackFocus(back, spot) {
@@ -3984,11 +4106,17 @@ async function openTask(id, { refresh = false } = {}) {
   try {
     t = await TASKS.find(id);
   } catch (err) {
+    if (err.status === 404) shell.recent.forget('task', Number(id));
+    updateRecent();
     if (!refresh) toast(err.message, true);
     return;
   }
   // You've opened something else meanwhile, or closed the panel this would have redrawn.
   if (!t || turn !== openTurn || (refresh && S.openTask?.id !== t.id)) return;
+  if (!refresh && !S.data.demo) {
+    shell.recent.seen({ kind: 'task', id: t.id, name: t.name });
+    updateRecent();
+  }
   const scroll = refresh ? $('#modal-root .panel-body')?.scrollTop ?? 0 : 0;
   const open = [...document.querySelectorAll('#modal-root .tl-out details[open]')].map((el) => el.closest('.tl-out').id);
   const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : '');
@@ -4033,7 +4161,7 @@ async function openTask(id, { refresh = false } = {}) {
     <div class="pill-row">${pill(st.pill, st.label)}${session ? '<span class="tag">Session</span>' : ''}${mine ? `<span class="tag accent">Run by ${esc(t.runner_label)}</span>` : ''}
       ${S.data.demo ? '' : `<button type="button" class="btn small ghost pin-btn" data-action="task-pin" data-id="${t.id}" aria-pressed="${Boolean(t.pinned)}" title="${t.pinned ? 'Pinned: listed first on Tasks and kept by the clean-up in Privacy & data' : 'Pin: list it first on Tasks and keep it'}">${ICON.pin}${t.pinned ? 'Pinned' : 'Pin'}</button><button type="button" class="btn small ghost" data-action="task-report" data-id="${t.id}" title="Save everything about this task as a Markdown file">${ICON.download}Save report</button>`}
       ${t.follows ? `<span class="faint small">Follows up on ${S.data.demo && !taskOf(t.follows.id) ? `“${esc(t.follows.name)}”` : `<button class="link" data-action="open-task" data-id="${t.follows.id}">${esc(t.follows.name)}</button>`}</span>` : ''}</div>
-    ${endNote(t, { esc })}${recover}
+    ${endNote(t, { esc, copy: shell.copyButton })}${recover}
     ${t.step && t.status === 'running' ? `<p class="now-step"><span class="faint">Now:</span> ${esc(t.step)}</p>` : ''}
     ${t.step && t.status === 'queued' ? `<p class="now-step faint">${esc(t.step)}</p>` : ''}
     ${t.progress != null && t.status !== 'completed' ? `<div class="meter flat"><div class="meter-top"><span class="muted">Progress</span><b>${Math.round(t.progress)}%</b></div>${bar(t.progress, t.stalled ? 'err' : 'info')}</div>` : ''}
@@ -4087,8 +4215,8 @@ async function openTask(id, { refresh = false } = {}) {
       // A check step's output is what the command printed, shown as it is; an AI's is Markdown.
       if (box && s.output) {
         box.innerHTML = s.role === 'check'
-          ? `<details><summary>What the check printed</summary><pre class="code check-out">${esc(s.output)}</pre></details>`
-          : `<details><summary>What ${esc(s.engine_label)} wrote</summary><div class="md tl-md">${md(s.output)}</div></details>${rateHere}`;
+          ? `<details><summary>What the check printed</summary><pre class="code check-out">${esc(s.output)}</pre>${shell.copyButton(s.output)}</details>`
+          : `<details><summary>What ${esc(s.engine_label)} wrote</summary><div class="md tl-md">${md(s.output)}</div>${shell.copyButton(s.output)}</details>${rateHere}`;
       } else if (box && rateHere) box.innerHTML = rateHere;
     }
     const box = $('#task-detail');
@@ -4476,8 +4604,8 @@ async function openCompare(a, b) {
     const facts = [t.runner_label ?? t.tool_name, t.finished_at ? rel(t.finished_at) : null, took(t)].filter(Boolean).join(' · ');
     return `<section class="cmp-col min0"><div class="cmp-head"><button class="link" data-action="open-task" data-id="${t.id}"><b>${esc(t.name)}</b></button>${pill(st.pill, st.label)}</div>
       <p class="faint small">${esc(facts)}</p>
-      ${t.error ? `<div class="callout err small">${esc(t.error)}</div>` : ''}
-      ${d?.result ? `<div class="result md cmp-body">${md(d.result)}</div>` : `<p class="faint small">${t.kind === 'session' ? 'A session has no saved result; open it in its app.' : 'No result saved on this task.'}</p>`}</section>`;
+      ${t.error ? `<div class="callout err small">${esc(t.error)}${shell.copyButton(t.error, 'Copy error')}</div>` : ''}
+      ${d?.result ? `<div class="result md cmp-body">${md(d.result)}</div>${shell.copyButton(d.result, 'Copy result')}` : `<p class="faint small">${t.kind === 'session' ? 'A session has no saved result; open it in its app.' : 'No result saved on this task.'}</p>`}</section>`;
   };
   S.compareSaved = { a, b, da, db };
   openPanel('Compare results', `<div class="cmp">${col(a, da)}${col(b, db)}</div><div class="form-actions cmp-actions"><button type="button" class="btn small ghost" data-action="compare-save">${ICON.download}Save as Markdown</button></div>`, { wide: true });
@@ -4616,7 +4744,7 @@ function teamTimeline(t) {
         <span class="tl-dot">${st.icon ? ICON[st.icon] : '<span class="spin"></span>'}</span>
         <div class="min0">
           <div class="tl-head">${s.role === 'check' ? `<span class="logo xs hue-brand">${ICON.check}</span>` : engineById(s.engine, s.engine_label)}<b>${esc(s.label)}</b><span class="faint">${esc(s.role === 'check' ? 'RunFex runs your command' : s.engine_label)}</span><span class="tl-meta ${s.verdict === 'changes' || s.verdict === 'fail' || s.status === 'waiting' ? 'warn-text' : ''}">${esc(verdict)}${esc(took)}${since}</span></div>
-          ${s.note ? `<div class="faint small">${esc(s.note)}</div>` : ''}${s.error ? `<div class="err-text small">${esc(s.error)}</div>` : ''}
+          ${s.note ? `<div class="faint small">${esc(s.note)}</div>` : ''}${s.error ? `<div class="err-text small">${esc(s.error)}${shell.copyButton(s.error, 'Copy error')}</div>` : ''}
           <div class="tl-out" id="tl-out-${esc(s.key)}"></div>
         </div></li>`;
     }).join('')}</ol></div>`;
@@ -5373,6 +5501,7 @@ const ACTIONS = {
         done++;
         S.selected.delete(t.id);
         TASKS.forget(t.id);
+        shell.recent.forget('task', t.id);
       } catch { /* counted below */ }
     }
     S.selDelete = false;
@@ -5528,7 +5657,10 @@ const ACTIONS = {
     const key = el.dataset.key;
     S.projectOpen ??= new Set(firstProjectKey() ? [firstProjectKey()] : []);
     if (S.projectOpen.has(key)) S.projectOpen.delete(key);
-    else S.projectOpen.add(key);
+    else {
+      S.projectOpen.add(key);
+      sawProject(key);
+    }
     writeStore('acc-proj-open', JSON.stringify([...S.projectOpen].slice(-50)));
     $('#project-list').innerHTML = projectListHtml();
   },
@@ -6230,6 +6362,7 @@ const ACTIONS = {
     await api(`/api/tasks/${el.dataset.id}`, { method: 'DELETE' });
     S.confirmTaskDelete = null;
     TASKS.forget(el.dataset.id);
+    shell.recent.forget('task', Number(el.dataset.id));
     closeModal();
     toast('Task deleted');
     await load({ force: true });
@@ -6386,7 +6519,10 @@ const ACTIONS = {
     const target = document.getElementById(el.dataset.target);
     try {
       await navigator.clipboard.writeText(target.textContent);
+      const was = el.textContent;
       el.textContent = 'Copied';
+      toast('Copied');
+      setTimeout(() => (el.textContent = was), 1500);
     } catch {
       const range = document.createRange();
       range.selectNodeContents(target);
@@ -6414,6 +6550,10 @@ const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, close
 Object.assign(ACTIONS, budgets.actions);
 Object.assign(FORMS, budgets.forms);
 
+// The window around the pages: Back and Forward, what you viewed last, panel widths, copying (features/shell.js).
+const shell = createShell({ S, esc, ICON, toast, readStore, writeStore, openTask, openProject });
+Object.assign(ACTIONS, shell.actions);
+
 // About RunFex, the policies and the open-source licenses (features/about.js).
 const about = createAbout({ S, esc, ICON, md, api, toast, openPanel });
 Object.assign(ACTIONS, about.actions);
@@ -6438,6 +6578,7 @@ Object.assign(FORMS, localBackups.forms);
 async function afterRestore(r) {
   localBackups.changed();
   TASKS.reset();
+  shell.recent.clear(); // ids now mean other tasks
   S.local = null;
   S.chat = { loaded: false, threads: [], thread: null, streaming: false, pending: null, draft: '' };
   toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
@@ -6483,12 +6624,15 @@ async function onClick(e) {
   if (!el || !ACTIONS[el.dataset.action]) return;
   // Links that also close a dialog keep their navigation.
   if (el.tagName === 'A' && el.dataset.action !== 'close') e.preventDefault();
+  // What the action redraws can take the button with it: focus then goes to the same button as it's drawn now.
+  const spot = el.contains(document.activeElement) ? focusSpot(document.body) : null;
   try {
     await ACTIONS[el.dataset.action](el, e);
   } catch (err) {
     toast(err.message, true);
     if (el.isConnected && el.disabled) el.disabled = false;
   }
+  if (spot && !el.isConnected && document.activeElement === document.body) (document.querySelectorAll(spot.sel)[spot.i] ?? $(spot.sel))?.focus({ preventScroll: true });
 }
 
 async function onChange(e) {
@@ -6714,7 +6858,9 @@ async function boot() {
   if (!wired) {
     wired = true;
     window.addEventListener('hashchange', () => {
-      if (S.page === 'tasks') S.tasksAt = $('#content')?.scrollTop ?? 0;
+      const left = $('#content')?.scrollTop ?? 0;
+      if (S.page === 'tasks') S.tasksAt = left;
+      (S.scrolled ??= {})[tabKey()] = left;
       Object.assign(S, routeFromHash());
       S.confirmRemove = null;
       S.confirmAuto = null;
@@ -6728,8 +6874,10 @@ async function boot() {
       closeModal();
       updateChrome();
       renderPage();
-      // Tasks opens where you left it; every other page at its top.
-      $('#content')?.scrollTo(0, S.page === 'tasks' ? S.tasksAt ?? 0 : 0);
+      // The link or button that was pressed may have gone with the page before: the keyboard goes on in the new one.
+      if (document.activeElement === document.body) $('#content')?.focus({ preventScroll: true });
+      // Tasks, and a page you go back to, open where you left them; every other page at its top.
+      $('#content')?.scrollTo(0, S.page === 'tasks' ? S.tasksAt ?? 0 : shell.returned() ? S.scrolled[tabKey()] ?? 0 : 0);
     });
     document.addEventListener('click', onClick);
     window.addEventListener('resize', fitTabs);
@@ -6748,6 +6896,7 @@ async function boot() {
     });
     document.addEventListener('submit', onSubmit);
     CHAT.listen();
+    shell.listen();
     document.addEventListener('change', onChange);
     // An open Snooze menu closes when you click elsewhere or press Escape.
     const closeSnooze = (keep) => document.querySelectorAll('details.snooze[open]').forEach((x) => x !== keep && x.removeAttribute('open'));
@@ -6799,27 +6948,14 @@ async function boot() {
       if (caps && e.getModifierState) caps.hidden = !e.getModifierState('CapsLock');
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Tab' && $('#modal-root .panel')) {
-        const items = [...$('#modal-root .panel').querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null);
-        if (items.length) {
-          const first = items[0];
-          const last = items[items.length - 1];
-          const at = document.activeElement;
-          const inside = $('#modal-root .panel').contains(at);
-          // Focus can also be on something that isn't in the list, such as a part you scroll: what's before and after it counts.
-          const beyond = (side) => !items.includes(at) && !items.some((el) => at.compareDocumentPosition(el) & side);
-          if (e.shiftKey && (at === first || !inside || beyond(Node.DOCUMENT_POSITION_PRECEDING))) {
-            e.preventDefault();
-            last.focus();
-            return;
-          }
-          if (!e.shiftKey && (at === last || !inside || beyond(Node.DOCUMENT_POSITION_FOLLOWING))) {
-            e.preventDefault();
-            first.focus();
-            return;
-          }
-        }
+      // A question asked on top of everything (features/disclosure.js) has the keyboard to itself. Escape closes it, not
+      // what's under it.
+      const question = $('dialog[open]');
+      if (question) {
+        if (e.key === 'Tab') keepTabIn(question, e);
+        return;
       }
+      if (e.key === 'Tab' && !e.ctrlKey && !S.pal && $('#modal-root .panel') && keepTabIn($('#modal-root .panel'), e)) return;
       if (e.target.id === 'chat-input' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         e.target.form.requestSubmit();
@@ -6906,6 +7042,12 @@ async function boot() {
       if (S.user && S.data && mod && e.shiftKey && !e.altKey && k === 't') {
         e.preventDefault();
         return reopenTab();
+      }
+      // Alt+Left and Alt+Right: back and forward. In a text box they stay what they are there.
+      if (S.user && S.data && e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName ?? '') && !e.target.isContentEditable) {
+        e.preventDefault();
+        return shell.go(e.key === 'ArrowLeft' ? 'back' : 'forward');
       }
       // Alt+1 to Alt+9: that tab.
       if (S.user && S.data && e.altKey && !mod && !e.shiftKey && /^[1-9]$/.test(e.key)) {

@@ -57,3 +57,9 @@ test('choosing a backup file works from the keyboard', () => {
   const box = app.match(/<input type="file"[^>]*backup-file[^>]*>/)[0];
   assert.doesNotMatch(box, / hidden/);
 });
+
+test('a question on top of a form has the keyboard to itself, so Escape keeps what you typed under it', () => {
+  const keys = app.slice(app.indexOf("document.addEventListener('keydown', (e) => {\n      // A question"));
+  assert.ok(keys.length > 1 && keys.indexOf("$('dialog[open]')") < keys.indexOf('closeModal()'));
+  assert.match(read('public/features/disclosure.js'), /if \(e\.key === 'Tab'\) keepTabIn\(box, e\)/);
+});

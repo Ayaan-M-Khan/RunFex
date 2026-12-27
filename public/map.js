@@ -713,6 +713,7 @@ export function mountMap(el, { data, stats, state, h }) {
       return layersBtn.focus();
     }
     if (e.target.closest('.map-card, .map-legend, .map-top, .map-controls') && !['Escape'].includes(e.key)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // the window's own keys, such as Alt+Left to go back
     const node = e.target.closest?.('.map-node');
     if (node && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();

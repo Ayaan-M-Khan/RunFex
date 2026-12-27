@@ -25,7 +25,7 @@ export function taskStatus(t) {
 export const reallyFailed = (t) => t.status === 'failed' && !t.outcome;
 
 /** In a task's panel: what happened to work that didn't finish, and what that means for its files. */
-export function endNote(t, { esc }) {
+export function endNote(t, { esc, copy = () => '' }) {
   if (t.stopping) return `<div class="callout info">Asked to stop. It says Cancelled once ${esc(t.team ? 'the AI at work' : t.runner_label ?? 'the AI')} has actually stopped.</div>`;
   if (!t.error) return '';
   const folder = t.folder && t.access !== 'read' && !t.isolation; // apart from your folder, nothing there can have changed
@@ -40,7 +40,7 @@ export function endNote(t, { esc }) {
       : t.changes ? '' : ' It may already have changed files in its folder, and RunFex couldn’t list them. Check the folder before running it again.';
     return `<div class="callout warn">${esc(t.error)}${files} RunFex never runs interrupted work again by itself.</div>`;
   }
-  return `<div class="callout err">${esc(t.error)}</div>`;
+  return `<div class="callout err">${esc(t.error)}${copy(t.error, 'Copy error')}</div>`;
 }
 
 /**

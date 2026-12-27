@@ -53,6 +53,6 @@ Use the variables, never raw colors. The exception is a chart palette that is ch
 9. **`--mono` is for machine text:** code, command output, tool actions and file paths. Nothing you type in the composer.
 10. **Both themes, keyboard and contrast.** Check every change in dark and light. Text meets 4.5:1. Focus stays visible. `node scripts/check-accessibility.mjs` measures both on every page; it needs Playwright. On a tinted or raised fill (`--accent-dim`, `--surface-2` in a dialog) small text is `--text-2`, because `--text-3` doesn’t reach 4.5:1 there.
     Color never carries a status alone: say it, or give it a shape too (see `.nav-dot`).
-11. **One quiet frame.** Tabs, search and the chat button share one 40 px row. The page is a single `--canvas` sheet inside `--bg`, so don't add a second bar, a breadcrumb or a frame border. Tabs shrink, then show only their icon, before they would scroll.
+11. **One quiet frame.** Tabs, Back and Forward, search and the chat button share one 40 px row. The page is a single `--canvas` sheet inside `--bg`, so don't add a second bar, a breadcrumb or a frame border. Tabs shrink, then show only their icon, before they would scroll.
 12. **No boxes inside boxes.** Group things in one card and split them with `--border-sub` rows. A greeting, a page title or an intro sits straight on the canvas.
 13. **Color a figure only when it needs you.** A tool with 19 of 20 syncs working is fine; `syncRecordTone()` decides when a sync record turns `--warn`.
