@@ -1,4 +1,3 @@
-import { mountMap, mapListHtml } from './map.js';
 import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mountPreview, previewBlock, readBlanks, readSchedule, runBlanksForm, syncScheduleFields } from './features/automations.js';
 import { createMonths } from './features/months.js';
 import { createStatistics } from './features/statistics.js';
@@ -32,7 +31,7 @@ import { EYE, GOOGLE_G, ICON, svg } from './core/icons.js';
 import { readStore, writeStore } from './core/store.js';
 import { PAGES } from './core/pages.js';
 import { md } from './core/markdown.js';
-import { engineById, engineLogo, HUE, logo, MONO, monogram } from './core/logos.js';
+import { engineById, engineLogo, logo } from './core/logos.js';
 import {
   accountLine, accountWho, bar, barCls, CAP_LONG, CAP_NAME, CAP_SHORT, capShort, dailyTotal, emptyBlock, ETA_BASIS, etaInfo,
   KIND_LABEL, limitMeters, pill, SEVERITY_ICON, syncRecordHtml, syncRecordText, syncRecordTone, tile, toolStatus,
@@ -44,6 +43,7 @@ import { createTaskList, TASK_FILTERS } from './features/task-list.js';
 import { chartBase, createCharts, palette } from './features/charts.js';
 import { createPrompts } from './features/prompts.js';
 import { createDialogs } from './features/dialogs.js';
+import { createMapPage } from './features/map-page.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -1495,13 +1495,6 @@ const VIEWS = {
 
   notifications: () => alertsPage.page(),
 
-  map() {
-    return `<div class="page-head"><div><h2>Map</h2><p>Your AI tools by company, and the routes your requests take.</p></div>
-        <div class="form-actions" id="map-add" hidden><button class="btn" data-action="add-tool">${ICON.plus}Connect a tool</button></div></div>
-      <div class="map" id="map" tabindex="0" aria-label="AI map. Arrow keys move it, plus and minus zoom, 0 shows everything, Tab moves between places."></div>
-      <details class="map-list card" hidden><summary>${ICON.tasks}<span>Every place as a list</span></summary><div id="map-list"></div></details>`;
-  },
-
   security() {
     const d = S.data;
     const x = S.sec;
@@ -2790,49 +2783,6 @@ async function loadSecurity({ render = true } = {}) {
   }
 }
 
-// ── Map ──────────────────────────────────────────────────────────────────
-const MAP_HELPERS = {
-  esc,
-  ICON,
-  fmtNum,
-  rel,
-  logo,
-  limitMeters,
-  accountLine,
-  toolStatus,
-  hueOf: (vendor) => HUE[vendor] ?? 'slate',
-  mono: (t) => (t.kind === 'builtin' ? 'An' : MONO[t.adapter] ?? monogram(t.adapter_name ?? t.name)),
-  kindLabel: (t) => KIND_LABEL[t.kind] ?? '',
-  remember: writeStore,
-};
-S.map = { view: null, sel: null, layers: null, legend: readStore('acc-map-legend') === '1' };
-const mapStats = () => (S.stats && S.stats.demo === S.demo ? S.stats : null);
-
-function mountTheMap() {
-  const el = $('#map');
-  if (!el) return;
-  // A different data set (demo on or off) starts from a fresh view.
-  if (S.map.demo !== S.demo) S.map = { view: null, sel: null, layers: S.map.layers, legend: S.map.legend, demo: S.demo };
-  S.mapInst = mountMap(el, { data: S.data, stats: mapStats(), state: S.map, h: MAP_HELPERS });
-  mapExtras();
-}
-
-/** What sits around the map. An empty map has its own Connect button and nothing to list. */
-function mapExtras() {
-  const list = $('#map-list');
-  if (!list) return;
-  const model = S.mapInst.model();
-  list.innerHTML = mapListHtml(model, MAP_HELPERS);
-  list.parentElement.hidden = !model.nodes.length;
-  $('#map-add').hidden = !model.nodes.length;
-}
-
-function refreshMap() {
-  if (!S.mapInst || !$('#map')) return;
-  S.mapInst.update(S.data, mapStats());
-  mapExtras();
-}
-
 // ── Automations ──────────────────────────────────────────────────────────
 const MODE_LABEL = { task: 'Assistant task', team: 'AI team', compare: 'Ask all' };
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -3087,22 +3037,6 @@ const AFTER = {
   security() {
     if (S.data?.demo || S.secLoading || (S.sec && Date.now() - S.secAt < 20_000)) return;
     loadSecurity();
-  },
-  map() {
-    mountTheMap();
-    const fresh = S.stats && S.stats.demo === S.demo && Date.now() - S.statsAt < 60_000;
-    if (fresh || S.statsLoading) return;
-    S.statsLoading = true;
-    api(S.demo ? '/api/demo/stats' : '/api/stats')
-      .then((r) => {
-        S.stats = { ...r, demo: S.demo };
-        S.statsAt = Date.now();
-        if (S.page === 'map') refreshMap();
-      })
-      .catch(() => {
-        /* the map still works without routing counts */
-      })
-      .finally(() => (S.statsLoading = false));
   },
   privacy() {
     const fresh = S.privacyInfo && Date.now() - S.privacyAt < 30_000;
@@ -5442,8 +5376,11 @@ const askedBefore = createPrompts({ S });
 const { rememberPrompt, stepPrompt } = askedBefore;
 // Dialogs: one at a time, over the page (features/dialogs.js).
 const dialogs = createDialogs({ S, renderPage, changes, reviews, TASKS });
-Object.assign(VIEWS, taskList.views);
-Object.assign(AFTER, taskList.after);
+// The Map page (features/map-page.js).
+const mapPage = createMapPage({ S, api });
+const { refreshMap } = mapPage;
+Object.assign(VIEWS, taskList.views, mapPage.views);
+Object.assign(AFTER, taskList.after, mapPage.after);
 Object.assign(ACTIONS,
   routing.actions, CHAT.actions, months.actions, statistics.actions, diagnostics.actions, standing.actions,
   projectSettings.actions, sending.actions, budgets.actions, shell.actions, alertsPage.actions, home.actions, about.actions,
