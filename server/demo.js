@@ -365,7 +365,7 @@ export function demoState(now = new Date()) {
     generated_at: now.toISOString(),
     stats: {
       connected: tools.length, active: tools.filter((t) => t.active).length, needs_attention: 1,
-      running: 5, queued: 1, scheduled: 2, completed_today: 2, failed_today: 1, sessions_running: 1,
+      running: 5, queued: 1, scheduled: 2, completed_today: 2, failed_today: 1, sessions_running: 1, to_rate: 0, to_rate_recent: 0, not_good: 0,
       cost_today: sum('cost_today'), cost_mtd: sum('cost_mtd'), tokens_today: sum('tokens_today'), tokens_mtd: sum('tokens_mtd'),
       requests_mtd: sum('requests_mtd'), tools_reporting_cost: 4, ceiling_usd: 300,
     },

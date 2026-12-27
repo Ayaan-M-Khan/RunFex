@@ -261,19 +261,39 @@ export function listHistory(query = {}, { notIn = [] } = {}) {
 
 // Whether a finished AI team task has a part you can rate, by task and when it finished: its steps don't change after.
 const canRate = new Map();
-function teamsToRate() {
+function teamsToRate(since) {
   const now = new Map();
   let n = 0;
+  let recent = 0;
   for (const t of db.prepare(`SELECT id, finished_at FROM tasks t WHERE t.runner = 'team' AND ${GROUPS.torate}`).all()) {
     const key = `${t.id} ${t.finished_at}`;
     const can = canRate.get(key) ?? rateable(db.prepare('SELECT * FROM tasks WHERE id = ?').get(t.id)).length > 0;
     now.set(key, can);
-    if (can) n++;
+    if (!can) continue;
+    n++;
+    if (t.finished_at >= since) recent++;
   }
   canRate.clear();
   for (const [k, v] of now) canRate.set(k, v);
-  return n;
+  return { n, recent };
 }
+
+let toRate = { key: null, value: null };
+/**
+ * Everything finished here that waits for your rating: { all, recent }, the second from the last 14 days, as Overview
+ * asks about. Counted again only when something was written since (total_changes) or a minute has gone by.
+ */
+export function toRateCounts(now = new Date()) {
+  const key = `${db.prepare('SELECT total_changes() AS n').get().n} ${Math.floor(now.getTime() / 60_000)}`;
+  if (toRate.key !== key) {
+    const since = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+    const one = db.prepare(`SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE t.finished_at >= ?) AS recent FROM tasks t WHERE t.runner != 'team' AND ${GROUPS.torate}`).get(since);
+    const teams = teamsToRate(since);
+    toRate = { key, value: { all: one.n + teams.n, recent: one.recent + teams.recent } };
+  }
+  return toRate.value;
+}
+export const notGoodCount = () => db.prepare('SELECT COUNT(DISTINCT task_id) AS n FROM ratings WHERE task_id IS NOT NULL AND value < 0').get().n;
 
 /** How many tasks each group has, across everything. */
 export function historyCounts() {
@@ -281,8 +301,8 @@ export function historyCounts() {
     FROM tasks t`).get();
   return {
     ...out,
-    torate: db.prepare(`SELECT COUNT(*) AS n FROM tasks t WHERE t.runner != 'team' AND ${GROUPS.torate}`).get().n + teamsToRate(),
-    notgood: db.prepare('SELECT COUNT(DISTINCT task_id) AS n FROM ratings WHERE task_id IS NOT NULL AND value < 0').get().n,
+    torate: toRateCounts().all,
+    notgood: notGoodCount(),
     reminders: db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE remind_at IS NOT NULL').get().n,
   };
 }

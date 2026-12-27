@@ -14,6 +14,7 @@ import { standingUsed } from './standing.js';
 import { localOnly } from './sending.js';
 import { countedOnce } from './usage.js';
 import { listBudgets } from './budgets.js';
+import { notGoodCount, toRateCounts } from './history.js';
 import { lastNDays, median, nowIso, notCancelledSql, rowTokens, startOfLocalDay, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
 /** A tool's recent syncs: how many of the last ones worked, how long one usually takes (median), and the last failure. */
@@ -271,12 +272,16 @@ export function buildState(now = new Date()) {
       COUNT(*) FILTER (WHERE status = 'failed' AND ${notCancelledSql()}) AS failed_today
     FROM tasks WHERE finished_at >= ? AND finished_at < ?`).get(midnight.toISOString(), tomorrow.toISOString());
 
+  const toRate = toRateCounts(now);
   const stats = {
     connected: enabled.length,
     active: enabled.filter((t) => t.active).length,
     needs_attention: enabled.filter((t) => t.status === 'error').length,
     ...live,
     ...finished,
+    to_rate: toRate.all,
+    to_rate_recent: toRate.recent, // from the last two weeks
+    not_good: notGoodCount(),
     cost_today: sumNullable(enabled.map((t) => t.cost_today)),
     cost_mtd: sumNullable(enabled.map((t) => t.cost_mtd)),
     tokens_today: sumNullable(counted.map((t) => t.tokens_today)),

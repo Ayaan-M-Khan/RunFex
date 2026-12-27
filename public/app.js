@@ -1173,8 +1173,7 @@ function hero(d) {
  */
 function rateNudge(d) {
   if (d.demo || d.settings?.ratings_ask === false) return '';
-  const since = Date.now() - 14 * 86_400_000;
-  const n = d.tasks.filter((t) => t.to_rate && Date.parse(t.finished_at ?? t.updated_at) >= since).length;
+  const n = d.stats.to_rate_recent;
   if (!n) return '';
   return `<div class="hero-rate">${ICON.thumb}<span class="grow">${n === 1 ? 'A finished task from the last two weeks is' : `${n} finished tasks from the last two weeks are`} waiting for your rating.</span>
     <button class="btn small" data-action="open-torate">Rate ${n === 1 ? 'it' : 'them'}</button><button class="btn small ghost" data-action="ratings-ask-off">Don’t ask me</button></div>`;
@@ -1823,7 +1822,7 @@ const VIEWS = {
         ? `<div class="rate-waiting"><div class="lineup-label rate-list-head"><span>Waiting for your rating</span><button class="link" data-action="ratings-ask-off">Don’t ask me</button></div>
             ${rt.waiting.map((w) => `<div class="wait-row"><div class="wait-what min0"><button class="link" data-action="open-task" data-id="${w.task_id}"><span class="ellipsis">${esc(w.title)}</span></button><span class="faint small">Finished ${esc(rel(w.finished_at))}</span></div>${rateRow(w.task_id, w.part, w.engine, w.engine_label, null)}</div>`).join('')}${(() => {
               // More than these few waiting (of any age): Tasks → To rate lists them all, with Good and Not good.
-              const all = (S.data?.tasks ?? []).filter((t) => t.to_rate).length;
+              const all = S.data?.stats.to_rate ?? 0;
               return all > rt.waiting.length ? `<button class="link see-all-rate" data-action="open-torate">See all ${all} waiting</button>` : '';
             })()}</div>`
         : '';
@@ -2965,13 +2964,13 @@ function paletteItems() {
     for (const th of (S.chat.loaded ? S.chat.threads : S.palThreads).slice(0, 30)) items.push({ kind: 'chat', label: th.title, hint: 'Conversation', icon: ICON.chat, run: () => openConversation(th.id) });
   }
   if (real) cmd('New automation', () => openAutomation({}), { icon: ICON.repeat });
-  const toRate = real ? d.tasks.filter((t) => t.to_rate).length : 0;
+  const toRate = real ? d.stats.to_rate : 0;
   if (toRate) {
     cmd(`Rate finished work (${toRate})`, () => {
       openToRate();
     }, { icon: ICON.thumb, hint: 'Tasks you haven’t rated' });
   }
-  const notGood = real ? d.tasks.filter((t) => t.rated?.down > 0).length : 0;
+  const notGood = real ? d.stats.not_good : 0;
   if (notGood) cmd(`Show work rated Not good (${notGood})`, () => openTaskFilter('notgood'), { icon: ICON.thumb, hint: 'With what was wrong' });
   if (d.unread) cmd(`Show unread alerts (${d.unread})`, () => {
     S.alertFilter = 'unread';
@@ -4533,8 +4532,17 @@ function noteTaskRated(id, ratings) {
   const up = vals.filter((v) => v.value > 0).length;
   const down = vals.filter((v) => v.value < 0).length;
   const why = [...new Set(vals.filter((v) => v.value < 0 && v.reason).map((v) => v.reason))];
+  const before = { asks: t.to_rate ? 1 : 0, poor: t.rated?.down ? 1 : 0 };
   t.rated = up || down ? (why.length ? { up, down, why } : { up, down }) : null;
   t.to_rate = !t.rated && t.status === 'completed';
+  // The counts come from the server; this one task moves them until it's asked again.
+  const st = S.data?.stats;
+  if (st) {
+    const more = (t.to_rate ? 1 : 0) - before.asks;
+    st.to_rate = Math.max(0, st.to_rate + more);
+    if (Date.parse(t.finished_at) >= Date.now() - 14 * 86_400_000) st.to_rate_recent = Math.max(0, st.to_rate_recent + more);
+    st.not_good = Math.max(0, st.not_good + (down ? 1 : 0) - before.poor);
+  }
   S.tasksStale = true;
 }
 

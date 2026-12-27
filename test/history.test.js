@@ -282,3 +282,21 @@ test('the assistant’s tools see every task too', () => {
   assert.deepEqual([failed.total, failed.tasks.map((t) => t.id)], [1, [old]]);
   assert.equal(run('list_tasks', { status: 'all', limit: 5 }).tasks.length, 5);
 });
+
+test('Overview counts everything to rate, not only the tasks the state lists', () => {
+  clear();
+  tx(() => { for (let i = 0; i < 620; i++) add(`Old ${i}`, i); });
+  const at = new Date(Date.now() - 86_400_000).toISOString();
+  add('Recent', 0, { finished_at: at, updated_at: at });
+  add('Recent team with nothing to rate', 0, { runner: 'team', kind: 'team', finished_at: at, updated_at: at, detail: { mode: 'team', stages: [] } });
+  const s = buildState();
+  assert.ok(s.tasks.length < 600);
+  assert.equal(s.stats.to_rate, 621);
+  assert.equal(s.stats.to_rate, historyCounts().torate);
+  assert.equal(s.stats.to_rate_recent, 1);
+  assert.equal(s.stats.not_good, 0);
+  const id = s.tasks.find((t) => t.name === 'Recent').id;
+  db.prepare("INSERT INTO ratings(task_id, part, engine, category, value, at) VALUES(?, 'result', 'claude-code', 'general', -1, ?)").run(id, at);
+  const after = buildState().stats;
+  assert.deepEqual([after.to_rate, after.to_rate_recent, after.not_good], [620, 0, 1], 'and a rating shows at once');
+});
