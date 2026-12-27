@@ -23,7 +23,7 @@ import { claimFolder, folderBusy, folderHolder, onFolderFree, releaseFolder } fr
 import { enterCopy, folderToHold, handTo, holdsReview, keepResults, neverRan } from './workspace-review.js';
 import { GIT_WORK, cleanIsolation, createWorkspace, getWorkspace, isUnresolved, isolationProblem, notFor, quickBranchCheck } from './workspaces.js';
 import { usualWay, wayLabel } from './profiles.js';
-import { BudgetError, checkBudgets } from './budgets.js';
+import { BudgetError, askFirst, checkBudgets } from './budgets.js';
 import { noteRun, noteTask } from './run-usage.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
 import { DisclosureError, STAYED, companyOf, mayMove, stoppedLocally, movedNote, sameCompanyOnly } from './sending.js';
@@ -240,6 +240,7 @@ async function execute(id, lock) {
       const stopped = isAbort(err) || ctrl.signal.aborted;
       const moved = !stopped && err.unusable ? handOver(task, work, err.message) : null;
       if (moved?.stayed) err.message += STAYED;
+      if (moved?.limited) err.message += ' It wasn’t handed over: the other AIs that could take it have reached a limit you set.';
       const next = moved?.engine ? moved : null;
       if (next) {
         // The AI Automatic chose couldn't take the task at all (nothing ran): the next best one gets it.
@@ -388,7 +389,7 @@ const save = (id, cols) => db.prepare(`UPDATE tasks SET ${Object.keys(cols).map(
 /**
  * When the AI that Automatic picked for a task can't take it at all (not installed, or its account can't use it),
  * the next best ready AI for the same work gets it, at most twice. { stayed } when only
- * another company's could, and you chose against that. A task you sent to a specific AI isn't moved.
+ * another company's could, and you chose against that; { limited } when only AIs past a limit that asks you could. A task you sent to a specific AI isn't moved.
  */
 function handOver(task, work, message) {
   if (!work.routed) return null;
@@ -396,8 +397,12 @@ function handOver(task, work, message) {
   if (tried.length > 2) return null;
   const ask = (exclude) => routeTask(`${task.name}\n${task.description}`, { needsTools: true, needsFiles: Boolean(work.folder), needsGit: work.access === 'git', exclude, folder: work.folder });
   // With "Stay with the same company" on, only that company's other AIs may take it (disclosure.js).
-  const r = ask([...tried, ...notFor(work.isolation), ...(sameCompanyOnly() ? listEngines().filter((e) => !mayMove(task.runner, e.id)).map((e) => e.id) : [])]);
-  if (!r) return sameCompanyOnly() && ask([...tried, ...notFor(work.isolation)]) ? { stayed: true } : null;
+  const limited = askFirst(listEngines({ folder: work.folder }).filter((e) => e.ready).map((e) => e.id));
+  const r = ask([...tried, ...limited, ...notFor(work.isolation), ...(sameCompanyOnly() ? listEngines().filter((e) => !mayMove(task.runner, e.id)).map((e) => e.id) : [])]);
+  if (!r) {
+    if (sameCompanyOnly() && ask([...tried, ...limited, ...notFor(work.isolation)])) return { stayed: true };
+    return limited.length && ask([...tried, ...notFor(work.isolation)]) ? { limited: true } : null;
+  }
   const was = listEngines().find((e) => e.id === task.runner)?.label ?? task.runner;
   const note = `${work.handoff ? `${work.handoff} ` : ''}${was} couldn’t take it (${String(message).slice(0, 160)}), so ${r.engine.label} took over.${movedNote(task.runner, r.engine.id)}`;
   // Statistics count where work went: the hand-over is a routing decision of its own.

@@ -12,7 +12,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LIMITS, PROBLEMS, describeChanges, diffText, forgetChanges, isBinary, isSecretFile, recordChanges, samePath, target } from './changes.js';
+import { Conflict, LIMITS, PROBLEMS, currentHash, describeChanges, diffText, forgetChanges, isBinary, isSecretFile, partOf, recordChanges, samePath, target, writeWhole } from './changes.js';
 import { addEvent, db, tx } from './db.js';
 import { listEngines } from './engine-list.js';
 import { claimFolder, folderBusy, releaseFolder } from './folders.js';
@@ -38,7 +38,15 @@ const parse = (s) => {
     return null;
   }
 };
-const lstat = (full) => fs.lstatSync(full, { throwIfNoEntry: false }) ?? null;
+/** What's at a path, or null: also when a file is where one of its folders would be. */
+const lstat = (full) => {
+  try {
+    return fs.lstatSync(full, { throwIfNoEntry: false }) ?? null;
+  } catch (err) {
+    if (err.code === 'ENOTDIR') return null;
+    throw err;
+  }
+};
 /** A file's text, when it's an ordinary text file whose every byte the text carries; else null. */
 function asText(buf) {
   if (!buf || buf.length > LIMITS.textBytes || isBinary(buf)) return null;
@@ -98,6 +106,14 @@ async function standing(ws, f) {
   const st = lstat(full);
   if (st && !st.isFile()) return { conflict: 'blocked', why: 'something else with this name is in your folder now', now: null, full };
   const now = st ? await hashOf(full) : null;
+  if (st && f.change === 'added') {
+    // On Windows a file the AI renamed only in upper and lower case is still there under its old name: not the same file
+    // as the new one yet, or accepting the old name's removal afterwards would delete the only copy.
+    const rel = path.relative(ws.folder, fs.realpathSync.native(full)).split(path.sep).join('/');
+    if (rel !== f.path && rel.toLowerCase() === f.path.toLowerCase() && lstat(inside(placeOf(ws).base, rel))) {
+      return { conflict: 'blocked', why: `your folder still has it as ${rel}. Decide on ${rel} first`, now: null, full };
+    }
+  }
   if (now === f.after) return { same: true, now, full };
   if (now === f.before) return { ok: true, now, full };
   const conflict = f.change === 'added' ? 'exists' : now ? 'changed' : 'gone';
@@ -431,51 +447,20 @@ export async function reviewFile(id, rel, side = null) {
 
 // ── Writing into your folder ──
 
-class Conflict extends Error {}
-const currentHash = (full) => {
-  const st = lstat(full);
-  return !st ? null : st.isFile() ? sha1(fs.readFileSync(full)) : 'other';
-};
-
-/** Swaps a file in whole. `expected`: what's there must still be (null: nothing), looked at just before. */
-function writeWhole(full, buf, expected, mode) {
-  const tmp = path.join(path.dirname(full), `.runfex-${crypto.randomBytes(6).toString('hex')}.tmp`);
-  const fd = fs.openSync(tmp, 'wx', mode);
-  try {
-    try {
-      for (let at = 0; at < buf.length;) at += fs.writeSync(fd, buf, at);
-      fs.fsyncSync(fd);
-    } finally {
-      fs.closeSync(fd);
-    }
-    if (process.platform !== 'win32') fs.chmodSync(tmp, mode);
-    if (currentHash(full) !== expected) throw new Conflict();
-    if (expected == null) {
-      try {
-        fs.linkSync(tmp, full); // never replaces a file made in this instant
-        return;
-      } catch (err) {
-        if (err.code === 'EEXIST') throw new Conflict();
-        if (lstat(full)) throw new Conflict(); // a disk without hard links
-      }
-    }
-    fs.renameSync(tmp, full);
-  } finally {
-    fs.rmSync(tmp, { force: true });
-  }
-}
-
 const entry = (buf, rel) => {
   if (!buf) return null;
   const text = isSecretFile(rel) ? null : asText(buf);
   return { size: buf.length, hash: buf.length > LIMITS.hashBytes ? null : sha1(buf), text, exact: text != null, binary: isBinary(buf), large: buf.length > LIMITS.hashBytes };
 };
 
-/** Puts a file on the task's list of changes, with what it held before the first time it was touched. */
-function noteChange(taskId, rel, before, after) {
+/**
+ * Puts a file on the task's list of changes, with what it held before the first time it was touched. `yours`: you edited
+ * it after a part of it was applied, and it's being replaced all the same, so your version is what Put back returns.
+ */
+function noteChange(taskId, rel, before, after, yours = false) {
   const old = db.prepare('SELECT * FROM task_changes WHERE task_id = ? AND path = ?').get(taskId, rel);
   let a = entry(before, rel);
-  if (old && !old.restored_at) {
+  if (old && !old.restored_at && !(yours && a?.exact)) {
     a = old.change === 'added' ? null : { size: 0, hash: old.before_hash, text: old.before_text, exact: old.before_text != null, binary: Boolean(old.binary), large: old.before_text == null && !old.binary };
   }
   const b = entry(after, rel);
@@ -519,14 +504,14 @@ function makeFolders(root, full) {
  * Writes one file's new contents (null deletes it) into your folder. `expected` is the checksum it must still have.
  * The note for Put back is made first: if RunFex stops in between, a note too many does no harm, one too few would.
  */
-function putInFolder(ws, rel, buf, expected, mode) {
+function putInFolder(ws, rel, buf, expected, mode, yours = false) {
   const full = target(ws.folder, rel);
   if (!full) throw new Conflict();
   const st = lstat(full);
   const was = st?.isFile() ? fs.readFileSync(full) : null;
   if ((st && !st.isFile()) || (was ? sha1(was) : null) !== expected) throw new Conflict();
   const made = buf ? makeFolders(ws.folder, full) : [];
-  const old = ws.task_id ? tx(() => noteChange(ws.task_id, rel, was, buf)) : null;
+  const old = ws.task_id ? tx(() => noteChange(ws.task_id, rel, was, buf, yours)) : null;
   try {
     if (buf) writeWhole(full, buf, expected, st ? st.mode & 0o777 : mode);
     else {
@@ -552,7 +537,7 @@ function dropEmptied(ws, rel, start) {
   const { work } = placeOf(ws);
   for (let i = rel.lastIndexOf('/'); i > 0; i = rel.lastIndexOf('/', i - 1)) {
     const d = rel.slice(0, i);
-    if (!start.dirs.has(d) || fs.existsSync(inside(work, d))) return;
+    if (!start.dirs.has(d) || lstat(inside(work, d))?.isDirectory()) return;
     try {
       const full = inside(ws.folder, d);
       if (!target(ws.folder, `${d}/x`) || fs.readdirSync(full).length) return;
@@ -568,6 +553,7 @@ function setBase(ws, start, rel, buf) {
   const p = placeOf(ws);
   const b = inside(p.base, rel);
   if (buf) {
+    if (lstat(b)?.isDirectory()) fs.rmSync(b, { recursive: true }); // a file where a folder was, which is empty by now
     fs.mkdirSync(path.dirname(b), { recursive: true });
     fs.writeFileSync(`${b}.runfex-new`, buf);
     fs.renameSync(`${b}.runfex-new`, b);
@@ -622,12 +608,14 @@ function applyFile(ws, start, f, expected) {
   const { work } = placeOf(ws);
   const buf = f.after ? fs.readFileSync(inside(work, f.path)) : null;
   if (buf && sha1(buf) !== f.after) throw new HttpError(409, 'This file changed while you were looking at it. Look at it again before you decide.');
-  const made = putInFolder(ws, f.path, buf, expected, f.after ? fs.statSync(inside(work, f.path)).mode & 0o777 : 0);
+  const made = putInFolder(ws, f.path, buf, expected, f.after ? fs.statSync(inside(work, f.path)).mode & 0o777 : 0, expected !== f.before);
   if (!buf) dropEmptied(ws, f.path, start);
   finishFile(ws, start, f, buf);
   return made;
 }
 function finishFile(ws, start, f, buf) {
+  const full = target(ws.folder, f.path);
+  if (full) fs.rmSync(partOf(full), { force: true }); // left when RunFex stopped just after writing it
   setBase(ws, start, f.path, buf);
   const r = rowOf(ws, f.path);
   decided(ws, f, r?.passed ? 'partly' : 'applied', { took: (r?.took ?? 0) + 1, passed: r?.passed ?? 0, undo: Boolean(r?.can_undo) });
@@ -638,7 +626,7 @@ function setAside(ws, rel) {
   const p = placeOf(ws);
   const from = inside(p.work, rel);
   const to = inside(p.rejected, rel);
-  if (!lstat(from) || lstat(to)) return;
+  if (!lstat(from)?.isFile() || lstat(to)) return;
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.copyFileSync(from, to);
 }
@@ -658,9 +646,23 @@ function writeCopy(ws, start, rel, buf) {
   for (let i = rel.indexOf('/'); i > 0; i = rel.indexOf('/', i + 1)) dropLink(inside(work, rel.slice(0, i)));
   dropLink(full);
   if (buf) {
+    // The AI can have put a file where one of its folders was, or a folder where the file was.
+    const parts = rel.split('/');
+    const inWay = parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/')).find((d) => lstat(inside(work, d))?.isFile()) ?? (lstat(full)?.isDirectory() ? rel : null);
+    if (inWay) throw new HttpError(409, inWay === rel ? `A folder called ${rel} is in its place. Decide on what’s in it first.` : `A file called ${inWay} is in its place. Decide on that one first.`);
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, buf);
-  } else fs.rmSync(full, { force: true });
+  } else {
+    if (lstat(full)) fs.rmSync(full, { force: true });
+    // A folder that only held this goes too.
+    for (let i = rel.lastIndexOf('/'); i > 0 && !start.dirs.has(rel.slice(0, i)); i = rel.lastIndexOf('/', i - 1)) {
+      try {
+        fs.rmdirSync(inside(work, rel.slice(0, i)));
+      } catch {
+        break; // something else is in it
+      }
+    }
+  }
   if (start.files.has(rel)) start.files.set(rel, null); // compared by contents from here on
 }
 function rejectFile(ws, start, f, note = null) {
@@ -781,6 +783,10 @@ function part(ws, f, i) {
   return { t, h };
 }
 
+/** What has to go goes first, so a folder can take a file's place and the other way round. The other way round to undo that. */
+const ORDER = { deleted: 0, changed: 1, added: 2 };
+const goneFirst = (a, b) => ORDER[a.change] - ORDER[b.change] || (a.path < b.path ? -1 : 1);
+
 /** Accepts or rejects everything still waiting. `rev` is the review you were looking at. Conflicts stay for you to decide. */
 export function decideAll(id, { action, rev } = {}) {
   if (!['accept', 'reject'].includes(action)) throw new HttpError(400, 'Choose to accept or reject.');
@@ -791,10 +797,8 @@ export function decideAll(id, { action, rev } = {}) {
     const left = [];
     let done = 0;
     let made = [];
-    // What the AI deleted goes first, so a folder can take a file's place and the other way round.
-    const order = { deleted: 0, changed: 1, added: 2 };
     try {
-      for (const f of [...files].sort((a, b) => order[a.change] - order[b.change] || (a.path < b.path ? -1 : 1))) {
+      for (const f of [...files].sort(action === 'accept' ? goneFirst : (a, b) => goneFirst(b, a))) {
         try {
           if (action === 'reject') rejectFile(ws, start, f);
           else {
@@ -866,7 +870,7 @@ export function keepAsBranch(id) {
     const commit = (await git(tree, ['commit-tree', made, '-p', parent, '-F', '-'], { ...opts, input: message, env })).trim();
     await git(tree, ['update-ref', '-m', 'RunFex: keep as a branch', head, commit, parent], opts);
     Object.assign(d, { kept: true, commit });
-    for (const f of waiting) {
+    for (const f of [...waiting].sort(goneFirst)) {
       setBase(ws, start, f.path, f.after ? fs.readFileSync(inside(placeOf(ws).work, f.path)) : null);
       decided(ws, f, 'kept', { note: `In ${d.branch}` });
     }

@@ -287,10 +287,10 @@ test('put back cannot overwrite a file recreated just before the write', async (
   put(root, { 'old.txt': 'old' });
   const id = await taskThat(root, () => put(root, { 'old.txt': null }));
   const file = path.join(root, 'old.txt');
-  const write = fs.writeFileSync;
-  t.mock.method(fs, 'writeFileSync', (target, ...args) => {
-    if (target === file) write(file, 'my new copy');
-    return write(target, ...args);
+  const sync = fs.fsyncSync; // its earlier contents are written next to its place, then swapped in
+  t.mock.method(fs, 'fsyncSync', (fd) => {
+    fs.writeFileSync(file, 'my new copy');
+    return sync(fd);
   });
   const result = putBack(id);
   assert.equal(fs.readFileSync(file, 'utf8'), 'my new copy');

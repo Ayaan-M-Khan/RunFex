@@ -148,6 +148,14 @@ function periodOf(b, now) {
 }
 
 const inProject = (folder, root) => Boolean(folder) && nearestProject(folder, [{ folder: root }]) != null;
+/** Tasks an AI is working on now, or waits to start: its run is only noted once it ends (run-usage.js), but counts already. */
+function underWay(engine, from) {
+  const alone = db.prepare(`SELECT external_id FROM tasks WHERE status IN ('queued', 'running') AND runner = ? AND created_at >= ? AND kind IS NOT 'session'
+    AND EXISTS (SELECT 1 FROM run_usage u WHERE u.task_key = external_id)`).all(engine, from.toISOString());
+  const teams = db.prepare("SELECT external_id, detail FROM tasks WHERE status = 'running' AND runner = 'team' AND created_at >= ? AND json_valid(detail)").all(from.toISOString())
+    .filter((t) => JSON.parse(t.detail).stages?.some((s) => s.engine === engine && s.status === 'running'));
+  return [...alone, ...teams].map((t) => t.external_id);
+}
 const runsSince = (from) => db.prepare('SELECT * FROM run_usage WHERE at >= ?').all(from.toISOString());
 
 /** Tokens the AIs of these runs reported. */
@@ -172,7 +180,7 @@ export function usedOf(b, now = new Date(), taskKey = null) {
   if (!usesDays(b)) {
     const tool = b.scope === 'tool' ? db.prepare('SELECT adapter FROM integrations WHERE id = ?').get(b.integration_id) : null;
     const rows = runsSince(from).filter((r) => (b.scope === 'project' ? inProject(r.folder, b.folder) : b.scope === 'automation' ? r.automation_id === b.automation_id : tool ? r.engine === engineOf(tool) : true));
-    return b.measure === 'runs' ? { used: new Set(rows.map((r) => r.task_key)).size, quality: 'exact', why: null } : runTokens(rows);
+    return b.measure === 'runs' ? { used: new Set([...rows.map((r) => r.task_key), ...(tool ? underWay(engineOf(tool), from) : [])]).size, quality: 'exact', why: null } : runTokens(rows);
   }
   const usage = usageBetween(utcDay(from), utcDay(now));
   if (b.scope === 'tool') {
@@ -291,6 +299,9 @@ export function checkBudgets({ by = 'you', agreed = false, team = false, engines
   const tail = alone ? ' It didn’t start.' : by === 'ai' ? ' Only the person can start it now, on the Tasks page.' : '';
   throw new BudgetError(`${over.map(sentence).join(' ')}${tail}`, over);
 }
+
+/** The AIs whose own limit says to ask you first: work isn't handed over to them by itself. */
+export const askFirst = (engines, now = new Date()) => engines.filter((e) => reached({ engines: [e] }, ['ask'], now).some((v) => v.scope === 'tool'));
 
 /**
  * Called before each step of an AI team. Returns why no further step may start, or null. `passed`: limits you agreed

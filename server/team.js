@@ -423,7 +423,7 @@ export function previousContext(p) {
  */
 export function previousAgain(p) {
   if (!p || p.result) return p ?? null;
-  const t = p.task_id ? db.prepare("SELECT name, description, result FROM tasks WHERE id = ? AND kind != 'session'").get(p.task_id) : null;
+  const t = p.task_id ? db.prepare("SELECT name, description, result FROM tasks WHERE id = ? AND kind IS NOT 'session'").get(p.task_id) : null;
   if (!t?.result) throw new HttpError(400, `This follows up on “${p.name}”, whose result isn’t here any more. Start a new task with what it needs.`);
   return { task_id: p.task_id, name: t.name, request: String(t.description ?? '').slice(0, 4000) || null, result: t.result.slice(0, 24_000) };
 }
