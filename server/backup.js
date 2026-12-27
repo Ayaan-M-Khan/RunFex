@@ -208,6 +208,18 @@ function insertRows(table, rows, skip = []) {
   }
 }
 
+/**
+ * A restored alert's key says what it's about, and automations and limits come back under new ids. One whose automation
+ * didn't come back, and any limit's, points at nothing (0) rather than at another one.
+ */
+function restoredKey(key, newId) {
+  if (typeof key !== 'string') return null;
+  const [, what, id, rest] = /^(auto|auto-off|auto-local|budget-held|budget):(\d+):(.*)$/s.exec(key) ?? [];
+  if (!what) return key;
+  const now = what === 'budget' ? null : newId.get(Number(id));
+  return now ? `${what}:${now}:${rest}` : `${what}:0:${id}:${rest}`;
+}
+
 const ENGINE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /**
@@ -351,7 +363,6 @@ export function restoreBackup(b, { keep = [] } = {}) {
     restoreReviews(arr(b.reviews, 'reviews'), new Set(db.prepare('SELECT id FROM tasks').all().map((t) => t.id)));
     insertRows('assistant_threads', arr(b.assistant_threads, 'conversations').filter((t) => t && typeof t === 'object').map((t) => restoredThread({ ...t, messages: restoredMessages(t.messages) })));
     restoreRatings(arr(b.ratings, 'ratings'), now);
-    insertRows('notifications', arr(b.notifications, 'alerts'));
     db.prepare('DELETE FROM automations').run();
     const newId = new Map(); // id in the backup → id it was restored as
     const chains = [];
@@ -394,6 +405,7 @@ export function restoreBackup(b, { keep = [] } = {}) {
         /* a link that would loop or run too long is left off */
       }
     }
+    insertRows('notifications', arr(b.notifications, 'alerts').map((n) => (n && typeof n === 'object' ? { ...n, dedupe_key: restoredKey(n.dedupe_key, newId) } : n)));
     restoreRuns(arr(b.automation_runs, 'automation runs'), arr(b.automation_log, 'automation history'), arr(b.automations, 'automations'), newId, now);
     if (b.settings && typeof b.settings === 'object') {
       // Each value goes through the Settings page's checks; one that breaks them keeps your current value.

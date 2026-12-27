@@ -348,7 +348,7 @@ export function demoState(now = new Date()) {
     { id: 3, kind: 'task_failed', severity: 'err', title: 'Task failed: Scrape partner directory', body: 'Nightly research agent: Target site returned HTTP 429 after 40 pages.', read: 0, created_at: ago(88) },
     { id: 4, kind: 'limit_reached', severity: 'err', title: 'Cursor reached its monthly budget', body: '$20.00 spent of the $20.00 budget you set.', read: 1, created_at: ago(60 * 26) },
     { id: 5, kind: 'scheduled', severity: 'info', title: 'Starting soon: Draft monthly usage report', body: 'Nightly research agent is scheduled to run it within the hour.', read: 1, created_at: ago(10) },
-  ];
+  ].map((n) => ({ ...n, group: null, retry: null, link: { 1: { type: 'tool', id: 2 }, 2: { type: 'tool', id: 6 }, 3: { type: 'tasks', filter: 'failed' }, 4: { type: 'tool', id: 4 }, 5: { type: 'tasks', filter: 'upcoming' } }[n.id] }));
 
   const feed = [
     { id: 9, kind: 'task_running', message: 'Nightly research agent started “Weekly competitor digest”', created_at: ago(18), tool_name: 'Nightly research agent' },
@@ -392,6 +392,7 @@ export function demoState(now = new Date()) {
       .sort((a, b) => (a.scheduled_for ?? '9999').localeCompare(b.scheduled_for ?? '9999')),
     feed,
     notifications,
+    alerts: { total: notifications.length, unread: notifications.filter((n) => !n.read).length, problems: notifications.filter((n) => n.severity !== 'info').length, snoozed: 0, history: notifications.length },
     unread: notifications.filter((n) => !n.read).length,
     snoozed: 0,
     summary: {

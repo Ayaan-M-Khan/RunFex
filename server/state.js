@@ -15,6 +15,7 @@ import { localOnly } from './sending.js';
 import { countedOnce } from './usage.js';
 import { listBudgets } from './budgets.js';
 import { attention } from './attention.js';
+import { alertCounts, currentAlerts, describeAlerts } from './alert-list.js';
 import { localBackupBrief } from './local-backups.js';
 import { notGoodCount, toRateCounts } from './history.js';
 import { lastNDays, median, nowIso, notCancelledSql, rowTokens, startOfLocalDay, storedTags, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
@@ -201,15 +202,11 @@ export function buildState(now = new Date()) {
   const feed = db
     .prepare(`SELECT e.id, e.kind, e.message, e.created_at, i.name AS tool_name FROM events e LEFT JOIN integrations i ON i.id = e.integration_id ORDER BY e.id DESC LIMIT 40`)
     .all();
-  // A "finished" notice for one of your tasks carries the task and, once it completed, the part to rate right there.
-  // The dedupe key ("mine:<task id>:<finished at>") is what ties the notice to its task; it isn't sent on.
+  // A "finished" notice for one of your tasks carries, once it completed, the part to rate right there.
   const taskForRate = db.prepare('SELECT id, status, finished_at, runner, detail, category FROM tasks WHERE id = ?');
-  const notifications = db.prepare('SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications WHERE cleared IS NULL AND (snoozed_until IS NULL OR snoozed_until <= ?) ORDER BY id DESC LIMIT 100').all(nowIso())
-    .map(({ dedupe_key, ...n }) => {
-      const m = (n.kind === 'my_task_done' || n.kind === 'task_completed' || n.kind === 'reminder') && /^(?:mine|done|remind):(\d+):/.exec(dedupe_key ?? '');
-      const t = m ? taskForRate.get(Number(m[1])) : null;
-      return t ? { ...n, task_id: t.id, rate: finishedRate(t) } : n;
-    });
+  const alerts = alertCounts(nowIso());
+  const notifications = describeAlerts(currentAlerts()).map((n) => (n.link?.type === 'task' && ['my_task_done', 'task_completed', 'reminder'].includes(n.kind)
+    ? { ...n, task_id: n.link.id, rate: finishedRate(taskForRate.get(n.link.id)) } : n));
 
   const adapterOf = new Map(ints.map((i) => [i.id, i.adapter]));
 
@@ -343,8 +340,9 @@ export function buildState(now = new Date()) {
     upcoming,
     feed,
     notifications,
-    unread: notifications.filter((n) => !n.read).length,
-    snoozed: db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE cleared IS NULL AND snoozed_until > ?').get(nowIso()).n,
+    alerts, // how many there are, over all of them
+    unread: alerts.unread,
+    snoozed: alerts.snoozed,
     summary: getRaw('summary_cache') ?? null,
     settings: publicSettings(),
     desktop_app: Boolean(globalThis.accDesktop),

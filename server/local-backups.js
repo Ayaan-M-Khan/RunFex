@@ -87,7 +87,12 @@ function write(reason, backup) {
 /** Makes a backup now. */
 export function createLocalBackup() {
   try {
-    return write('manual', makeBackup(APP_VERSION));
+    const backup = makeBackup(APP_VERSION);
+    const id = write('manual', backup);
+    // One that worked after the schedule's failed stands in for it: there's nothing left to fix or to make twice.
+    const c = config();
+    if (c.last_error) setRaw(CONFIG, { ...c, last_at: nowIso(), last_hash: hashOf(backup), last_id: id, last_error: null, tried_at: null });
+    return id;
   } catch (err) {
     throw Object.assign(err, { status: 424 }); // so the reason is shown, rather than a general server error
   }
@@ -183,7 +188,7 @@ export function maybeLocalBackup(now = Date.now()) {
   } catch (err) {
     setRaw(CONFIG, { ...c, last_error: err.message, tried_at: stampNow });
     if (!c.last_error) addEvent(null, 'connection', `The scheduled backup didn’t work: ${err.message}`);
-    notify({ kind: 'connection', severity: 'err', title: 'The scheduled backup didn’t work', body: `${err.message} RunFex tries again within the hour.`, dedupe: `local-backup:${utcDay()}` });
+    notify({ kind: 'backup', severity: 'err', title: 'The scheduled backup didn’t work', body: `${err.message} RunFex tries again within the hour.`, dedupe: `local-backup:${utcDay()}` });
     return null;
   }
 }

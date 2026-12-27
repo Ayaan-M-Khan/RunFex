@@ -147,6 +147,8 @@ export function restoredSettings(current, saved) {
       tryApply({ [k]: v });
     }
   }
+  // As in getSettings: before 1.35 backup problems were connection problems.
+  if (saved.notify?.connection === false && !('backup' in saved.notify)) s.notify.backup = false;
   // Restored automations all come back switched off, so the pause switch keeps its current value.
   return s;
 }

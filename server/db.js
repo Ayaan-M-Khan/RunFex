@@ -502,6 +502,8 @@ export const DEFAULT_SETTINGS = {
     usage_warning: true,
     limit_reached: true,
     connection: true,
+    backup: true,
+    review: true,
     spike: true,
     reminder: true,
     digest: true,
@@ -538,7 +540,8 @@ export function getSettings() {
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
-    notify: { ...DEFAULT_SETTINGS.notify, ...(saved.notify ?? {}) },
+    // Backup problems were connection problems until 1.35: whoever switched those off didn't want these either.
+    notify: { ...DEFAULT_SETTINGS.notify, ...(saved.notify?.connection === false ? { backup: false } : {}), ...(saved.notify ?? {}) },
     team_roles: { ...DEFAULT_SETTINGS.team_roles, ...(saved.team_roles ?? {}) },
     desktop: { ...DEFAULT_SETTINGS.desktop, ...(saved.desktop ?? {}) },
     privacy: { ...DEFAULT_SETTINGS.privacy, ...(saved.privacy ?? {}) },
@@ -562,7 +565,7 @@ export function addEvent(integrationId, kind, message) {
  * In the desktop app, a new one also becomes a Windows notification (see electron/main.js).
  */
 // Alerts about one task carry its id in their key ("mine:<task>:<time>"): see ingest.js, alerts.js, reminders.js, team.js.
-const ABOUT_TASK = /^(?:mine|done|failed|remind|sched|stall|overdue|check-wait):(\d+):/;
+const ABOUT_TASK = /^(?:mine|done|failed|remind|sched|stall|overdue|check-wait|budget-stop|review):(\d+)(?::|$)/;
 /** The id of the task an alert is about, from its key, or null. */
 export const taskOfAlert = (key) => Number(ABOUT_TASK.exec(key ?? '')?.[1]) || null;
 

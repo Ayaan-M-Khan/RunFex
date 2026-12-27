@@ -6,7 +6,7 @@ import { evaluateAlerts } from './alerts.js';
 import { maybeRefreshSummary } from './summary.js';
 import { pruneSessions } from './auth.js';
 import { runDueAutomations } from './automations.js';
-import { sendDueReminders, weeklyDigest } from './reminders.js';
+import { remindReviews, sendDueReminders, weeklyDigest } from './reminders.js';
 import { maybeCheckForUpdate } from './updates.js';
 import { maybePrune } from './privacy.js';
 import { tidyCopies } from './workspace-review.js';
@@ -194,6 +194,7 @@ function onTime() {
   }
   try {
     sendDueReminders();
+    remindReviews();
     weeklyDigest();
   } catch (err) {
     console.error('[acc] reminders:', err);

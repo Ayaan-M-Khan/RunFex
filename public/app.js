@@ -3,6 +3,7 @@ import { automationHistory, blanksNote, comingUpCard, daysField, monthField, mou
 import { createMonths } from './features/months.js';
 import { createStatistics } from './features/statistics.js';
 import { createProjects } from './features/projects.js';
+import { createAlerts } from './features/alerts.js';
 import { createHome } from './features/home.js';
 import { createBudgets } from './features/budgets.js';
 import { createInstructions } from './features/instructions.js';
@@ -137,9 +138,11 @@ const NOTIFY_LABELS = {
   task_stalled: ['Stalled tasks', 'When a task that reports progress stops updating'],
   task_overdue: ['Overdue tasks', 'When a task runs well past its expected finish'],
   scheduled: ['Upcoming scheduled tasks', 'An hour before a scheduled task starts'],
-  usage_warning: ['Budget warnings', 'When a tool or your total passes the warning level'],
-  limit_reached: ['Budget reached', 'When a tool or your total reaches its budget'],
+  usage_warning: ['Budget and limit warnings', 'When a budget or one of your limits passes its warning level'],
+  limit_reached: ['Budgets and limits reached', 'When one is reached, and when work waits or stops because of it'],
   connection: ['Connection failures', 'When a tool can’t sync'],
+  backup: ['Backup problems', 'When a scheduled backup or cloud sync doesn’t work'],
+  review: ['Reviews waiting', 'When changes have waited a day for your review'],
   spike: ['Unusual spending', 'When a day costs far more than the previous week’s average'],
   reminder: ['Reminders', 'At the time you asked to be reminded about a task'],
   digest: ['Your week', 'Monday mornings: how last week went, in figures'],
@@ -1949,24 +1952,7 @@ const VIEWS = {
       <p class="fine">Each run goes to the AI best suited to it. Times are this computer’s local time. Automations run while RunFex is open or in the tray. A run that was due while the app was closed is skipped rather than run late.</p>`;
   },
 
-  notifications() {
-    const d = S.data;
-    const unreadOnly = S.alertFilter === 'unread';
-    // Newest first, so each day is one group whatever order they came in.
-    const list = (unreadOnly ? d.notifications.filter((n) => !n.read) : [...d.notifications]).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    const read = d.notifications.length - d.unread;
-    const seg = d.notifications.length ? `<div class="seg" role="group" aria-label="Which alerts">${[['all', 'All', d.notifications.length], ['unread', 'Unread', d.unread]].map(([v, t, n]) => `<button type="button" class="seg-btn" data-action="alert-filter" data-filter="${v}" aria-pressed="${(S.alertFilter ?? 'all') === v}">${t} <span class="num faint">${n}</span></button>`).join('')}</div>` : '';
-    const clearing = S.clearAlerts && read && !d.demo;
-    const actions = d.demo ? '' : clearing
-      ? `<div class="callout warn inline del-confirm" role="group" aria-label="Clear read alerts"><span class="grow">Clear ${plural(read, 'read alert')} from this list? Unread ones stay.</span><button class="btn small danger" data-action="clear-read-alerts">Clear</button><button class="btn small ghost" data-action="clear-read-cancel">Keep</button></div>`
-      : `${d.unread ? '<button class="btn" data-action="read-all">Mark all as read</button>' : ''}${read ? `<button class="btn ghost" data-action="clear-read-ask">${ICON.trash}Clear read</button>` : ''}`;
-    const snoozed = d.snoozed && !d.demo ? ` · ${plural(d.snoozed, 'snoozed alert')} <button class="link" data-action="wake-alerts">Bring back now</button>` : '';
-    return `<div class="page-head"><div><h2>Alerts</h2><p>${d.unread ? `${d.unread} unread` : 'All caught up'}${snoozed} · choose which alerts you get in <button class="link" data-action="jump-to" data-to="set-alerts">Settings</button>.</p></div>
-      <div class="form-actions">${d.notifications.length ? `<button class="btn ghost" data-action="alerts-csv" title="Save every alert here as a spreadsheet file">${ICON.download}CSV</button>` : ''}${actions}</div></div>
-      ${seg ? `<div class="task-tools">${seg}</div>` : ''}
-      <section class="card">${list.length ? byDay(list, (n) => n.created_at).map(([day, items]) => `<h3 class="day-head">${esc(day)}</h3><div class="rows">${items.map((n) => notifRow(n, d.demo)).join('')}</div>`).join('')
-        : unreadOnly && d.notifications.length ? emptyBlock('No unread alerts', 'You’ve read everything here.') : emptyBlock('No alerts yet', 'Failed tasks, budget warnings and connection problems show up here.')}</section>`;
-  },
+  notifications: () => alertsPage.page(),
 
   map() {
     return `<div class="page-head"><div><h2>Map</h2><p>Your AI tools by company, and the routes your requests take.</p></div>
@@ -3922,6 +3908,7 @@ function closeModal() {
   const back = S.returnFocus;
   S.returnFocus = null;
   if (hadPanel && back?.isConnected && typeof back.focus === 'function') back.focus({ preventScroll: true });
+  else if (hadPanel && back) $('#content')?.focus({ preventScroll: true }); // what opened it is gone, such as a line on Overview you dealt with
   S.add = null;
   S.openTask = null;
   changes.reset();
@@ -3984,6 +3971,7 @@ async function openTask(id, { refresh = false } = {}) {
   }
   // You've opened something else meanwhile, or closed the panel this would have redrawn.
   if (!t || turn !== openTurn || (refresh && S.openTask?.id !== t.id)) return;
+  if (!refresh) alertsPage.taskOpened(t.id).catch(() => {}); // only whether alerts are read: the panel opens either way
   const scroll = refresh ? $('#modal-root .panel-body')?.scrollTop ?? 0 : 0;
   const open = [...document.querySelectorAll('#modal-root .tl-out details[open]')].map((el) => el.closest('.tl-out').id);
   const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : '');
@@ -4246,24 +4234,6 @@ function toolRatingsCard(engine) {
       <div class="min0"><div class="lineup-label">How they lean Automatic · last ${d.window_days} days</div>${kinds}${reasons}</div>
       <div class="min0"><div class="lineup-label rate-list-head"><span>Latest</span><a href="#stats">All your ratings on Statistics</a></div><div class="route-list">${d.rows.map((x) => ratingItem(x)).join('')}</div></div>
     </div></section>`;
-}
-
-/** One alert. A "finished" alert for work that completed asks how it was, under the alert itself (not inside its button). */
-function notifRow(n, demo) {
-  const row = `<button class="row ${n.read ? 'read' : ''}" data-action="read-notif" data-id="${n.id}">
-        <div class="status-ico s-${esc(n.severity)}">${n.read ? '' : '<span class="new-dot" role="img" aria-label="Unread"></span>'}${ICON[SEVERITY_ICON[n.severity] ?? 'info']}</div>
-        <div class="row-main"><div class="row-title">${esc(n.title)}</div><div class="row-sub">${esc(n.body)}</div></div>
-        <div class="row-time">${esc(rel(n.created_at))}</div></button>`;
-  return demo ? notifTask(n, row, demo) : `<div class="notif-line">${notifTask(n, row, demo)}<details class="snooze"><summary class="btn small ghost icon-btn" aria-label="Snooze ${esc(n.title)}" title="Snooze">${ICON.clock}</summary>
-    <div class="snooze-menu" role="group" aria-label="Snooze until"><button class="btn small ghost" data-action="snooze-alert" data-id="${n.id}" data-until="hour">For an hour</button><button class="btn small ghost" data-action="snooze-alert" data-id="${n.id}" data-until="tomorrow">Until 8 am tomorrow</button></div></details></div>`;
-}
-
-function notifTask(n, row, demo) {
-  // The task an alert is about, if it's still here: a link to it, and for finished work, how it was.
-  if (!n.task_id || demo) return row;
-  const r = n.rate;
-  const open = `<button class="link small" data-action="open-task" data-id="${n.task_id}">Open task</button>`;
-  return `<div class="notif-rated">${row}<div class="notif-rate">${r ? rateRow(n.task_id, r.part, r.engine, r.engine_label, r.current) : ''}<div class="notif-open">${open}</div></div></div>`;
 }
 
 // ── A task as a Markdown report ──
@@ -5383,11 +5353,6 @@ const ACTIONS = {
     toast(`Deleted ${plural(done, 'task')}${done < picked.length ? `; ${picked.length - done} couldn’t be deleted` : ''}`);
     await load({ force: true });
   },
-  async 'snooze-alert'(el) {
-    await api(`/api/notifications/${el.dataset.id}/snooze`, { method: 'POST', body: { until: el.dataset.until } });
-    toast(el.dataset.until === 'hour' ? 'Snoozed for an hour. It comes back unread.' : 'Snoozed until 8 am tomorrow. It comes back unread.');
-    await load({ force: true });
-  },
   async 'wake-alerts'() {
     const r = await api('/api/notifications/wake', { method: 'POST' });
     toast(`Brought back ${plural(r.woken, 'alert')}`);
@@ -6303,16 +6268,6 @@ const ACTIONS = {
     toast('Claude API key removed');
     await load({ force: true });
   },
-  async 'read-notif'(el) {
-    if (S.data.demo) return;
-    await api(`/api/notifications/${el.dataset.id}/read`, { method: 'POST' });
-    await load({ force: true });
-  },
-  'alert-filter'(el) {
-    S.alertFilter = el.dataset.filter === 'unread' ? 'unread' : 'all';
-    renderPage();
-    $(`[data-action="alert-filter"][data-filter="${S.alertFilter}"]`)?.focus();
-  },
   'clear-read-ask'() {
     S.clearAlerts = true;
     renderPage();
@@ -6418,6 +6373,9 @@ const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, close
 Object.assign(ACTIONS, budgets.actions);
 Object.assign(FORMS, budgets.forms);
 
+// Alerts (features/alerts.js).
+const alertsPage = createAlerts({ S, ICON, esc, api, toast, load, renderPage, emptyBlock, plural, rel, when, byDay, rateRow, severityIcon: SEVERITY_ICON, go: goTo, retryTask });
+Object.assign(ACTIONS, alertsPage.actions);
 // Overview: arranging it, what needs you, what just finished and the backups (features/home.js).
 const home = createHome({ S, ICON, esc, api, toast, load, openPanel, renderPage, emptyBlock, taskRow, plural, rel, syncStanding, go: goTo });
 Object.assign(ACTIONS, home.actions, { 'home-waiting': () => openTaskFilter('upcoming') });
@@ -6451,6 +6409,24 @@ async function afterRestore(r) {
   toast(`Restored ${plural(r.tools, 'tool')}, ${plural(r.tasks, 'task')} and ${plural(r.conversations, 'conversation')}${r.from ? ` from ${r.from}` : ''}${standing.restoredNote(r)}`);
   await load({ force: true });
   renderPage();
+}
+
+/** Runs a task that failed again, from an alert. One that may have left changes behind asks first. True once it started. */
+async function retryTask(id) {
+  const t = await TASKS.find(id);
+  if (!t || t.status !== 'failed') {
+    toast('That task isn’t waiting to run again any more.', true);
+    await load({ force: true });
+    return false;
+  }
+  if (leftChanges(t)) {
+    S.confirmRetry = { id: t.id };
+    await openTask(t.id);
+    $('.recover-ask .btn')?.focus();
+    return false;
+  }
+  await ACTIONS['task-retry']({ dataset: { id: t.id } });
+  return true;
 }
 
 /** Before running again on top of what an attempt may have changed: the panel asks (features/tasks.js recovery). */

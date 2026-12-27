@@ -22,6 +22,16 @@ export function sendDueReminders(now = new Date()) {
   return due.length;
 }
 
+/** Changes in a separate copy that have waited a day for your decision: told once for each. No file names. */
+export function remindReviews(now = new Date()) {
+  const waiting = db.prepare(`SELECT w.id, w.pending, t.id AS task, t.name FROM workspaces w JOIN tasks t ON t.id = w.task_id
+    WHERE w.state = 'open' AND w.pending > 0 AND w.updated_at <= ?`).all(new Date(now.getTime() - 24 * 3_600_000).toISOString());
+  return waiting.filter((w) => notify({
+    kind: 'review', severity: 'info', title: `Waiting for your review: ${w.name}`,
+    body: `${w.pending} changed file${w.pending === 1 ? ' has' : 's have'} waited for a day. Your folder isn’t changed until you accept.`, dedupe: `review:${w.task}:${w.id}`,
+  })).length;
+}
+
 const usd = (n) => `$${n.toFixed(2)}`;
 /** Monday from 8 am (this computer's time): a summary of the last 7 days, once a week. Figures only, no task names. */
 export function weeklyDigest(now = new Date()) {
