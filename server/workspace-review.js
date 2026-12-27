@@ -641,8 +641,21 @@ function setAside(ws, rel) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   fs.copyFileSync(from, to);
 }
+/** Removes a link or junction itself, never what it points to. */
+function dropLink(at) {
+  if (!lstat(at)?.isSymbolicLink()) return;
+  try {
+    fs.unlinkSync(at);
+  } catch {
+    fs.rmdirSync(at); // a junction, where unlink doesn't take one
+  }
+}
 function writeCopy(ws, start, rel, buf) {
-  const full = inside(placeOf(ws).work, rel);
+  const { work } = placeOf(ws);
+  const full = inside(work, rel);
+  // Reviewed files are never links, so one in the way was made by the AI and could lead out of the copy.
+  for (let i = rel.indexOf('/'); i > 0; i = rel.indexOf('/', i + 1)) dropLink(inside(work, rel.slice(0, i)));
+  dropLink(full);
   if (buf) {
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, buf);

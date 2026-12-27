@@ -11,7 +11,8 @@
  * where the Cloud Runner's address and key are read. listEngines() uses the same rules, so routing, AI teams and Ask all
  * pick from the AIs that are allowed, and the pages say why the others aren't ready.
  */
-import { getRaw, setRaw } from './db.js';
+import path from 'node:path';
+import { DATA_DIR, db, getRaw, setRaw } from './db.js';
 import { folderKey, nearestProject, realFolder } from './folders.js';
 import { HttpError } from './util.js';
 
@@ -94,8 +95,29 @@ export const write = (patch) => setRaw(KEY, { ...read(), ...patch });
 export const sameCompanyOnly = () => read().same_company;
 
 // ── The rules ──
+/**
+ * Your own folder behind a path in one of the app's separate copies (workspaces.js), so a copy follows the list of the
+ * folder it was made from. Any other path stays as it is; null when it isn't known which folder a copy belongs to.
+ */
+function ownFolder(folder) {
+  const at = realFolder(folder);
+  const root = path.join(DATA_DIR, 'workspaces');
+  for (const r of new Set([root, realFolder(root)])) {
+    const rel = path.relative(r, at);
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) continue;
+    const [id, , ...rest] = rel.split(path.sep);
+    const ws = db.prepare("SELECT folder, CASE WHEN json_valid(data) THEN json_extract(data, '$.top') END AS top FROM workspaces WHERE id = ?").get(id.toLowerCase());
+    return ws ? path.join(realFolder(ws.top || ws.folder), ...rest) : null; // a repository's copy holds all of it
+  }
+  return at;
+}
+
 /** The project list that counts in a folder, or null. */
-export const projectFor = (folder, projects) => (folder ? nearestProject(realFolder(folder), projects) : null);
+export function projectFor(folder, projects) {
+  if (!folder || !projects.length) return null;
+  const at = ownFolder(folder);
+  return at ? nearestProject(at, projects) : { folder, engines: [] };
+}
 export const allows = (list, engineId) => !list || list.includes(engineId);
 
 /** Why an AI may not be used (in this folder), or null when it may. */

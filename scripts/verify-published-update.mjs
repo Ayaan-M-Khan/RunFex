@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { patiently, releaseFetch } from './release-api.mjs';
+
+// Only for the release lookup (release-api.mjs), and not handed on to any program the check starts.
+const token = process.env.RELEASE_API_TOKEN || null;
+delete process.env.RELEASE_API_TOKEN;
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'runfex-published-update-'));
 process.env.ACC_DATA_DIR = root;
@@ -11,7 +16,7 @@ let db;
 try {
   ({ db } = await import('../server/db.js'));
   const { checkForUpdate, downloadInstaller, DOWNLOAD_PREFIX } = await import('../server/updates.js');
-  const { asset, error, latest, via } = await checkForUpdate({ force: true });
+  const { asset, error, latest, via } = await patiently(() => checkForUpdate({ force: true, fetchImpl: releaseFetch({ token }) }));
   assert.equal(error, null, error ?? undefined);
   assert.equal(via, 'web', 'The public release should be discoverable without a GitHub sign-in.');
   assert.ok(asset, 'The latest release needs a Windows installer.');

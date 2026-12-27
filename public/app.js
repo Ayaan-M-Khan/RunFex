@@ -14,6 +14,7 @@ import { createReview, reviewNote, reviewSig, wayText } from './features/review.
 import { createBackups } from './features/backups.js';
 import { createRoutePreview } from './features/routing-preview.js';
 import { createDiagnostics } from './features/diagnostics.js';
+import { createUpdates } from './features/updates.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -2137,7 +2138,7 @@ const VIEWS = {
           })()}
         </section>` : ''}
 
-        ${updateCard(d)}
+        ${updates.card(d)}
 
         <section class="card" id="set-backup" tabindex="-1"><div class="card-head">${ICON.download}<h3>Backup</h3></div>
           <p class="muted small">Save your tools, tasks and their results, conversations, alerts and settings to a file. Backups never include your password, API keys or ingest tokens, so a backup file is safe to keep, and you add keys again after restoring.</p>
@@ -2546,30 +2547,6 @@ async function confirmRetention(days) {
     };
     root.addEventListener('click', onPick, true);
   });
-}
-
-// ── Updates ──────────────────────────────────────────────────────────────
-function updateCard(d) {
-  const u = d.update ?? {};
-  const dis = d.demo ? 'disabled' : '';
-  const status = u.available
-    ? `<b>Version ${esc(u.latest)} is available.</b> You have ${esc(u.current)}.`
-    : u.latest && !u.error
-      ? `You have the newest version, ${esc(u.current)}.`
-      : `You have version ${esc(u.current ?? 'unknown')}.`;
-  const action = u.can_install
-    ? `<button class="btn primary" data-action="install-update" ${dis}>${ICON.download}Install ${esc(u.latest)} and restart</button>`
-    : u.available
-      ? `<a class="btn primary" href="${esc(u.url)}" target="_blank" rel="noopener">${ICON.external}Get ${esc(u.latest)} from GitHub</a>`
-      : '';
-  return `<section class="card" id="updates" tabindex="-1"><div class="card-head">${ICON.refresh}<h3>Updates</h3>${u.available ? '<span class="tag accent">New version</span>' : ''}</div>
-    <p class="small update-status">${status}</p>
-    ${u.error ? `<div class="callout warn small">Couldn’t check: ${esc(u.error)}</div>` : ''}
-    ${u.available && u.notes ? `<details class="release-notes"><summary>What’s new in ${esc(u.latest)}</summary><div class="md">${md(u.notes)}</div></details>` : ''}
-    <div class="form-actions">${action}<button class="btn" data-action="check-update" ${dis}>Check now</button>
-      <span class="faint small">${u.checked_at ? `Checked ${esc(rel(u.checked_at))}` : 'Not checked yet'}</span></div>
-    <p class="fine">Reads the public list of releases on GitHub; no account or data of yours is sent.${u.can_install ? ' Installing keeps your data and settings, and the app opens again by itself.' : d.desktop_app ? '' : ' Running as a server: download the new version and restart it yourself.'}</p>
-  </section>`;
 }
 
 // ── Cloud sync (Settings): an encrypted copy of your data in your Cloud Runner (server/cloud-sync.js) ──
@@ -3130,6 +3107,19 @@ window.accQuickAsk = () => {
     return $('#dock #chat-input')?.focus();
   }
   toggleDock(true);
+};
+
+/** The computer woke up (electron/main.js): what's on the page may be hours old. */
+window.accRefresh = () => {
+  if (S.user) load();
+};
+/** A Windows notification about a task was clicked. */
+window.accOpenTask = (id) => {
+  if (!S.user || !S.data) return;
+  const open = () => !S.data.demo && openTask(Number(id));
+  if (S.page === 'tasks') return open();
+  window.addEventListener('hashchange', open, { once: true }); // after the page's own handler has drawn Tasks
+  location.hash = '#tasks';
 };
 
 /** The folders you used last, under a folder box: one click fills it in. */
@@ -5679,35 +5669,6 @@ const ACTIONS = {
     if (S.page !== 'settings') location.hash = '#settings';
     setTimeout(() => document.getElementById('updates')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
   },
-  async 'check-update'(el) {
-    el.disabled = true;
-    el.textContent = 'Checking…';
-    try {
-      const u = await api('/api/update/check', { method: 'POST' });
-      toast(u.error ? `Couldn’t check: ${u.error}` : u.available ? `Version ${u.latest} is available` : 'You have the newest version', Boolean(u.error));
-      await load({ force: true });
-    } finally {
-      if (el.isConnected) {
-        el.disabled = false;
-        el.textContent = 'Check now';
-      }
-    }
-  },
-  async 'install-update'(el) {
-    el.disabled = true;
-    el.textContent = 'Downloading…';
-    try {
-      const r = await api('/api/update/install', { method: 'POST' });
-      clearTimeout(S.timer);
-      openPanel('Updating', `<div class="updating"><span class="spin"></span><div><b>Installing version ${esc(r.version)}</b><p class="muted small">RunFex closes now and opens again by itself in a minute. Your data and settings stay as they are.</p></div></div>`, { center: true, focus: false });
-    } catch (err) {
-      if (el.isConnected) {
-        el.disabled = false;
-        el.innerHTML = `${ICON.download}Try the update again`;
-      }
-      throw err;
-    }
-  },
   'new-automation'(el) {
     const t = AUTO_TEMPLATES[Number(el.dataset.template)];
     openAutomation(t ? { ...t, schedule: { ...t.schedule } } : {});
@@ -6329,6 +6290,8 @@ const reviews = createReview({
 });
 Object.assign(ACTIONS, reviews.actions);
 // Backups on this computer, and the preview before a restore (features/backups.js).
+const updates = createUpdates({ S, esc, ICON, api, toast, load, md, rel, fmtBytes, openPanel });
+Object.assign(ACTIONS, updates.actions);
 const localBackups = createBackups({ S, esc, ICON, api, toast, plural, rel, when, fmtBytes, dueIn, restored: afterRestore });
 Object.assign(ACTIONS, localBackups.actions);
 Object.assign(FORMS, localBackups.forms);
@@ -6840,7 +6803,8 @@ async function boot() {
   try {
     st = await api('/api/auth/status');
   } catch (err) {
-    $('#root').innerHTML = `<div class="auth"><div class="auth-card"><div class="callout err">Can’t reach the server: ${esc(err.message)}</div></div></div>`;
+    $('#root').innerHTML = `<div class="auth"><div class="auth-card"><div class="callout err">Can’t reach the server: ${esc(err.message)}</div><div class="form-actions"><button class="btn primary" id="boot-again">Try again</button></div></div></div>`;
+    $('#boot-again').addEventListener('click', () => location.reload());
     return;
   }
   if (!st.user) return showAuth();
@@ -6853,6 +6817,7 @@ async function boot() {
   await load({ force: true });
   schedulePoll();
   sending.onOpen();
+  updates.announce();
 }
 
 boot();
