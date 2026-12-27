@@ -106,3 +106,33 @@ test('after a restore, a follow-up to an assistant task can still be run again',
   assert.equal(JSON.parse(row(again.task_id).detail).previous.task_id, first.id);
   await ended(again.task_id);
 });
+
+test('a file the AI renamed only in upper and lower case isn’t lost when its new name is accepted first, as Windows sees names', async (t) => {
+  const logo = Buffer.from([0, 1, 2, 3, 0]);
+  const d = folder({ 'Logo.png': logo });
+  // The scripted AI writes text, so the picture is a file with a NUL in it.
+  const { ws } = await work(d, { delete: ['Logo.png'], write: { 'logo.png': logo.toString('latin1') } });
+  const list = fs.readdirSync;
+  const fold = (p) => {
+    if (path.dirname(String(p)) !== d) return p;
+    const hit = list(d).find((f) => f.toLowerCase() === path.basename(p).toLowerCase());
+    return hit ? path.join(d, hit) : p;
+  };
+  for (const name of ['lstatSync', 'statSync', 'readFileSync', 'existsSync', 'unlinkSync', 'createReadStream']) {
+    const real = fs[name];
+    t.mock.method(fs, name, (p, ...rest) => real(fold(p), ...rest));
+  }
+  const native = fs.realpathSync.native;
+  t.mock.method(fs.realpathSync, 'native', (p, ...rest) => native(fold(p), ...rest));
+  let r = await R.getReview(ws);
+  const added = r.files.find((f) => f.path === 'logo.png');
+  assert.match(added.conflict?.why ?? '', /Logo\.png/);
+  await assert.rejects(async () => R.decide(ws, { path: 'logo.png', v: added.v, action: 'accept' }), { status: 409 });
+  const gone = r.files.find((f) => f.path === 'Logo.png');
+  r = await R.decide(ws, { path: 'Logo.png', v: gone.v, action: 'accept' });
+  r = await R.decide(ws, { path: 'logo.png', v: added.v, action: 'accept' });
+  t.mock.restoreAll();
+  assert.equal(r.state, 'applied');
+  assert.deepEqual(fs.readdirSync(d), ['logo.png']);
+  assert.ok(fs.readFileSync(path.join(d, 'logo.png')).equals(logo));
+});

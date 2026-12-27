@@ -98,6 +98,14 @@ async function standing(ws, f) {
   const st = lstat(full);
   if (st && !st.isFile()) return { conflict: 'blocked', why: 'something else with this name is in your folder now', now: null, full };
   const now = st ? await hashOf(full) : null;
+  if (st && f.change === 'added') {
+    // On Windows a file the AI renamed only in upper and lower case is still there under its old name: not the same file
+    // as the new one yet, or accepting the old name's removal afterwards would delete the only copy.
+    const rel = path.relative(ws.folder, fs.realpathSync.native(full)).split(path.sep).join('/');
+    if (rel !== f.path && rel.toLowerCase() === f.path.toLowerCase() && lstat(inside(placeOf(ws).base, rel))) {
+      return { conflict: 'blocked', why: `your folder still has it as ${rel}. Decide on ${rel} first`, now: null, full };
+    }
+  }
   if (now === f.after) return { same: true, now, full };
   if (now === f.before) return { ok: true, now, full };
   const conflict = f.change === 'added' ? 'exists' : now ? 'changed' : 'gone';
