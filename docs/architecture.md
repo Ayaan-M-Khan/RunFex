@@ -1,6 +1,6 @@
 # How RunFex fits together
 
-A short map for finding your way. The README has a line on almost every server file, and most files start with a comment that says what they do.
+A short map for finding your way. [Developing RunFex](guide/developing.md#what-each-file-does) has a line on almost every server file, and most files start with a comment that says what they do.
 
 ## The three parts
 

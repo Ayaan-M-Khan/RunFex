@@ -72,7 +72,7 @@ The commits that added the RunFex shape and its present colours name no AI tool.
 | Typefaces | Inter and Newsreader, from npm packages | See the licence audit |
 | `test/fixtures/fake-claude.mjs`, `scripts/dev-fake-claude.js` | Written for RunFex. They imitate the command-line format of Claude Code | No Anthropic code found in them |
 | Demo data, `server/demo.js` | Written for RunFex. Example names and addresses | No real account data seen |
-| `docs/screenshots/*.png` | Taken from RunFex in demo mode | Four of the nine were opened. They show product names and coloured initials, no provider logos, and a neutral account. No metadata in any of the nine |
+| `docs/screenshots/*.png` | Taken from RunFex with sample data on 2026-12-27; in `review.png` a script stands in for the AI | They show product names and coloured initials, no provider logos, and a made-up account |
 | Documents and scripts in `docs/` and `scripts/` | Written for RunFex | Texts in `scripts/licenses/texts/` belong to their own authors |
 
 ## What changed in `vendor/temp`

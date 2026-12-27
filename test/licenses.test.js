@@ -151,7 +151,7 @@ test('copyright lines are read without the wording of the licence itself', () =>
 });
 
 test('documents make none of the licence claims known to be wrong', () => {
-  const docs = ['README.md', 'THIRD_PARTY_NOTICES.md', ...fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
+  const docs = ['README.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md', ...['docs', 'docs/guide'].flatMap((d) => fs.readdirSync(path.join(root, d)).filter((f) => f.endsWith('.md')).map((f) => `${d}/${f}`))];
   for (const f of docs) {
     for (const line of read(f).split('\n')) {
       if (/anthropic(-ai\/sdk| sdk| typescript sdk)/i.test(line) && /\bMIT\b/.test(line)) assert.match(line, /Apache/, `${f} calls the Anthropic SDK MIT: ${line}`);
