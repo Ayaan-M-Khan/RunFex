@@ -61,7 +61,7 @@ export function redirectUri(req) {
   const base = process.env.ACC_PUBLIC_URL?.replace(/\/+$/, '');
   if (base) return `${base}/api/auth/google/callback`;
   const host = String(req.get('host') ?? '');
-  if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/.test(host)) throw new HttpError(400, 'Sign in with Google works on this computer’s own address (127.0.0.1). To use it from elsewhere, set ACC_PUBLIC_URL to your HTTPS address and register it in Google Cloud.');
+  if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/.test(host)) throw new HttpError(400, 'Sign in with Google works on this computer’s own address (127.0.0.1). To use it from elsewhere, set ACC_PUBLIC_URL to your HTTPS address, and use a Google client of type “Web application” with that address followed by /api/auth/google/callback as its redirect.');
   return `http://${host}/api/auth/google/callback`;
 }
 
@@ -69,7 +69,7 @@ export function redirectUri(req) {
 export function startGoogleFlow(req, { purpose, userId = null, remember = false }) {
   // Without a public address Google returns to the server's own computer, so only someone there may start: a sign-in
   // started elsewhere would hand that person the session of whoever finishes it here.
-  if (!process.env.ACC_PUBLIC_URL && !/^(::ffff:)?127\.|^::1$/.test(req.socket?.remoteAddress ?? '')) throw new HttpError(400, 'Sign in with Google works on the computer RunFex runs on. To use it from elsewhere, set ACC_PUBLIC_URL to your HTTPS address and register it in Google Cloud.');
+  if (!process.env.ACC_PUBLIC_URL && !/^(::ffff:)?127\.|^::1$/.test(req.socket?.remoteAddress ?? '')) throw new HttpError(400, 'Sign in with Google works on the computer RunFex runs on. To use it from elsewhere, set ACC_PUBLIC_URL to your HTTPS address, and use a Google client of type “Web application” with that address followed by /api/auth/google/callback as its redirect.');
   const client = googleClient();
   if (!client) throw new HttpError(400, 'Sign in with Google isn’t set up. Add your Google client ID in Sign-in & security.');
   if (purpose === 'login' && !googleStatus().linked) throw new HttpError(400, 'No Google account is linked yet. Sign in with your password, then link one in Sign-in & security.');

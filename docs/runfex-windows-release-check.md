@@ -41,10 +41,17 @@ pull requests and on pushes to `main`.
    installed and started and that the moved profile is untouched. Full checks
    resume once a release with the move is published.
 
-7. The `runfex-upgrade` scenario installs the published RunFex v1.33.4 build
+7. The `runfex-upgrade` scenario installs the published RunFex v1.34.0 build
    and starts it in the tray before running the candidate installer. It checks
    automatic relaunch and confirms the existing install location, sign-in,
    setting, conversation, and shortcuts carry over.
+
+8. The `reinstall` scenario installs the candidate in a folder whose path has
+   spaces, seeds the same data, and uninstalls it with the command Windows'
+   Installed apps list uses. The program, its registration and its shortcuts
+   must be gone and every data file unchanged. It then installs the candidate
+   there again and runs the step 3 sign-in, setting, conversation and shortcut
+   checks.
 
 ## Interactive check
 

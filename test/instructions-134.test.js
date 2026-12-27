@@ -30,6 +30,7 @@ const { READ_TOOLS } = await import('../server/assistant-tools.js');
 const { refreshSummary } = await import('../server/summary.js');
 const { makeBackup, restoreBackup } = await import('../server/backup.js');
 const { buildState } = await import('../server/state.js');
+const { saveDisclosure } = await import('../server/disclosure.js');
 const { demoState, demoProjects } = await import('../server/demo.js');
 
 claudeCode.resolve = () => ({ command: process.execPath, prefix: [FAKE], env: {}, path: FAKE });
@@ -193,6 +194,7 @@ test('the Claude API, the chat (general only) and an automation get them; the da
   assert.match(row(id).standing, /Site rules/);
   const before = fs.readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').length;
   systems.length = 0;
+  saveDisclosure({ seen: true }); // on a new install the summary is built by rules until you've seen what's sent
   await refreshSummary();
   const ran = fs.readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').slice(before) + systems.join('');
   assert.match(ran, /daily status summary/, 'an AI wrote it');

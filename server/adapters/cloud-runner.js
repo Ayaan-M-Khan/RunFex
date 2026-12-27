@@ -2,12 +2,14 @@
  * RunFex Cloud Runner: your own app in Google AI Studio that runs Gemini jobs on its server, so they keep going
  * while this computer is off. The runner offers a read-only feed of your jobs and daily tokens; RunFex reads it with
  * an access key you create in the runner's desktop connection panel, and lists the jobs on Tasks with the rest of your
- * work. RunFex sends the runner nothing but that key.
+ * work. Reading the feed sends the runner nothing but that key; usage stats (cloud-stats.js) and encrypted backups
+ * (cloud-sync.js) go to it separately.
  *
  * Feed: GET <feed URL> with "Authorization: Bearer mcr_…" →
  *   { app: { name, version }, tasks: [{ id, name, status, progress, started_at, finished_at, error, result, model }],
  *     usage: [{ day, model, input_tokens, output_tokens, requests }] }
  */
+import { checkCloud, withCut } from '../sending.js';
 import { AdapterError, nowIso } from '../util.js';
 import { readLimitedText, ResponseTooLargeError } from '../http-limits.js';
 
@@ -39,19 +41,20 @@ export function parseConnection(secret) {
 
 /** Reads the feed. Errors say what to do in plain words; the key never appears in them. */
 export async function readFeed(secret, { fetchImpl = fetch } = {}) {
+  checkCloud(); // not in local-only mode (disclosure.js)
   const { url, key } = parseConnection(secret);
   const host = new URL(url).host;
   let res;
   try {
     // No redirects: the key is only ever sent to the address you gave.
-    res = await fetchImpl(url, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetchImpl(url, { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' }, redirect: 'error', signal: withCut(AbortSignal.timeout(TIMEOUT_MS)) });
   } catch {
-    throw new AdapterError(`Couldn’t reach the runner at ${host}. Check that it’s published and the feed URL is right.`);
+    throw new AdapterError(`Couldn’t reach the runner at ${host}. Check that it’s published and the feed URL is right.`, 'offline');
   }
-  if (res.status === 401 || res.status === 403) throw new AdapterError('The runner refused the access key. Sign in to it again in Settings → Cloud sync, or create a new key in its desktop connection panel and paste it here.');
+  if (res.status === 401 || res.status === 403) throw new AdapterError('The runner refused the access key. Sign in to it again in Settings → Cloud sync, or create a new key in its desktop connection panel and paste it here.', 'key');
   if (res.status === 404) throw new AdapterError(`The runner at ${host} has no feed at that address. Copy the feed URL again from its desktop connection panel.`);
-  if (res.status === 429) throw new AdapterError('The runner is limiting requests right now. RunFex tries again at the next sync.');
-  if (!res.ok) throw new AdapterError(`The runner returned an error (${res.status}). RunFex tries again at the next sync.`);
+  if (res.status === 429) throw new AdapterError('The runner is limiting requests right now. RunFex tries again at the next sync.', 'limit');
+  if (!res.ok) throw new AdapterError(`The runner returned an error (${res.status}). RunFex tries again at the next sync.`, 'server');
   let text;
   try {
     text = await readLimitedText(res, MAX_BYTES);
@@ -62,10 +65,10 @@ export async function readFeed(secret, { fetchImpl = fetch } = {}) {
   try {
     feed = JSON.parse(text);
   } catch {
-    throw new AdapterError('That address didn’t reply with the runner’s feed. Copy the feed URL again from its desktop connection panel.');
+    throw new AdapterError('That address didn’t reply with the runner’s feed. Copy the feed URL again from its desktop connection panel.', 'reply');
   }
   if (!feed || typeof feed !== 'object' || !Array.isArray(feed.tasks) || !Array.isArray(feed.usage)) {
-    throw new AdapterError('That address didn’t reply with the runner’s feed. Copy the feed URL again from its desktop connection panel.');
+    throw new AdapterError('That address didn’t reply with the runner’s feed. Copy the feed URL again from its desktop connection panel.', 'reply');
   }
   return feed;
 }
@@ -94,13 +97,14 @@ export default {
   credential: {
     label: 'Feed URL and access key',
     placeholder: 'https://…/api/meridian/feed mcr_…',
-    help: 'In the runner, open the desktop connection tab and create an access key. Paste the feed URL, a space, then the key. Or skip the key: Settings → Cloud sync → Sign in with Google.',
+    help: 'In the runner, open the desktop connection tab and create an access key. Paste the feed URL, a space, then the key. Or skip the key: Settings → Cloud sync → Sign in to your runner.',
   },
   capabilities: { usage: 'api', cost: 'none', limits: 'manual', tasks: 'api', control: 'none' },
   notes: [
     'Jobs you start in the runner are listed here with their status, result and errors, read from the runner every time RunFex syncs API tools (Settings → Budgets and syncing).',
     'Tokens are the counts Gemini reported for each job. Cost isn’t shown: the runner doesn’t report a price.',
-    'RunFex only reads the feed. It sends the runner nothing but the access key, and can’t start, stop or change jobs there.',
+    'For your jobs, RunFex only reads the feed, using the access key. It can’t start, stop or change them.',
+    'Once connected, RunFex also sends your runner usage stats (counts, your AI apps’ connection status and this computer’s name) until you turn them off, and encrypted backups if you turn on cloud sync. Both are in Settings → Cloud sync.',
     'Revoke the key in the runner to cut RunFex off at any time.',
   ],
   async test({ secret }) {

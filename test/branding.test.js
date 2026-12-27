@@ -13,7 +13,7 @@ const pkg = JSON.parse(read('package.json'));
 
 test('inline and map marks use the canonical RunFex geometry', () => {
   const canonical = read('assets/icon.svg').match(/<path\s+d="([^"]+)"/)[1];
-  const inline = read('public/app.js').match(/brand: svg\('([^']+)'/)[1];
+  const inline = read('public/core/icons.js').match(/brand: svg\('([^']+)'/)[1];
   assert.ok(inline.includes(`d="${canonical}"`));
   assert.ok(inline.includes('transform="scale(.03125)"'));
   assert.match(read('public/map.js'), /map-hub-icon[^\n]*h\.ICON\.brand/);

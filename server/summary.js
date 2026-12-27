@@ -3,6 +3,8 @@ import { buildState } from './state.js';
 import { claudeClient, claudeErrorMessage, recordUsage, MODEL, CLAUDE_KEY_AAD as SUMMARY_KEY_AAD } from './claude.js';
 import { currentEngine } from './engine-list.js';
 import { runCliEngine } from './engines.js';
+import { mayAct, visibleTo } from './disclosure.js';
+import { stoppedByYou } from './sending.js';
 import { nowIso } from './util.js';
 
 /** The facts a summary may mention. Nulls mean "not available", and the summary must say so rather than guess. */
@@ -24,7 +26,7 @@ export function buildFacts(state) {
     })),
     next_up: upcoming.slice(0, 5).map((t) => ({ name: t.name, tool: t.tool_name, at: t.scheduled_for })),
     completed_today: stats.completed_today,
-    failed_today: tasks.filter((t) => t.status === 'failed' && t.finished_at?.startsWith(state.generated_at.slice(0, 10))).map((t) => ({ name: t.name, tool: t.tool_name, error: t.error })),
+    failed_today: tasks.filter((t) => t.status === 'failed' && !t.outcome && t.finished_at?.startsWith(state.generated_at.slice(0, 10))).map((t) => ({ name: t.name, tool: t.tool_name, error: t.error })),
     cost_today_usd: stats.cost_today,
     cost_month_usd: stats.cost_mtd,
     monthly_ceiling_usd: stats.ceiling_usd,
@@ -41,7 +43,8 @@ export function ruleSummary(f) {
     `${f.tools.length} tool${f.tools.length === 1 ? ' is' : 's are'} connected` +
       (errored.length ? `, and ${errored.map((t) => t.name).join(', ')} need${errored.length === 1 ? 's' : ''} attention.` : '.'),
   );
-  if (f.running.length) parts.push(`Running now: ${f.running.map((t) => `${t.name} (${t.tool})`).join(', ')}.`);
+  // Three names say enough; a long queue would fill the page.
+  if (f.running.length) parts.push(`Running now: ${f.running.slice(0, 3).map((t) => `${t.name} (${t.tool})`).join(', ')}${f.running.length > 3 ? ` and ${f.running.length - 3} more` : ''}.`);
   parts.push(`${f.completed_today} task${f.completed_today === 1 ? '' : 's'} finished today` +
     (f.failed_today.length ? ` and ${f.failed_today.length} failed.` : '.'));
   if (f.next_up.length) parts.push(`Next up: ${f.next_up[0].name}${f.next_up[0].at ? ` at ${f.next_up[0].at.slice(11, 16)} UTC` : ''}.`);
@@ -87,23 +90,27 @@ async function aiSummary(facts, engine) {
   return text;
 }
 
-/** The AI that writes the summary, or null to build it from rules (switched off in Settings, or nothing ready). */
-const summaryEngine = () => (getSettings().summary_mode === 'rules' ? null : currentEngine());
+/**
+ * The AI that writes the summary, or null to build it from rules (switched off in Settings, local-only
+ * mode, before you've seen what's sent, or nothing ready).
+ */
+const summaryEngine = () => (getSettings().summary_mode === 'rules' || !mayAct() ? null : currentEngine());
 
 let refreshing = null;
 
 /** Rebuilds the summary: written by the assistant's AI when one is ready, otherwise from fixed rules. */
 export function refreshSummary() {
   refreshing ??= (async () => {
-    const facts = buildFacts(buildState());
+    const state = buildState();
+    const facts = buildFacts(state);
     const engine = summaryEngine();
     let result;
     if (engine && facts.tools.length) {
       setRaw('summary_ai_attempt', { at: nowIso(), engine: engine.id });
       try {
-        result = { text: await aiSummary(facts, engine), source: 'ai', by: engine.label, generated_at: nowIso() };
+        result = { text: await aiSummary(buildFacts(visibleTo(engine.id, state)), engine), source: 'ai', by: engine.label, generated_at: nowIso() };
       } catch (err) {
-        result = { text: ruleSummary(facts), source: 'rules', generated_at: nowIso(), error: `AI summary unavailable: ${claudeErrorMessage(err)}` };
+        result = { text: ruleSummary(facts), source: 'rules', generated_at: nowIso(), ...(stoppedByYou(err.message) ? {} : { error: `AI summary unavailable: ${claudeErrorMessage(err)}` }) };
       }
     } else {
       result = { text: ruleSummary(facts), source: 'rules', generated_at: nowIso() };

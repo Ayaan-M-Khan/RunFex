@@ -1,0 +1,50 @@
+/* RunFex feature styles: Diagnostics, and the routing preview. Uses the tokens in design/foundation.css. */
+
+.page-diagnostics .page { display: grid; gap: 16px; }
+.dg-row, .dg-report { border-top: 0.5px solid var(--border-sub); }
+.dg-row:first-child { border-top: 0; }
+.dg-row > summary { display: flex; align-items: center; gap: 12px; padding: 10px 4px; cursor: pointer; list-style: none; border-radius: var(--r-xs); }
+.dg-row > summary::-webkit-details-marker { display: none; }
+.dg-row > summary:hover { background: var(--select); }
+.dg-row > summary > .min0 { flex: 1; }
+.dg-row > summary b { font-weight: 500; }
+.dg-row > summary > svg { flex: none; width: 12px; height: 12px; color: var(--text-3); transition: transform var(--dur) var(--ease); }
+.dg-row[open] > summary > svg { transform: rotate(90deg); }
+.dg-state { flex: none; color: var(--text-3); font-size: 12.5px; }
+.dg-state.ok { color: var(--ok); }
+.dg-state.warn { color: var(--warn); }
+.dg-state.err { color: var(--err); }
+.dg-body { padding: 4px 4px 16px 44px; }
+.dg-body p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.dg-facts { margin: 0; }
+.dg-facts > div { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; padding: 5px 0; font-size: 12.5px; }
+.dg-facts dt { color: var(--text-3); }
+.dg-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.dg-report { border-top: 0; }
+.dg-report summary { padding: 6px 0; color: var(--text-2); font-size: 12.5px; cursor: pointer; }
+.dg-report pre { max-height: 320px; margin: 6px 0 12px; padding: 12px; overflow: auto; border-radius: var(--r-sm); background: var(--surface-2); color: var(--text); font: 12px/1.55 var(--mono); white-space: pre-wrap; }
+
+/* Where a request would go. */
+.rp { flex: 1 1 100%; min-width: 0; text-align: left; font-size: 12.5px; }
+.rp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.rp-head > .route-why, .rp-head > .warn-text { flex: 1 1 240px; min-width: 0; font-size: 12.5px; }
+.rp-ai { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.rp-ai b { font-weight: 500; }
+.rp-more > summary { width: fit-content; margin-top: 6px; color: var(--text-3); cursor: pointer; }
+.rp-more > summary:hover { color: var(--text); }
+.rp-facts { margin: 8px 0 0; }
+.rp-facts > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 3px 0; }
+.rp-facts dt { color: var(--text-3); }
+.rp-facts dd { margin: 0; overflow-wrap: anywhere; }
+.rp-others { margin: 8px 0 0; padding: 0; list-style: none; }
+.rp-others li { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 4px 0; border-top: 0.5px solid var(--border-sub); }
+.rp-note { flex: 1; min-width: 0; }
+.rp-others li > :last-child { margin-left: auto; flex: none; }
+#ct-route:not(:empty) { padding: 10px 12px; border-radius: var(--r-sm); background: var(--select); }
+
+@media (max-width: 640px) {
+  .dg-body { padding-left: 4px; }
+  .dg-facts > div, .rp-facts > div { grid-template-columns: 1fr; gap: 0; }
+  .rp-others li { flex-wrap: wrap; }
+}
+.page-tools .head-actions { display: flex; flex-wrap: wrap; gap: 8px; }

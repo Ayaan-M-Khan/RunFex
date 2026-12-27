@@ -1,0 +1,75 @@
+# Changelog
+
+What changed in each version of RunFex. Installers are on the [Releases page](https://github.com/Ayaan-M-Khan/RunFex/releases).
+
+## 1.35.0
+
+### New features
+
+- **Review before applying.** A task or AI team can work in a separate copy of a folder, or on a Git branch of its own. You accept or reject its changes by file or by part before anything reaches your folder. Read only is a choice too.
+- **Project settings.** Each project can have its own preferred AI and model, way of changing files, AI team roles, check command, folders to leave out, and editor.
+- **Limits.** Cap runs, tokens or dollars a day or a month, for everything or for one tool, project, automation or AI team task. RunFex can tell you, pause automations, or ask first.
+- **What leaves this computer.** Choose which AIs may be used, for everything or for one project, or turn on local-only mode.
+- **Backups on this computer,** made by hand or on a schedule, a preview before every restore, and recovery points you can go back to.
+- **AI teams** can add a test engineer and a documentation writer, run up to three fix rounds, and finish with a summary built from what was recorded.
+- **Automations** have a preview, a check that runs nothing, and a full history that says why a run didn't happen.
+- **Statistics over time:** 7, 30 or 90 days or 12 months next to the period before, by AI, project, automation, team, routing choice, tool or month.
+- **Diagnostics** checks each AI connection without asking an AI anything, and makes a report you can copy.
+- **Overview** shows what needs you and what just finished, and you can arrange its sections.
+
+### Improvements
+
+- Tasks lists your whole history, with filters, sorting and search words such as `tag:`, `ai:` and `file:`.
+- A preview says which AI a request will go to, and why, before you send it.
+- Cancelled and interrupted work is told apart from failures everywhere, including in success rates.
+- Put back shows what it would do to each file first.
+- Repeated alerts are grouped, and alerts open what they're about.
+- Back and forward, what you viewed last, and panel widths that stay as you set them.
+- Updates show real progress, can be stopped, and say afterwards whether they went in.
+- The window remembers its place, loads its page again if it stops responding, and explains a failed start.
+- Every page was checked for keyboard use, names for screen readers, contrast and small windows, and what was found was fixed.
+
+### Bug fixes
+
+- **Put back** could delete files after a folder was read only partly, and could lose the only copy when a write failed. It now writes each file whole.
+- An automation's run history was lost when a backup was restored.
+- Schedules went wrong around daylight-saving changes, time-zone changes and a crash just as a run was due.
+- Task counts on Overview left out older work, and pinned work could disappear behind running work.
+- "Usually takes" and success rates were worked out in different ways on different pages.
+- Closing RunFex could leave AI apps running, and work could start twice after a crash.
+- Cloud backup could call an older copy current, and changes made just before closing weren't sent.
+- "Turn on cloud sync" didn't open its form in some cases.
+- A downloaded backup larger than 64 MB couldn't be restored. The limit is now 400 MB.
+- Lists lost their arrow while pointed at or in focus, and the count of connected tools included the built-in assistant.
+
+### Performance improvements
+
+Measured with 100,000 tasks: Overview's data takes 210 ms instead of 509, Statistics 711 ms instead of 1,588, and the automations list 79 ms instead of 236. A refresh with nothing new sends nothing. [How it was measured](docs/performance.md).
+
+### Compatibility changes
+
+- Your data, sign-in, settings, install folder and shortcuts carry over. The program file is still `Meridian.exe`, so updates and shortcuts keep working.
+- RunFex makes a recovery point before it upgrades the database. Earlier versions can't use what's new here, so go back with a recovery point or backup made before the update.
+- Backups from earlier versions can be restored.
+- After updating, RunFex shows once what is sent to which company. Until you press OK, no AI writes the daily summary.
+
+### Privacy and security improvements
+
+- Which AIs are allowed is checked right before each request, also for follow-ups, hand-overs and automations. An AI that isn't allowed in a project can't read about its tasks in the chat.
+- Privacy, terms, security and data-flow documents, and every bundled package's license, can be read in the app.
+- Wording about sign-in, billing and what stays on your computer was corrected where it claimed too much. The Anthropic SDK is now credited with its right license, Apache-2.0.
+- Files that may hold passwords are never shown or kept in a review.
+
+### Known limitations
+
+- The installer is unsigned, so Windows may warn before running it.
+- Cursor and Gemini (Antigravity) can't work in a separate copy or read only, because RunFex can't hold them to it.
+- A separate copy isn't a sandbox for the whole computer. Folders you opened up in an AI app's own settings may still be reachable.
+- No AI reports what one run cost, so limits in dollars work only for tools whose cost is reported.
+- An automation chained after one that waits for review doesn't see the unaccepted changes.
+- Restoring a backup brings back alerts you had cleared.
+- Making a scheduled backup can hold the app up for about a second when there's a lot of data.
+
+## 1.34.0 and earlier
+
+See the notes on the [Releases page](https://github.com/Ayaan-M-Khan/RunFex/releases).

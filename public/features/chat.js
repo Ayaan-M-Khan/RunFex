@@ -54,7 +54,7 @@ export function refuseText(name, text, files) {
 
 const CLIP = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 7.2l-5.6 5.6a3.4 3.4 0 0 1-4.8-4.8l5.8-5.8a2.3 2.3 0 0 1 3.2 3.2l-5.7 5.7a1.1 1.1 0 0 1-1.6-1.6l5.1-5.1"/></svg>';
 
-export function chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, renderMsgs }) {
+export function chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, renderMsgs, company, onFiles }) {
   const files = () => S.chat.files ?? [];
   const engines = () => (S.data?.engines ?? []).filter((e) => e.ready);
   const engineName = (id) => S.data?.engines?.find((e) => e.id === id)?.label ?? 'Another AI';
@@ -68,6 +68,7 @@ export function chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, ren
     if (!row) return;
     row.innerHTML = chips();
     row.hidden = !files().length;
+    onFiles();
   }
 
   /** Reads files you picked, dropped or pasted, and attaches the ones that are text. Says why for each that isn't. */
@@ -174,7 +175,7 @@ export function chatExtras({ S, $, esc, ICON, toast, engineLogo, engineById, ren
     againRow(items) {
       const open = Boolean(S.chat.againOpen);
       return `<div class="again-row"><button type="button" class="btn small ghost" data-action="again-menu" aria-expanded="${open}">Ask another AI</button>${open
-        ? `<span class="again-list" role="group" aria-label="Which AI should answer the same message">${others(items).map((e) => `<button type="button" class="chip" data-action="ask-again" data-engine="${esc(e.id)}">${engineLogo(e, 'xs')}${esc(e.label)}</button>`).join('')}</span>` : ''}</div>`;
+        ? `<span class="again-list" role="group" aria-label="Which AI should answer the same message">${others(items).map((e) => `<button type="button" class="chip" data-action="ask-again" data-engine="${esc(e.id)}" title="${esc(`Sends your message, its files and the chat so far to ${company(e.id)}`)}">${engineLogo(e, 'xs')}${esc(e.label)} <span class="faint">${esc(company(e.id))}</span></button>`).join('')}</span>` : ''}</div>`;
     },
     /** For chatMarkdown: the files on a message, by name only. */
     markdownFiles: (it) => (it.files?.length ? [`*Attached: ${it.files.map((f) => `${f.name} (${fileSize(f.size)})`).join(', ')}*`, ''] : []),

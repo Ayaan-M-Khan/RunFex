@@ -9,6 +9,14 @@
  *   engine    run a prompt through the CLI, with this app's functions available to it as an MCP server
  *   login / install   commands the app can open in a console window for you
  *
+ * signIn     how status() knows: 'asked' (the app says so itself) or 'found' (a saved sign-in is on this computer; whether
+ *            the provider still accepts it is only known when the app runs)
+ *
+ * engine.readOnly   its 'read' access is enforced by the app itself, whatever the prompt says (its edit tools are off or
+ *                   refused), so a task can be promised to be read only
+ * engine.confined   with 'edit' access it can write only in the folder it runs in, so a separate copy of your folder
+ *                   (workspaces.js) keeps the real one untouched. Left out where that isn't certain.
+ *
  * engine.invocation({ system, prompt, mcp, access }) builds one run. access is what the CLI may do in the folder it
  * runs in: 'none' (only this app's functions), 'read' (read files), 'edit' (read, create and change files) or 'git'
  * (read files and run git commands only; engines with engine.gitAccess). git reset, git clean and history rewrites are
@@ -19,7 +27,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { IS_WIN, resolveCli, runCli, systemExe } from '../local/cli.js';
 import { readClaudeCode, readCodex, readCopilot, readGemini, codexHome, copilotHome, geminiHome } from '../local/logs.js';
-import { AdapterError, nowIso } from '../util.js';
+import { AdapterError, cleanUsage, nowIso } from '../util.js';
 
 const STATUS_TTL_MS = 60_000;
 /**
@@ -80,6 +88,16 @@ const tryJson = (s) => {
   }
 };
 const firstLine = (s) => String(s ?? '').trim().split(/\r?\n/)[0]?.trim() || null;
+/**
+ * Whether an AI app's error is about signing in. Whole words only: "author" and "redesigning" are not.
+ */
+const SIGN_IN_ERROR = /\b(log(ged)?[ -]?(in|out)|sign(ed)?[ -]?(in|out)|api key|authenticat\w*|unauthenticated|unauthori[sz]ed|oauth)\b/i;
+/** What a sign-in check gives when the app didn't answer it: neither signed in nor signed out. */
+const unknownSignIn = (name, r = null) => ({
+  signed_in: null,
+  account: null,
+  detail: `Couldn’t check whether ${name} is signed in${r?.timedOut ? ': it took too long to answer' : r ? `: ${(errorLine(r.stderr) ?? `it stopped with code ${r.code}`).slice(0, 200)}` : ''}.`.replace(/\.\.$/, '.'),
+});
 export const FAKE_CALLS = /<function_calls>|<invoke name=/;
 
 function local({ id, statusCheck, ...def }) {
@@ -90,7 +108,10 @@ function local({ id, statusCheck, ...def }) {
     ...def,
     resolve: () => resolveCli(def.cli.bin, def.cli.candidates, def.cli.skip),
 
-    /** { installed, version, signed_in, account, detail, checked_at }. Cached for a minute unless fresh is set. */
+    /**
+     * { installed, version, signed_in, account, detail, checked_at }. Cached for a minute unless fresh is set.
+     * signed_in is null when the app couldn't be asked: that isn't the same as signed out.
+     */
     async status({ fresh = false } = {}) {
       const hit = statusCache.get(id);
       if (!fresh && hit && Date.now() - hit.at < STATUS_TTL_MS) return hit.value;
@@ -106,7 +127,7 @@ function local({ id, statusCheck, ...def }) {
           ]);
           value = { installed: true, version: ver?.code === 0 ? firstLine(ver.stdout)?.replace(/\s*\(.*\)$/, '') ?? null : null, ...st };
         } catch (err) {
-          value = { installed: true, version: null, signed_in: false, account: null, detail: `Couldn’t check the sign-in: ${err.message}` };
+          value = { installed: true, version: null, signed_in: null, account: null, detail: `Couldn’t check whether ${def.name} is signed in: ${err.message}` };
         }
       }
       value.checked_at = nowIso();
@@ -141,30 +162,31 @@ const npmBin = (name) => (IS_WIN ? [`%APPDATA%\\npm\\${name}.cmd`] : ['/opt/home
 // ── Claude Code ────────────────────────────────────────────────────────────
 export const claudeCode = local({
   id: 'claude-code',
+  signIn: 'asked',
   name: 'Claude Code',
   vendor: 'Anthropic',
   account: 'Claude account',
-  description: 'Sign in with your Claude account (Pro or Max) through Claude Code. No API key.',
+  description: 'Runs the Claude Code app you installed, with the sign-in you set up in it: a Claude plan, an API key or a cloud provider.',
   capabilities: { usage: 'local', cost: 'none', limits: 'none', tasks: 'local', control: 'none' },
   notes: [
-    'Uses the Claude Code app on this computer and the Claude account it is signed in with. The assistant, background tasks and the daily summary can run through it, so they count toward your plan instead of costing API tokens.',
-    'Usage comes from Claude Code’s own session logs on this computer, including sessions from the Claude desktop app. Token counts are exact; cost is not shown because plan usage isn’t priced per token.',
+    'Uses the Claude Code app on this computer and the sign-in you set up in it. The assistant, background tasks and the daily summary can run through it. On a Claude plan they count toward that plan; with an API key or cloud provider they’re billed per use. If an API key is set in your environment, the app may use that instead, billed per use.',
+    'Usage comes from Claude Code’s own session logs on this computer, including sessions from the Claude desktop app. Token counts are the ones Claude Code recorded. Its log format isn’t a published interface, so an update to Claude Code can change what can be read. Cost is not shown because plan usage isn’t priced per token.',
     'Your Claude plan’s remaining limits aren’t written to those logs, so they are not shown.',
     'Sessions active in the last few minutes show as running tasks. They have no finish estimate because an interactive session has no set end.',
   ],
   cli: {
     bin: 'claude',
     candidates: [IS_WIN ? '~\\.local\\bin\\claude.exe' : '~/.local/bin/claude', ...npmBin('claude'), '~/.claude/local/claude'],
-    install: { command: 'npm', args: ['install', '-g', '@anthropic-ai/claude-code'], text: 'npm install -g @anthropic-ai/claude-code', url: 'https://docs.claude.com/en/docs/claude-code/setup' },
-    login: { args: ['auth', 'login'], text: 'claude auth login', help: 'A browser window opens. Sign in with your Claude account and approve access.' },
+    install: { command: 'npm', args: ['install', '-g', '@anthropic-ai/claude-code'], text: 'npm install -g @anthropic-ai/claude-code', url: 'https://code.claude.com/docs/en/setup' },
+    login: { args: ['auth', 'login'], text: 'claude auth login', help: 'Opens Claude Code’s own sign-in, which finishes in your browser with Anthropic. To pay per use instead, run claude auth login --console.' },
     // "Resume a conversation by session ID" (claude --help). Sessions are kept per folder, so it runs in the session's.
     resume: (id) => ['--resume', id],
   },
   async statusCheck(cli) {
     const r = await runCli(cli, ['auth', 'status', '--json'], { timeoutMs: 20_000 });
     const j = tryJson(r.stdout.trim());
-    if (!j) return { signed_in: false, account: null, detail: firstLine(r.stderr) ?? 'Claude Code didn’t report its sign-in status.' };
-    const signedIn = j.loggedIn === true;
+    if (typeof j?.loggedIn !== 'boolean') return unknownSignIn('Claude Code', r);
+    const signedIn = j.loggedIn;
     const method = j.authMethod && j.authMethod !== 'none' ? String(j.authMethod) : null;
     return {
       signed_in: signedIn,
@@ -177,7 +199,9 @@ export const claudeCode = local({
   readLogs: readClaudeCode,
   engine: {
     label: 'Claude Code',
-    via: 'your Claude account',
+    readOnly: true,
+    confined: true,
+    via: 'your own Claude Code sign-in',
     modelArgs: (m) => ['--model', m],
     modelHint: 'opus, sonnet or haiku, or a full model name',
     gitAccess: true,
@@ -208,6 +232,7 @@ export const claudeCode = local({
       let mcpProblem = null;
       const texts = [];
       return {
+        usage: () => cleanUsage(result?.usage), // reported also for a run that failed
         onLine(line) {
           const o = tryJson(line);
           if (!o) return;
@@ -236,7 +261,7 @@ export const claudeCode = local({
           if (mcpProblem) emit({ type: 'notice', text: mcpProblem });
           if (result?.is_error || (result && result.subtype && result.subtype !== 'success')) {
             const msg = typeof result.result === 'string' && result.result ? result.result : `Claude Code stopped (${result.subtype ?? 'error'}).`;
-            return { error: /log ?in|sign ?in|api key|authenticat|oauth/i.test(msg) ? 'Claude Code isn’t signed in. Open Claude Code in the sidebar and choose Sign in.' : msg };
+            return { error: SIGN_IN_ERROR.test(msg) ? 'Claude Code isn’t signed in. Open Claude Code in the sidebar and choose Sign in.' : msg };
           }
           if (!result) return { error: firstLine(run.stderr) ?? `Claude Code exited without a reply (code ${run.code}).` };
           return { text: typeof result.result === 'string' && result.result ? result.result : texts.at(-1) ?? '' };
@@ -251,13 +276,14 @@ const toml = (v) => JSON.stringify(v); // JSON strings and arrays are valid TOML
 
 export const codex = local({
   id: 'codex',
+  signIn: 'asked',
   name: 'Codex',
   vendor: 'OpenAI',
   account: 'ChatGPT account',
-  description: 'Sign in with your ChatGPT account (Plus, Pro or Team) through the Codex CLI. No API key.',
+  description: 'Runs the Codex CLI you installed, with the sign-in you set up in it: a ChatGPT plan or an API key.',
   capabilities: { usage: 'local', cost: 'none', limits: 'local', tasks: 'local', control: 'none' },
   notes: [
-    'Uses the Codex CLI on this computer and the ChatGPT account it is signed in with. The assistant and background tasks can run through it.',
+    'Uses the Codex CLI on this computer and the sign-in you set up in it. The assistant and background tasks can run through it. If an API key is set in your environment, the app may use that instead, billed per use.',
     'Usage and your plan’s usage limits come from Codex’s own session logs. Limits are as of the last Codex session, so they can be out of date until Codex runs again.',
     'Cost is not shown because plan usage isn’t priced per token.',
     'Codex runs read-only here, except in a task you give a folder: there it may change files in that folder (its workspace-write sandbox). It never gets git work, which goes to GitHub Copilot or Claude Code.',
@@ -266,14 +292,16 @@ export const codex = local({
     bin: 'codex',
     candidates: npmBin('codex'),
     install: { command: 'npm', args: ['install', '-g', '@openai/codex'], text: 'npm install -g @openai/codex', url: 'https://developers.openai.com/codex/cli' },
-    login: { args: ['login'], text: 'codex login', help: 'A browser window opens. Sign in with your ChatGPT account.' },
+    login: { args: ['login'], text: 'codex login', help: 'Opens Codex’s own sign-in, which finishes in your browser with OpenAI.' },
     // "codex resume [SESSION_ID]: Session id (UUID) or session name" (codex resume --help).
     resume: (id) => ['resume', id],
   },
   async statusCheck(cli) {
     const r = await runCli(cli, ['login', 'status'], { timeoutMs: 20_000 });
     const text = `${r.stdout}\n${r.stderr}`.trim();
-    const signedIn = r.code === 0 && !/not logged in/i.test(text);
+    const signedOut = /not logged in/i.test(text);
+    if (r.code !== 0 && !signedOut) return unknownSignIn('Codex', r);
+    const signedIn = !signedOut;
     const method = /chatgpt/i.test(text) ? 'ChatGPT' : /api key/i.test(text) ? 'API key' : null;
     return {
       signed_in: signedIn,
@@ -284,16 +312,19 @@ export const codex = local({
   readLogs: readCodex,
   engine: {
     label: 'Codex',
-    via: 'your ChatGPT account',
+    readOnly: true,
+    confined: true,
+    via: 'your own Codex sign-in',
     modelArgs: (m) => ['-m', m],
     modelAt: 1, // after the exec subcommand
     modelHint: 'a model Codex lists for your plan',
-    invocation({ system, prompt, mcp, access = 'none' }) {
+    invocation({ system, prompt, mcp, access = 'none', confine = false }) {
       const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', access === 'edit' ? 'workspace-write' : 'read-only', '-c', 'approval_policy="never"'];
       // On Windows, Codex reads files and writes them only inside its Windows sandbox; without one set up it runs
       // read-only and refuses every command, so it couldn't even read a file. The unelevated sandbox needs no admin
       // rights. A sandbox you set in Codex's own config.toml (for example the elevated one) is kept.
       if (IS_WIN && !codexWindowsSandboxSet()) args.push('-c', 'windows.sandbox="unelevated"');
+      if (confine) args.push('-c', 'sandbox_workspace_write.writable_roots=[]');
       if (mcp) {
         // With approvals off ("never"), Codex refuses MCP tools unless their server's tools are approved up front.
         // Only this app's own server is: its functions are the read-only ones and progress reports a task is given.
@@ -309,7 +340,9 @@ export const codex = local({
       let failed = null;
       let lastError = null;
       let done = false;
+      let used = null;
       return {
+        usage: () => cleanUsage(used, { inclusive: true }),
         onLine(line) {
           const o = tryJson(line);
           if (!o) return;
@@ -319,10 +352,13 @@ export const codex = local({
             emit({ type: 'text', delta: o.item.text });
           } else if (o.type === 'turn.failed') failed = o.error?.message ?? 'Codex couldn’t finish.';
           else if (o.type === 'error') lastError = o.message ?? null;
-          else if (o.type === 'turn.completed') done = true;
+          else if (o.type === 'turn.completed') {
+            done = true;
+            used = o.usage ?? null;
+          }
         },
         finish(run) {
-          if (failed) return { error: /log ?in|sign ?in|auth/i.test(failed) ? 'Codex isn’t signed in. Open Codex in the sidebar and choose Sign in.' : failed };
+          if (failed) return { error: SIGN_IN_ERROR.test(failed) ? 'Codex isn’t signed in. Open Codex in the sidebar and choose Sign in.' : failed };
           if (!texts.length) return { error: lastError ?? firstLine(run.stderr) ?? `Codex exited without a reply (code ${run.code}).` };
           if (!done && lastError) emit({ type: 'notice', text: lastError });
           return { text: texts.at(-1) };
@@ -369,14 +405,15 @@ function errorLine(text) {
 
 export const geminiCli = local({
   id: 'gemini-cli',
+  signIn: 'found',
   name: 'Gemini CLI',
   vendor: 'Google',
   account: 'Google account',
-  description: 'For Google Workspace and paid Gemini accounts: sign in through the Gemini CLI. No API key. Personal Google accounts use “Gemini (Antigravity)” instead.',
+  description: 'For organisations with Gemini Code Assist Standard or Enterprise: sign in through the Gemini CLI. No API key. Personal, Google AI Pro and Ultra accounts use “Gemini (Antigravity)” instead.',
   capabilities: { usage: 'local', cost: 'none', limits: 'none', tasks: 'local', control: 'none' },
   notes: [
     'Uses the Gemini CLI on this computer and the Google account it is signed in with. The assistant, background tasks and the AI team can run through it.',
-    'Since June 2026, Google only serves Workspace and paid accounts through Gemini CLI. Free and Google One accounts get an error saying to move to Antigravity: connect “Gemini (Antigravity)” for those.',
+    'Since June 2026, Google serves Gemini CLI only to organisations with Gemini Code Assist (Standard, Enterprise or for GitHub), and to paid API keys. Free, Google AI Pro and Ultra accounts get an error saying to move to Antigravity: connect “Gemini (Antigravity)” for those.',
     'Usage comes from Gemini CLI’s saved chats on this computer. Cost and plan limits are not in those files, so they are not shown.',
   ],
   cli: {
@@ -399,6 +436,7 @@ export const geminiCli = local({
   readLogs: readGemini,
   engine: {
     label: 'Gemini CLI',
+    confined: true,
     via: 'your Google account',
     modelArgs: (m) => ['-m', m],
     modelHint: 'auto, pro, flash or a full model name',
@@ -444,23 +482,26 @@ async function antigravitySignIn(cli) {
     if (r && /antigravity/i.test(r.stdout)) return { signedIn: true };
   }
   const r = await runCli(cli, ['-p', '/model', '--output-format', 'json'], { timeoutMs: 25_000 }).catch(() => null);
-  if (!r) return { signedIn: false };
+  if (!r) return { signedIn: null };
   const all = `${r.stdout}\n${r.stderr}`;
   const start = r.stdout.indexOf('{');
   const j = start >= 0 ? tryJson(r.stdout.slice(start)) : null;
   if (/authentication required|not (logged|signed) in|sign in/i.test(all)) return { signedIn: false };
-  return { signedIn: r.code === 0 && (!j || j.status === 'SUCCESS' || !j.error) };
+  // Any other failure (no connection, say) doesn't tell whether you're signed in.
+  return r.code === 0 && (!j || j.status === 'SUCCESS' || !j.error) ? { signedIn: true } : { signedIn: null, run: r };
 }
 
 export const antigravityCli = local({
   id: 'antigravity-cli',
+  signIn: 'found',
   name: 'Gemini (Antigravity)',
   vendor: 'Google',
   account: 'Google account',
   description: 'Sign in with your Google account to use Gemini through Google’s Antigravity CLI. This is how personal Google accounts use Gemini now. No API key.',
   capabilities: { usage: 'none', cost: 'none', limits: 'none', tasks: 'none', control: 'none' },
   notes: [
-    'Uses Google’s Antigravity CLI (agy) on this computer and the Google account it is signed in with. Since June 2026 it replaces Gemini CLI for free and Google One accounts.',
+    'Uses Google’s Antigravity CLI (agy) on this computer and the Google account it is signed in with. Since June 2026 it replaces Gemini CLI for free, Google AI Pro and Ultra accounts.',
+    'Google may use what you send through Antigravity to improve its products, and people may review it, unless your organisation’s plan or your Antigravity settings say otherwise. Don’t send anything confidential. You must be 18 or over.',
     'In the chat it gets a read-only snapshot of your dashboard instead of the app’s functions, so it can answer questions but can’t change budgets or start tasks. It works fully as a member of the AI team.',
     'Antigravity doesn’t save usage on disk, so usage and sessions aren’t shown here.',
   ],
@@ -474,6 +515,7 @@ export const antigravityCli = local({
   },
   async statusCheck(cli) {
     const s = await antigravitySignIn(cli);
+    if (s.signedIn == null) return unknownSignIn('Gemini (Antigravity)', s.run);
     return {
       signed_in: s.signedIn,
       account: s.signedIn ? { email: null, plan: null, method: 'Google account', org: null } : null,
@@ -495,20 +537,25 @@ export const antigravityCli = local({
       const args = ['-p', fitArg(`${system}\n\n${AGY_NO_COMMANDS}`, prompt), '--output-format', 'json', '--mode', access === 'edit' ? 'accept-edits' : 'plan'];
       return { args, input: null };
     },
-    parser: () => ({
-      onLine() {},
-      finish(run) {
-        const start = run.stdout.indexOf('{');
-        const j = start >= 0 ? tryJson(run.stdout.slice(start).trim().split('\n').pop()) ?? tryJson(run.stdout.slice(start)) : null;
-        const all = `${run.stdout}\n${run.stderr}`;
-        if (/authentication required/i.test(all)) return { error: 'Gemini (Antigravity) isn’t signed in. Open it in the sidebar and choose Sign in.' };
-        if (j?.status === 'SUCCESS' && typeof j.response === 'string' && j.response.trim()) return { text: j.response, emitAll: true, usage: j.usage ?? null };
-        if (Array.isArray(j?.denied_actions) && j.denied_actions.length) {
-          return { error: `Antigravity stopped without a reply after it was refused ${j.denied_actions.map((a) => a.action).join(', ')} access, which runs from this app don’t have.` };
-        }
-        return { error: (typeof j?.error === 'string' ? j.error : j?.error?.message) ?? errorLine(run.stderr) ?? `Antigravity exited without a reply (status ${j?.status ?? run.code}).` };
-      },
-    }),
+    parser: () => {
+      let used = null;
+      return {
+        usage: () => cleanUsage(used),
+        onLine() {},
+        finish(run) {
+          const start = run.stdout.indexOf('{');
+          const j = start >= 0 ? tryJson(run.stdout.slice(start).trim().split('\n').pop()) ?? tryJson(run.stdout.slice(start)) : null;
+          used = j?.usage ?? null;
+          const all = `${run.stdout}\n${run.stderr}`;
+          if (/authentication required/i.test(all)) return { error: 'Gemini (Antigravity) isn’t signed in. Open it in the sidebar and choose Sign in.' };
+          if (j?.status === 'SUCCESS' && typeof j.response === 'string' && j.response.trim()) return { text: j.response, emitAll: true, usage: j.usage ?? null };
+          if (Array.isArray(j?.denied_actions) && j.denied_actions.length) {
+            return { error: `Antigravity stopped without a reply after it was refused ${j.denied_actions.map((a) => a.action).join(', ')} access, which runs from this app don’t have.` };
+          }
+          return { error: (typeof j?.error === 'string' ? j.error : j?.error?.message) ?? errorLine(run.stderr) ?? `Antigravity exited without a reply (status ${j?.status ?? run.code}).` };
+        },
+      };
+    },
   },
 });
 
@@ -565,7 +612,8 @@ const ghConfigDir = () => process.env.GH_CONFIG_DIR
   || (IS_WIN ? path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), 'GitHub CLI')
     : path.join(process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config'), 'gh'));
 
-/** The account gh is signed in to on github.com, from its hosts.yml, or null. Never reads the token. */
+/** The account gh is signed in to on github.com, from its hosts.yml, or null. Uses only the account name. gh can keep
+ *  a token in this file when there’s no keychain; it’s never kept, logged or sent. */
 export function ghSignedInUser(dir = ghConfigDir()) {
   let text;
   try {
@@ -590,6 +638,7 @@ async function copilotSignIn() {
     if (r?.code === 0) return { method: 'GitHub account', user: null };
   }
   // Without a keychain the sign-in is kept in config.json (a JSON file that can have // comments).
+  // Copilot can keep its token here too; only the account name is used.
   try {
     const raw = fs.readFileSync(path.join(copilotHome(), 'config.json'), 'utf8').replace(/^\s*\/\/.*$/gm, '');
     const cfg = JSON.parse(raw);
@@ -599,8 +648,8 @@ async function copilotSignIn() {
   } catch {
     /* no config yet */
   }
-  // The GitHub CLI's sign-in, which Copilot CLI also uses, from gh's own hosts.yml (the token is in the keychain, not
-  // read). This is checked offline: `gh auth status` verifies the token with GitHub, so a network hiccup made Copilot
+  // The GitHub CLI's sign-in, which Copilot CLI also uses, from gh's own hosts.yml (only the account name is
+  // used). This is checked offline: `gh auth status` verifies the token with GitHub, so a network hiccup made Copilot
   // look signed out for a few minutes at a time.
   const ghUser = ghSignedInUser();
   if (ghUser) return { method: 'your GitHub CLI sign-in', user: ghUser };
@@ -615,6 +664,7 @@ async function copilotSignIn() {
 
 export const copilotCli = local({
   id: 'copilot-cli',
+  signIn: 'found',
   name: 'GitHub Copilot',
   vendor: 'GitHub',
   account: 'GitHub account',
@@ -622,8 +672,8 @@ export const copilotCli = local({
   capabilities: { usage: 'local', cost: 'none', limits: 'none', tasks: 'local', control: 'none' },
   notes: [
     'Uses GitHub Copilot CLI on this computer and the GitHub account it is signed in with. The assistant, background tasks and the AI team can run through it.',
-    'Each prompt it runs uses one of your plan’s premium requests (more for some models).',
-    'Sessions come from Copilot CLI’s own folder. Its log format isn’t published, so token counts appear only where it records them; premium requests left aren’t written to disk, so they aren’t shown.',
+    'Each prompt it runs counts toward your Copilot plan: AI credits, by the tokens and model used, or premium requests on some older annual plans. If you get Copilot through an organisation, it must allow Copilot CLI.',
+    'Sessions come from Copilot CLI’s own folder. Its log format isn’t published, so token counts appear only where it records them; what’s left of your plan isn’t written to disk, so it isn’t shown.',
     'VS Code’s copilot command installs Copilot CLI when it first runs, so this app doesn’t use it. Install Copilot CLI with the button here instead.',
   ],
   cli: {
@@ -646,6 +696,8 @@ export const copilotCli = local({
   readLogs: readCopilot,
   engine: {
     label: 'GitHub Copilot',
+    readOnly: true,
+    confined: true,
     argPrompt: true,
     via: 'your GitHub account',
     modelArgs: (m) => [`--model=${m}`],
@@ -673,6 +725,7 @@ export const copilotCli = local({
 // ── Cursor CLI (Cursor account) ────────────────────────────────────────────
 export const cursorCli = local({
   id: 'cursor-cli',
+  signIn: 'asked',
   name: 'Cursor',
   vendor: 'Anysphere',
   account: 'Cursor account',
@@ -682,6 +735,7 @@ export const cursorCli = local({
     'Uses the Cursor CLI on this computer and the Cursor account it is signed in with. The assistant, background tasks and the AI team can run through it.',
     'The Cursor CLI doesn’t write usage or request counts to disk, so usage and sessions aren’t shown here. Prompts run from this app count toward your Cursor plan.',
     'This is the Cursor CLI, not the Cursor editor. The editor’s own usage isn’t available outside Cursor.',
+    'Cursor was renamed Grok Build in November 2026. RunFex works with the original Cursor CLI (cursor-agent). It hasn’t been tested with the new Grok Build CLI (grok).',
   ],
   cli: {
     bin: ['cursor-agent', 'agent'],
@@ -699,9 +753,12 @@ export const cursorCli = local({
     const start = r.stdout.indexOf('{');
     const j = start >= 0 ? tryJson(r.stdout.slice(start)) : null;
     const text = `${r.stdout}\n${r.stderr}`;
+    const known = j && ['isAuthenticated', 'authenticated', 'loggedIn', 'isLoggedIn', 'email', 'user', 'account'].some((k) => k in j);
     let signedIn;
-    if (j) signedIn = Boolean(j.isAuthenticated ?? j.authenticated ?? j.loggedIn ?? j.isLoggedIn ?? (j.email || j.user || j.account));
-    else signedIn = r.code === 0 && !/not (logged|signed) in|unauthenticated|not authenticated/i.test(text) && /logged in|signed in|authenticated/i.test(text);
+    if (known) signedIn = Boolean(j.isAuthenticated ?? j.authenticated ?? j.loggedIn ?? j.isLoggedIn ?? (j.email || j.user || j.account));
+    else if (/not (logged|signed) in|unauthenticated|not authenticated/i.test(text)) signedIn = false;
+    else if (r.code === 0 && /logged in|signed in|authenticated/i.test(text)) signedIn = true;
+    else return unknownSignIn('Cursor', r);
     const email = j?.email ?? j?.user?.email ?? j?.account?.email ?? text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/)?.[0] ?? null;
     return {
       signed_in: signedIn,

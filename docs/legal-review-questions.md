@@ -1,0 +1,152 @@
+# Open questions for a lawyer, the providers and the owner
+
+Gathered on 26 December 2026 from every document in this review, with repeats
+merged. The most important come first in each list. **This isn't legal advice.**
+A question here is not a finding that something is wrong. Nobody has been asked
+yet.
+
+## For a lawyer
+
+### Before anyone distributes RunFex more widely, free or paid
+
+1. **Anthropic's Commercial Terms.** Does distributing RunFex count as "running
+   Claude Code in your products or services"? If so, what does accepting those
+   terms mean for one person who maintains a free, open-source app?
+   ([provider-compliance.md](provider-compliance.md))
+2. **Plan sign-ins.** Is starting the user's own app, signed in with their plan,
+   "routing requests on behalf of" them? Do the rules on automated access cover
+   scheduled `claude -p` runs? The same question applies to Codex and Gemini CLI.
+3. **LGPL source code.** Is a link to the authors' own source enough for StdUtils
+   under sections 4 and 6 of LGPL 2.1, or should the source sit beside each
+   RunFex release? The same for `ffmpeg.dll`.
+   ([licensing-audit.md](licensing-audit.md))
+4. **Nsis7z.** What is needed when the exact source of the shipped build was not
+   found?
+5. **WinShell.** Does "Freeware", with no licence text, let RunFex pass on
+   `WinShell.dll` in its installer?
+6. **`d3dcompiler_47.dll`.** Which Microsoft terms cover it when it arrives with
+   Electron, and do they ask anything of RunFex?
+7. **Claims about privacy.** Does section 5 of the US FTC Act apply to statements
+   made by a free, open-source project in its README and app?
+   ([privacy-regulations.md](privacy-regulations.md))
+
+### Before selling RunFex or hosting it for others
+
+8. What each provider requires for a paid RunFex, or for running it with other
+   people's accounts.
+9. Could RunFex be a competing product under Anthropic's, OpenAI's or SpaceXSI's
+   terms?
+10. A full trademark clearance search for RunFex in classes 9 and 42, and the risk
+    from **runx**, RUNFLEX, Runflow and runfix.
+    ([trademark-review.md](trademark-review.md))
+11. Should the name or logo be registered, where, and in whose name?
+12. A Cloud Runner offered to other people, above all in the EEA, Switzerland or
+    the UK.
+13. Any move to a dual licence, source-available or paid terms; and GPLv3 or
+    AGPLv3 with the Microsoft and WinShell files in the installer.
+    ([licensing-strategy.md](licensing-strategy.md))
+14. Do FFmpeg's video and audio decoders need patent licences?
+
+### Privacy and terms
+
+15. Is the owner a controller for anything? The project receives no app data, but
+    it chooses defaults that send data elsewhere: usage stats to the user's own
+    runner, the spelling dictionary and update checks.
+16. Does a worldwide download count as offering a service to people in the EU or
+    UK? If so, what follows, such as naming a representative?
+17. The daily summary now waits until the user presses OK on a notice. Is that
+    notice enough, and should usage stats to the user's own runner also wait?
+18. Recovery points keep deleted work, password hashes and encrypted keys on the
+    user's computer until they delete them. Is telling users enough?
+19. Is RunFex an "online service" under COPPA, and is a minimum age useful?
+20. California's Digital Age Assurance Act (AB 1043) is due to take effect on
+    1 January 2027. Does it reach an app downloaded from GitHub, and is
+    open-source software excluded? The official text could not be read; this
+    comes from a
+    [secondary source](https://en.wikipedia.org/wiki/California_Digital_Age_Assurance_Act).
+21. Should [TERMS.md](../TERMS.md) stay as notes, or become terms people accept?
+    Terms for the software itself could conflict with keeping it simply MIT.
+22. Do consumer laws where users live need other wording in the drafts of
+    [PRIVACY.md](../PRIVACY.md) and TERMS.md? Should a governing law be named?
+    None is now.
+23. Does supplying the software make the project a data collector under Illinois
+    PIPA, or need anything for messages people post on GitHub beyond GitHub's own
+    policy?
+
+### Ownership and branding
+
+24. How far does the owner's copyright reach, given how much of the code was
+    written with AI, and how enforceable is any licence for that code?
+    ([provenance.md](provenance.md))
+25. Could anyone else own part of the work, such as an employer or a school? No
+    sign of that was found, but the repository can't show it.
+26. How does naming the providers fit their trademark rules? Does plain
+    identification of Claude need Anthropic's approval under its guidelines?
+27. Does the look of the app, its colours and type, come too close to another
+    company's?
+28. Two base32 functions resemble an MIT package, and its notice is now included as
+    a precaution. Is anything more needed?
+29. Are the statements on their authors' pages enough for `UAC.dll` (zlib) and
+    `elevate.exe` (MIT), which came with no licence file?
+
+## For the providers
+
+**Anthropic**
+
+1. May a free, open-source desktop app start a user's own unmodified Claude Code
+   with `claude -p` when they are signed in with a plan? Is that "routing requests
+   through plan credentials on behalf of users" if the app never sees them?
+2. Does the answer change for runs the user scheduled, chained runs, or one goal
+   split over several?
+3. Does distributing such an app count as "running Claude Code in your products"?
+   How would one maintainer accept the Commercial Terms?
+4. Is reading a user's own local logs for token counts acceptable, and is there a
+   stable way to do it?
+
+**OpenAI**
+
+1. May such an app start a user's own Codex signed in with ChatGPT, or must it use
+   Sign in with ChatGPT?
+2. Are runs the user scheduled in that app allowed on a ChatGPT plan?
+3. Is reading a user's own session files for usage acceptable?
+4. Does pasting an Admin key into an app on the user's own computer count as
+   transferring it to a third party?
+
+**Google**
+
+1. May a third-party app start the unmodified Gemini CLI signed in with a Code
+   Assist licence, and on a schedule? Which Workspace editions still work?
+2. Is text-only chat through Antigravity a "raw model proxy"?
+3. Are schedules a user sets on their own computer allowed with Antigravity on a
+   personal plan? Is there a limit on parallel runs?
+4. The Gemini API terms describe the service as for professional or business
+   purposes. May a person use their own Cloud Runner for personal projects?
+5. Sign in with Google: how does the API Services User Data Policy work for an app
+   with one user? May many private clients share the name of a public product? Can
+   a new project with a desktop client choose the "Personal" audience?
+   ([google-oauth.md](google-oauth.md))
+
+**GitHub**
+
+1. Is `copilot -p` from a third-party app treated the same as the Agent Client
+   Protocol?
+2. Is there a limit on hourly schedules on individual plans?
+
+**Cursor and SpaceXSI**
+
+1. Which terms apply to an older Cursor account using `agent`?
+2. May a third-party app run it, and on a schedule?
+3. How long will the original CLI be served?
+
+## For the owner to decide
+
+1. Whether to attach the StdUtils source to each release, which follows LGPL's
+   wording more closely than a link.
+2. Who is named as responsible for the project, and whether to give a private
+   contact.
+3. An effective date for PRIVACY.md and TERMS.md, once reviewed.
+4. Whether to change the background colour that equals Anthropic's (`#faf9f5`).
+5. Whether to switch on private vulnerability reporting on GitHub, which
+   [SECURITY.md](../SECURITY.md) tells people to look for.
+6. How the logo was made. The repository doesn't record it.
+7. The choices listed in [licensing-strategy.md](licensing-strategy.md#your-decisions).

@@ -60,7 +60,7 @@ test('search, ratings and the check’s question answer only the signed-in perso
   assert.equal((await me('POST', '/api/auth/setup', { username: 'owner', password: 'Correct-Horse-Battery-42', setupCode: srv.setupCode })).status, 200);
 
   // Search: nothing found yet; odd input is cut down or ignored, never an error.
-  assert.deepEqual((await me('GET', '/api/search?q=%25')).body, { q: '%', results: [] });
+  assert.deepEqual((await me('GET', '/api/search?q=%25')).body, { q: '%', terms: ['%'], results: [] });
   const twice = await me('GET', '/api/search?q=one&q=two');
   assert.equal(twice.status, 200);
   assert.deepEqual(twice.body.results, [], 'a repeated parameter isn’t searched for');

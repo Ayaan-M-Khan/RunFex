@@ -6,13 +6,17 @@ import { apiRoutes } from './routes.js';
 import { ingestHandler } from './ingest.js';
 import { startScheduler } from './sync.js';
 import { recoverRuns } from './runner.js';
+import { recoverWorkspaces } from './workspace-review.js';
 import { bridgeHandler, setBridgeBase } from './engines.js';
 import { runnerLinkCallback } from './cloud-link.js';
 import { noteChange } from './cloud-sync.js';
+import { finishGoingBack } from './disclosure.js';
+import { legalRoutes } from './legal.js';
+import { noteStart } from './updates.js';
 import { HttpError } from './util.js';
 
 /** Requests that change nothing a backup holds: signing in, cloud sync itself, and waiting on a sign-in. */
-const NOT_A_CHANGE = /^\/(auth|cloud-sync|cloud-stats|cloud-runner|desktop)(\/|$)|\/(poll|cancel)$/;
+const NOT_A_CHANGE = /^\/(auth|cloud-sync|cloud-stats|cloud-runner|desktop|update)(\/|$)|\/(poll|cancel|preview)$|^\/local-backups\/(?!restore$)/;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -49,8 +53,8 @@ export function createApp({ loopbackOnly = true } = {}) {
     next();
   });
 
-  // Backups can be large, so only someone signed in may send one; everything else stays small.
-  app.use('/api/restore', requireAuth, express.json({ limit: '64mb' }));
+  // A backup of a long history can be hundreds of MB, so only someone signed in may send one; everything else stays small.
+  app.use('/api/restore', requireAuth, express.json({ limit: '400mb' }));
   app.use('/api', express.json({ limit: '256kb' }));
 
   // Browsers can't send a custom header cross-site without CORS preflight, which this server never grants.
@@ -69,6 +73,7 @@ export function createApp({ loopbackOnly = true } = {}) {
     if (typeof globalThis.accSetTitleBar === 'function') globalThis.accSetTitleBar(theme);
     res.json({ ok: true });
   });
+  legalRoutes(app); // the privacy policy, terms and license, readable before signing in too
   app.post('/api/ingest/:id', ingestHandler);
   app.post('/api/bridge/:run', bridgeHandler);
   // Your runner sends the browser back here after you allow Meridian (cloud-link.js); the one-time state is the check.
@@ -100,10 +105,12 @@ export function createApp({ loopbackOnly = true } = {}) {
     const message =
       err.type === 'entity.parse.failed'
         ? 'The request body is not valid JSON.'
-        : status >= 500
-          ? 'Something went wrong on the server. Check its console for details.'
-          : err.message;
-    res.status(status).json({ error: message });
+        : err.type === 'entity.too.large'
+          ? 'That’s too large to send to RunFex.'
+          : status >= 500
+            ? 'Something went wrong on the server. Check its console for details.'
+            : err.message;
+    res.status(status).json({ error: message, ...(err.over_budget ? { over_budget: err.over_budget } : {}) });
   });
   return app;
 }
@@ -112,6 +119,7 @@ let schedulerStarted = false;
 
 /** Starts the HTTP server. Resolves with the bound port and, on first run, the one-time setup code. */
 export function startServer({ host = '127.0.0.1', port = 4317 } = {}) {
+  finishGoingBack(); // before anything can be sent
   return new Promise((resolve, reject) => {
     if (!isLoopback(host) && process.env.ACC_SECURE_COOKIE !== '1' && process.env.ACC_TRUST_PROXY !== '1') {
       console.warn(`[acc] Listening on ${host}, beyond this computer, over plain HTTP: anyone on the network can read the sign-in cookie. Put it behind HTTPS and set ACC_TRUST_PROXY=1 (or ACC_SECURE_COOKIE=1).`);
@@ -122,7 +130,9 @@ export function startServer({ host = '127.0.0.1', port = 4317 } = {}) {
       setBridgeBase(`http://127.0.0.1:${server.address().port}`);
       if (!schedulerStarted) {
         schedulerStarted = true;
+        noteStart();
         recoverRuns();
+        recoverWorkspaces().catch((err) => console.error('[acc] workspaces:', err)); // copies of runs that were cut off
         startScheduler();
       }
       resolve({ port: server.address().port, setupCode: issueSetupCode(), close: () => server.close() });

@@ -126,9 +126,6 @@
 .page-privacy .pv-flows li > span:not(.faint) { color: var(--text-2); font-size: 12.5px; }
 .page-privacy section.card > .pv-erase { margin: 0 0 12px; border: 0; border-radius: var(--r-sm); background: var(--err-dim); }
 .page-privacy .pv-erase .input { background: var(--surface); }
-.page-privacy .pv-about p { color: var(--text-2); margin: 0; padding: 12px 0; border-bottom: 1px solid var(--border-sub); }
-.page-privacy .pv-about p b { font-weight: 500; }
-.page-privacy .pv-licenses summary { padding: 2px 0; }
 
 /* ══ Alerts: day titles outside, a calm list in each group, one status signal per row ═══════════════════════════ */
 .page.page-notifications { max-width: 820px; }
@@ -285,6 +282,12 @@
 .overlay .section > h4 { margin-bottom: 4px; }
 
 /* Keyboard shortcuts */
+.overlay .panel:focus { outline: none; } /* Focus on the dialog itself: the dialog is the sign. */
+.overlay .choice:has(input:checked) .faint { color: var(--text-2); }
+.overlay .callout.err { color: color-mix(in srgb, var(--err) 80%, var(--text)); }
+.overlay .chg-kind.k-added { color: color-mix(in srgb, var(--ok) 72%, var(--text)); }
+.overlay .chg-kind.k-changed { color: color-mix(in srgb, var(--info) 72%, var(--text)); }
+.overlay .chg-kind.k-deleted { color: color-mix(in srgb, var(--err) 72%, var(--text)); }
 .overlay .shortcuts { gap: 0; grid-template-columns: max-content 1fr; align-items: stretch; }
 .overlay .shortcuts dt, .overlay .shortcuts dd { padding: 9px 0; border-bottom: 1px solid var(--border-sub); }
 .overlay .shortcuts dt:last-of-type, .overlay .shortcuts dd:last-of-type { border-bottom: 0; }

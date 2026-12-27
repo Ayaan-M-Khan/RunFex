@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { db, getRaw, addEvent } from './db.js';
 import { decrypt } from './crypto.js';
 import { CLAUDE_ASSISTANT } from './adapters/index.js';
+import { LOCAL_ONLY_STOPPED, checkSend, cutSignal, withCut } from './sending.js';
 import { HttpError, nowIso, utcDay } from './util.js';
 
 export const MODEL = 'claude-opus-5-5';
@@ -21,12 +22,52 @@ export const setClaudeClientForTests = (c) => { testClient = c; };
 /** True when the Claude API engine can be used: a key is saved (or a test client is installed). */
 export const hasClaudeApi = () => Boolean(testClient) || Boolean(getRaw('summary_key_enc'));
 
-export function claudeClient() {
+function apiClient() {
   if (testClient) return testClient;
   const key = claudeKey();
   if (!key) throw new HttpError(400, 'Add a Claude API key in Settings to use Claude here.');
   if (clientCache.key !== key) clientCache = { key, client: new Anthropic({ apiKey: key, maxRetries: 3 }) };
   return clientCache.client;
+}
+
+/** One request's promise. When local-only mode cut it off, the error says so instead of reading like your own Stop. */
+const cutOff = (promise, cut) => promise.catch((err) => {
+  throw cut.aborted && isAbort(err) ? new Error(LOCAL_ONLY_STOPPED) : err;
+});
+
+/**
+ * The Claude API as the app uses it. Every request, including each step of a longer run, first checks that this AI is
+ * allowed and that local-only mode is off (disclosure.js), and stops when that mode is turned on.
+ */
+export function claudeClient() {
+  checkSend('claude-api');
+  const real = apiClient();
+  return {
+    models: {
+      list(params, options = {}) {
+        checkSend('claude-api');
+        const cut = cutSignal();
+        return cutOff(Promise.resolve(real.models.list(params, { ...options, signal: withCut(options.signal) })), cut);
+      },
+    },
+    messages: {
+      stream(params, { signal } = {}) {
+        checkSend('claude-api');
+        const cut = cutSignal();
+        const stream = real.messages.stream(params, { signal: withCut(signal) });
+        return { on: (...a) => stream.on(...a), finalMessage: () => cutOff(stream.finalMessage(), cut) };
+      },
+    },
+    beta: {
+      messages: {
+        create(params) {
+          checkSend('claude-api');
+          const cut = cutSignal();
+          return cutOff(Promise.resolve(real.beta.messages.create(params, { signal: withCut() })), cut);
+        },
+      },
+    },
+  };
 }
 
 /** The built-in "Claude assistant" tool row, created the first time Claude does something in the app. */
@@ -40,7 +81,7 @@ export function assistantIntegration() {
   return db.prepare('SELECT * FROM integrations WHERE id = ?').get(Number(lastInsertRowid));
 }
 
-/** Adds one response's token counts to today's row for the built-in tool. These come from the API response, not estimates. */
+/** Adds one response's token counts to today's row for the built-in tool. These come from the API response, not estimates; one it leaves out stays null. */
 export function recordUsage(usage, model = MODEL) {
   if (!usage) return;
   const integ = assistantIntegration();
@@ -49,10 +90,10 @@ export function recordUsage(usage, model = MODEL) {
     `INSERT INTO usage_daily(integration_id, day, model, source, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, requests)
      VALUES(?, ?, ?, 'app', ?, ?, ?, ?, 1)
      ON CONFLICT(integration_id, day, model, source) DO UPDATE SET
-       input_tokens = COALESCE(input_tokens, 0) + COALESCE(excluded.input_tokens, 0),
-       output_tokens = COALESCE(output_tokens, 0) + COALESCE(excluded.output_tokens, 0),
-       cache_read_tokens = COALESCE(cache_read_tokens, 0) + COALESCE(excluded.cache_read_tokens, 0),
-       cache_write_tokens = COALESCE(cache_write_tokens, 0) + COALESCE(excluded.cache_write_tokens, 0),
+       input_tokens = COALESCE(input_tokens + excluded.input_tokens, input_tokens, excluded.input_tokens),
+       output_tokens = COALESCE(output_tokens + excluded.output_tokens, output_tokens, excluded.output_tokens),
+       cache_read_tokens = COALESCE(cache_read_tokens + excluded.cache_read_tokens, cache_read_tokens, excluded.cache_read_tokens),
+       cache_write_tokens = COALESCE(cache_write_tokens + excluded.cache_write_tokens, cache_write_tokens, excluded.cache_write_tokens),
        requests = COALESCE(requests, 0) + 1`,
   ).run(integ.id, utcDay(), model, usage.input_tokens ?? null, usage.output_tokens ?? null, usage.cache_read_input_tokens ?? null, cacheWrite);
 }

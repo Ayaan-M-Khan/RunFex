@@ -6,13 +6,16 @@ import { evaluateAlerts } from './alerts.js';
 import { maybeRefreshSummary } from './summary.js';
 import { pruneSessions } from './auth.js';
 import { runDueAutomations } from './automations.js';
-import { sendDueReminders, weeklyDigest } from './reminders.js';
+import { remindReviews, sendDueReminders, weeklyDigest } from './reminders.js';
 import { maybeCheckForUpdate } from './updates.js';
 import { maybePrune } from './privacy.js';
+import { tidyCopies } from './workspace-review.js';
 import { AdapterError, addDays, cleanCount, nowIso, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
 import { stillBlocked } from './blocked.js';
+import { LOCAL_ONLY_CLOUD, localOnly } from './sending.js';
 import { parseTask, upsertTask } from './ingest.js';
 import { maybeCloudSync } from './cloud-sync.js';
+import { maybeLocalBackup } from './local-backups.js';
 import { maybeSendStats } from './cloud-stats.js';
 
 /**
@@ -57,7 +60,7 @@ const SYNC_LOG_KEEP = 20;
 /** Notes how a sync went, keeping each tool's last SYNC_LOG_KEEP. A tool with nothing to sync isn't noted. */
 function logSync(id, r, ms) {
   try {
-    if (!db.prepare('SELECT 1 FROM integrations WHERE id = ?').get(id) || r.error === 'This tool has nothing to sync.') return;
+    if (!db.prepare('SELECT 1 FROM integrations WHERE id = ?').get(id) || r.error === 'This tool has nothing to sync.' || r.skipped) return;
     db.prepare('INSERT INTO sync_log(integration_id, at, ok, ms) VALUES(?, ?, ?, ?)').run(id, nowIso(), r.ok ? 1 : 0, Math.max(0, Math.round(ms)));
     db.prepare('DELETE FROM sync_log WHERE integration_id = ? AND id NOT IN (SELECT id FROM sync_log WHERE integration_id = ? ORDER BY id DESC LIMIT ?)').run(id, id, SYNC_LOG_KEEP);
   } catch (err) {
@@ -66,8 +69,8 @@ function logSync(id, r, ms) {
 }
 
 
-/** Installed and signed in: ok. Installed only: signin. Not found: missing. */
-export const localStatusOf = (st) => (!st?.installed ? 'missing' : !st.signed_in ? 'signin' : 'ok');
+/** Installed and signed in: ok. Signed out: signin. Not found: missing. Couldn't be checked: unknown. */
+export const localStatusOf = (st) => (!st?.installed ? 'missing' : st.signed_in == null ? 'unknown' : !st.signed_in ? 'signin' : 'ok');
 
 /**
  * Sessions read from a CLI's logs become tasks of kind 'session'. They are not announced in the feed. Their detail
@@ -108,10 +111,19 @@ export function saveSessions(integrationId, sessions, now = Date.now(), { titles
   for (const t of stale) del.run(t.id);
 }
 
+/** A connection's saved details with the kind of its last failure (AdapterError.code), or without one. */
+function withProblem(meta, problem) {
+  const { problem: _, ...rest } = JSON.parse(meta ?? 'null') ?? {};
+  return problem ? { ...rest, problem } : rest;
+}
+
 async function runSync(id) {
   const row = db.prepare('SELECT * FROM integrations WHERE id = ?').get(id);
   const adapter = adapters[row?.adapter];
   if (!row || !adapter?.sync) return { ok: false, error: 'This tool has nothing to sync.' };
+  // Local-only mode: the runner isn't contacted, and its connection keeps the state it had.
+  const held = () => row.adapter === 'cloud-runner' && localOnly();
+  if (held()) return { ok: false, skipped: true, status: row.status, error: LOCAL_ONLY_CLOUD };
   const isLocal = adapter.kind === 'local';
   const source = isLocal ? 'local' : 'api';
 
@@ -128,7 +140,16 @@ async function runSync(id) {
     // Signed in, but a run found the account can't use the app (blocked.js): it stays not ready, with the reason.
     const blocked = isLocal && status === 'ok' ? stillBlocked(row, out.localStatus) : null;
     if (blocked) status = 'error';
-    const meta = out.meta ? JSON.stringify(blocked ? { ...out.meta, blocked } : out.meta) : row.meta;
+    let meta = JSON.stringify(blocked ? { ...out.meta, blocked } : out.meta ?? withProblem(row.meta, null));
+    let problem = blocked?.reason ?? null;
+    if (status === 'unknown') {
+      // The app didn't answer the check. One that was ready stays so, with the account it had; any other isn't ready.
+      const had = JSON.parse(row.meta ?? 'null') ?? {};
+      const kept = stillBlocked(row, out.localStatus);
+      status = row.status === 'ok' ? 'ok' : 'error';
+      problem = status === 'ok' ? null : kept?.reason ?? out.localStatus.detail;
+      meta = JSON.stringify({ ...out.meta, account: had.account ?? null, version: out.meta.version ?? had.version ?? null, ...(kept ? { blocked: kept } : {}), unchecked: out.localStatus.detail });
+    }
     tx(() => {
       db.prepare('DELETE FROM usage_daily WHERE integration_id = ? AND source = ? AND day >= ?').run(id, source, utcDay(since));
       const ins = db.prepare(
@@ -143,18 +164,21 @@ async function runSync(id) {
       if (out.sessions && privacy.read_sessions !== false) saveSessions(id, out.sessions, Date.now(), { titles: privacy.session_titles !== false, label: row.name });
       if (Array.isArray(out.tasks)) saveFeedTasks(row, out.tasks);
       db.prepare('UPDATE integrations SET status = ?, last_sync_at = ?, last_error = ?, data_refreshed_at = ?, meta = ? WHERE id = ?').run(
-        status, nowIso(), blocked?.reason ?? null, out.dataRefreshedAt ?? null, meta, id);
+        status, nowIso(), problem, out.dataRefreshedAt ?? null, meta, id);
     });
     if (row.status === 'error' && status === 'ok') addEvent(id, 'connection', `${row.name} reconnected`);
     if (isLocal && status !== row.status && row.status !== 'pending') {
       addEvent(id, 'connection', status === 'ok' ? `${row.name} is signed in and ready` : status === 'signin' ? `${row.name} is no longer signed in`
-        : status === 'error' ? `${row.name} can’t be used with this account: ${blocked?.reason ?? ''}` : `${row.name} was not found on this computer`);
+        : status === 'error' ? blocked ? `${row.name} can’t be used with this account: ${blocked.reason}` : problem : `${row.name} was not found on this computer`);
     }
-    return { ok: true, rows: out.rows.length, status };
+    const unchecked = isLocal && localStatusOf(out.localStatus) === 'unknown';
+    return { ok: !unchecked, rows: out.rows.length, status, ...(unchecked ? { error: out.localStatus.detail } : {}) };
   } catch (err) {
+    if (held()) return { ok: false, skipped: true, status: row.status, error: LOCAL_ONLY_CLOUD };
     const message = err instanceof AdapterError ? err.message : `Sync failed: ${err.message}`;
     if (!(err instanceof AdapterError)) console.error(`[acc] sync ${row.name}:`, err);
-    db.prepare("UPDATE integrations SET status = 'error', last_sync_at = ?, last_error = ? WHERE id = ?").run(nowIso(), message, id);
+    db.prepare("UPDATE integrations SET status = 'error', last_sync_at = ?, last_error = ?, meta = ? WHERE id = ?")
+      .run(nowIso(), message, JSON.stringify(withProblem(row.meta, (err instanceof AdapterError && err.code) || 'other')), id);
     if (row.status !== 'error') addEvent(id, 'connection', `${row.name} sync failed: ${message}`);
     notify({ kind: 'connection', severity: 'err', title: `${row.name} could not sync`, body: message, dedupe: `conn:${id}:${utcDay()}` });
     return { ok: false, error: message };
@@ -170,6 +194,7 @@ function onTime() {
   }
   try {
     sendDueReminders();
+    remindReviews();
     weeklyDigest();
   } catch (err) {
     console.error('[acc] reminders:', err);
@@ -184,7 +209,7 @@ async function tick() {
     .all()
     .filter((r) => {
       const a = adapters[r.adapter];
-      if (!a?.sync) return false;
+      if (!a?.sync || (r.adapter === 'cloud-runner' && localOnly())) return false;
       const every = a.kind === 'local' ? LOCAL_SYNC_MINUTES : minutes;
       return !r.last_sync_at || Date.now() - Date.parse(r.last_sync_at) >= every * 60_000 - 5_000;
     });
@@ -196,7 +221,13 @@ async function tick() {
   } catch (err) {
     console.error('[acc] retention:', err);
   }
+  tidyCopies().catch((err) => console.error('[acc] workspaces:', err));
   maybeCheckForUpdate(getSettings());
+  try {
+    maybeLocalBackup(); // only with a schedule you chose; a failure is recorded and alerted there
+  } catch (err) {
+    console.error('[acc] local backup:', err);
+  }
   try {
     maybeCloudSync(); // runs on its own; failures are recorded and alerted there
   } catch (err) {
@@ -211,6 +242,10 @@ async function tick() {
   pruneSessions();
 }
 
+let runNow = null;
+/** After the computer wakes: what came due while it slept is looked at now rather than within the minute. */
+export const wakeScheduler = () => runNow?.();
+
 export function startScheduler() {
   // A tick still syncing when the next minute comes isn't run twice; the clock's work still happens on time.
   let busy = false;
@@ -219,6 +254,7 @@ export function startScheduler() {
     busy = true;
     tick().catch((err) => console.error('[acc] scheduler:', err)).finally(() => { busy = false; });
   };
+  runNow = run;
   run();
   setInterval(run, 60_000).unref();
 }

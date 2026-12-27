@@ -1,7 +1,7 @@
 {
   "name": "runfex",
   "productName": "RunFex",
-  "version": "1.34.0",
+  "version": "1.35.0",
   "description": "RunFex: run the right AI and see what it changed in one private desktop app.",
   "author": "RunFex",
   "license": "MIT",
@@ -17,7 +17,10 @@
     "app": "electron .",
     "icons": "node scripts/make-icons.js",
     "dist": "electron-builder --win --x64",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "licenses:generate": "node scripts/licenses/generate.mjs",
+    "licenses:check": "node scripts/licenses/generate.mjs --check",
+    "licenses:verify-package": "node scripts/licenses/verify-package.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.10.0",
@@ -67,7 +70,11 @@
       "electron/**",
       "server/**",
       "public/**",
-      "package.json"
+      "package.json",
+      "LICENSE",
+      "PRIVACY.md",
+      "TERMS.md",
+      "THIRD_PARTY_NOTICES.md"
     ],
     "win": {
       "target": [

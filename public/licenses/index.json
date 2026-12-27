@@ -1,0 +1,1704 @@
+{
+  "generated_by": "scripts/licenses/generate.mjs",
+  "lock_sha256": "24a9355f4048645cb305710ca53baa18a03b4d88ca6fbbd665f326c6490d7124",
+  "app": {
+    "name": "RunFex",
+    "license": "MIT",
+    "copyright": "Copyright (c) 2026 Ayaan-M-Khan",
+    "text": "runfex.txt",
+    "repository": "https://github.com/Ayaan-M-Khan/RunFex"
+  },
+  "components": [
+    {
+      "id": "runtime:base32@2.0.0",
+      "name": "base32-encode and base32-decode",
+      "version": "2.0.0",
+      "kind": "runtime",
+      "license": "MIT",
+      "repository": "https://github.com/LinusU/base32-encode",
+      "copyright": [
+        "Copyright (c) 2016-2021 Linus Unnebäck"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "base32-encode-and-base32-decode--license.txt"
+        }
+      ],
+      "note": "RunFex's own code for two-step verification has two short functions that closely match these packages. The notice is given as a precaution."
+    },
+    {
+      "id": "runtime:chromium@156.0.8078.159",
+      "name": "Chromium",
+      "version": "156.0.8078.159",
+      "kind": "runtime",
+      "license": "BSD-3-Clause",
+      "repository": "https://chromium.googlesource.com/chromium/src",
+      "copyright": [
+        "Copyright 2015 The Chromium Authors"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "chromium--license.txt"
+        }
+      ],
+      "external": "chromium",
+      "note": "Includes several hundred other projects under their own licences. The full list ships with the desktop app."
+    },
+    {
+      "id": "runtime:d3dcompiler@10.0.28000.2270",
+      "name": "Direct3D HLSL Compiler",
+      "version": "10.0.28000.2270",
+      "kind": "runtime",
+      "license": "LicenseRef-Microsoft-Proprietary",
+      "repository": null,
+      "copyright": [
+        "© Microsoft Corporation. All rights reserved."
+      ],
+      "texts": [
+        {
+          "label": "About this file",
+          "file": "direct3d-hlsl-compiler--about-this-file.txt"
+        }
+      ],
+      "note": "A Microsoft file that comes with Electron, unchanged. It is not open source."
+    },
+    {
+      "id": "runtime:electron@45.8.2",
+      "name": "Electron",
+      "version": "45.8.2",
+      "kind": "runtime",
+      "license": "MIT",
+      "repository": "https://github.com/electron/electron",
+      "copyright": [
+        "Copyright (c) Electron contributors",
+        "Copyright (c) 2013-2020 GitHub Inc."
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "electron--license.txt"
+        }
+      ],
+      "note": "The framework that runs RunFex as a desktop app."
+    },
+    {
+      "id": "runtime:ffmpeg@156.0.8078.159",
+      "name": "FFmpeg",
+      "version": "156.0.8078.159",
+      "kind": "runtime",
+      "license": "LGPL-2.1-or-later",
+      "repository": "https://ffmpeg.org",
+      "copyright": [],
+      "texts": [
+        {
+          "label": "LGPL-2.1",
+          "file": "ffmpeg--lgpl-2.1.txt"
+        }
+      ],
+      "note": "Comes with Electron as ffmpeg.dll, unchanged. The version is that of the Chromium it was built with."
+    },
+    {
+      "id": "runtime:node@24.24.0",
+      "name": "Node.js",
+      "version": "24.24.0",
+      "kind": "runtime",
+      "license": "MIT",
+      "repository": "https://github.com/nodejs/node",
+      "copyright": [
+        "Copyright Node.js contributors. All rights reserved."
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "node.js--license.txt"
+        }
+      ],
+      "note": "Includes other projects under their own licences, all given in the same text."
+    },
+    {
+      "id": "npm:@fontsource-variable/inter@5.2.5",
+      "name": "Inter",
+      "version": "5.2.5",
+      "kind": "font",
+      "license": "OFL-1.1",
+      "repository": "https://github.com/rsms/inter",
+      "copyright": [
+        "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)"
+      ],
+      "texts": [
+        {
+          "label": "OFL.txt",
+          "file": "fontsource-variable-inter--ofl.txt"
+        }
+      ],
+      "note": "The typeface used for most text."
+    },
+    {
+      "id": "npm:@fontsource-variable/newsreader@5.3.1",
+      "name": "Newsreader",
+      "version": "5.3.1",
+      "kind": "font",
+      "license": "OFL-1.1",
+      "repository": "https://github.com/productiontype/Newsreader",
+      "copyright": [
+        "Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "fontsource-variable-newsreader--license.txt"
+        }
+      ],
+      "note": "The typeface used for headings."
+    },
+    {
+      "id": "npm:@anthropic-ai/sdk@1.10.0",
+      "name": "@anthropic-ai/sdk",
+      "version": "1.10.0",
+      "kind": "npm",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/anthropics/anthropic-sdk-typescript",
+      "copyright": [
+        "Copyright 2023 Anthropic, PBC.",
+        "Copyright (c) 2014, Nathan LaFreniere and other [contributors](https://github.com/puruvj/neoqs/graphs/contributors) All rights reserved.",
+        "Copyright (c) 2017 indgov"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "anthropic-ai-sdk--license.txt"
+        },
+        {
+          "label": "LICENSE-MIT",
+          "file": "anthropic-ai-sdk--license-mit.txt"
+        },
+        {
+          "label": "src/internal/qs/LICENSE.md",
+          "file": "anthropic-ai-sdk--src-internal-qs-license.txt"
+        },
+        {
+          "label": "partial-json-parser LICENSE",
+          "file": "anthropic-ai-sdk--partial-json-parser-license.txt"
+        }
+      ],
+      "note": "Apache-2.0 since version 1.0.0. Older parts are also under the MIT License. Includes changed copies of neoqs and partial-json-parser."
+    },
+    {
+      "id": "npm:@babel/runtime@7.29.14",
+      "name": "@babel/runtime",
+      "version": "7.29.14",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/babel/babel",
+      "copyright": [
+        "Copyright (c) 2014-present Sebastian McKenzie and other contributors",
+        "Copyright (c) 2014-present, Facebook, Inc. (regenerator-runtime)"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "babel-runtime--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:@kurkle/color@0.3.4",
+      "name": "@kurkle/color",
+      "version": "0.3.4",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/kurkle/color",
+      "copyright": [
+        "Copyright (c) 2018-2024 Jukka Kurkela"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE.md",
+          "file": "kurkle-color--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:@opentelemetry/api@1.10.0",
+      "name": "@opentelemetry/api",
+      "version": "1.10.0",
+      "kind": "npm",
+      "license": "Apache-2.0",
+      "repository": "https://github.com/open-telemetry/opentelemetry-js",
+      "copyright": [],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "opentelemetry-api--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:@stablelib/base64@1.0.1",
+      "name": "@stablelib/base64",
+      "version": "1.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/StableLib/stablelib",
+      "copyright": [
+        "Copyright (C) 2016 Dmitry Chestnykh"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "stablelib-base64--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:accepts@2.0.0",
+      "name": "accepts",
+      "version": "2.0.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/accepts",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "accepts--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:body-parser@2.4.0",
+      "name": "body-parser",
+      "version": "2.4.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/expressjs/body-parser",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2014-2015 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "body-parser--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:bytes@3.1.2",
+      "name": "bytes",
+      "version": "3.1.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/visionmedia/bytes.js",
+      "copyright": [
+        "Copyright (c) 2012-2014 TJ Holowaychuk <tj@vision-media.ca>",
+        "Copyright (c) 2015 Jed Watson <jed.watson@me.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "bytes--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:call-bind-apply-helpers@1.0.2",
+      "name": "call-bind-apply-helpers",
+      "version": "1.0.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/call-bind-apply-helpers",
+      "copyright": [
+        "Copyright (c) 2024 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "call-bind-apply-helpers--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:call-bound@1.0.4",
+      "name": "call-bound",
+      "version": "1.0.4",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/call-bound",
+      "copyright": [
+        "Copyright (c) 2024 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "call-bind-apply-helpers--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:chart.js@4.6.1",
+      "name": "chart.js",
+      "version": "4.6.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/chartjs/Chart.js",
+      "copyright": [
+        "Copyright (c) 2014-2024 Chart.js Contributors"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE.md",
+          "file": "chart.js--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:content-disposition@2.0.1",
+      "name": "content-disposition",
+      "version": "2.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/content-disposition",
+      "copyright": [
+        "Copyright (c) 2014-2017 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "content-disposition--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:content-type@2.1.0",
+      "name": "content-type",
+      "version": "2.1.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/content-type",
+      "copyright": [
+        "Copyright (c) 2015 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "content-type--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:cookie-signature@1.2.2",
+      "name": "cookie-signature",
+      "version": "1.2.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/visionmedia/node-cookie-signature",
+      "copyright": [
+        "Copyright (c) 2012–2024 LearnBoost <tj@learnboost.com> and other contributors;"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "cookie-signature--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:cookie@0.7.2",
+      "name": "cookie",
+      "version": "0.7.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/cookie",
+      "copyright": [
+        "Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>",
+        "Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "cookie--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:debug@4.4.3",
+      "name": "debug",
+      "version": "4.4.3",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/debug-js/debug",
+      "copyright": [
+        "Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>",
+        "Copyright (c) 2018-2021 Josh Junon"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "debug--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:depd@2.0.0",
+      "name": "depd",
+      "version": "2.0.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/dougwilson/nodejs-depd",
+      "copyright": [
+        "Copyright (c) 2014-2018 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "depd--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:dunder-proto@1.0.1",
+      "name": "dunder-proto",
+      "version": "1.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/es-shims/dunder-proto",
+      "copyright": [
+        "Copyright (c) 2024 ECMAScript Shims"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "dunder-proto--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:ee-first@1.1.1",
+      "name": "ee-first",
+      "version": "1.1.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jonathanong/ee-first",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong me@jongleberry.com"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "ee-first--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:encodeurl@2.0.3",
+      "name": "encodeurl",
+      "version": "2.0.3",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/pillarjs/encodeurl",
+      "copyright": [
+        "Copyright (c) 2016 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "encodeurl--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:es-define-property@1.0.1",
+      "name": "es-define-property",
+      "version": "1.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/es-define-property",
+      "copyright": [
+        "Copyright (c) 2024 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "call-bind-apply-helpers--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:es-errors@1.3.0",
+      "name": "es-errors",
+      "version": "1.3.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/es-errors",
+      "copyright": [
+        "Copyright (c) 2024 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "call-bind-apply-helpers--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:es-object-atoms@1.1.2",
+      "name": "es-object-atoms",
+      "version": "1.1.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/es-object-atoms",
+      "copyright": [
+        "Copyright (c) 2024 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "call-bind-apply-helpers--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:escape-html@1.0.3",
+      "name": "escape-html",
+      "version": "1.0.3",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/component/escape-html",
+      "copyright": [
+        "Copyright (c) 2012-2013 TJ Holowaychuk",
+        "Copyright (c) 2015 Andreas Lubbe",
+        "Copyright (c) 2015 Tiancheng \"Timothy\" Gu"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "escape-html--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:etag@1.8.1",
+      "name": "etag",
+      "version": "1.8.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/etag",
+      "copyright": [
+        "Copyright (c) 2014-2016 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "etag--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:express@5.3.0",
+      "name": "express",
+      "version": "5.3.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/expressjs/express",
+      "copyright": [
+        "Copyright (c) 2009-2014 TJ Holowaychuk <tj@vision-media.ca>",
+        "Copyright (c) 2013-2014 Roman Shtylman <shtylman+expressjs@gmail.com>",
+        "Copyright (c) 2014-2015 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "express--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:fast-sha256@1.3.0",
+      "name": "fast-sha256",
+      "version": "1.3.0",
+      "kind": "npm",
+      "license": "Unlicense",
+      "repository": "https://github.com/dchest/fast-sha256-js",
+      "copyright": [],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "fast-sha256--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:finalhandler@2.1.1",
+      "name": "finalhandler",
+      "version": "2.1.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/pillarjs/finalhandler",
+      "copyright": [
+        "Copyright (c) 2014-2022 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "finalhandler--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:forwarded@0.2.0",
+      "name": "forwarded",
+      "version": "0.2.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/forwarded",
+      "copyright": [
+        "Copyright (c) 2014-2017 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "content-disposition--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:fresh@2.0.0",
+      "name": "fresh",
+      "version": "2.0.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/fresh",
+      "copyright": [
+        "Copyright (c) 2012 TJ Holowaychuk <tj@vision-media.ca>",
+        "Copyright (c) 2016-2017 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "fresh--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:function-bind@1.1.2",
+      "name": "function-bind",
+      "version": "1.1.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/Raynos/function-bind",
+      "copyright": [
+        "Copyright (c) 2013 Raynos."
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "function-bind--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:get-intrinsic@1.3.0",
+      "name": "get-intrinsic",
+      "version": "1.3.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/get-intrinsic",
+      "copyright": [
+        "Copyright (c) 2020 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "get-intrinsic--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:get-proto@1.0.1",
+      "name": "get-proto",
+      "version": "1.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/get-proto",
+      "copyright": [
+        "Copyright (c) 2025 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "get-proto--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:gopd@1.2.0",
+      "name": "gopd",
+      "version": "1.2.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/gopd",
+      "copyright": [
+        "Copyright (c) 2022 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "gopd--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:has-symbols@1.1.0",
+      "name": "has-symbols",
+      "version": "1.1.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/inspect-js/has-symbols",
+      "copyright": [
+        "Copyright (c) 2016 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "has-symbols--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:hasown@2.0.4",
+      "name": "hasown",
+      "version": "2.0.4",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/inspect-js/hasOwn",
+      "copyright": [
+        "Copyright (c) Jordan Harband and contributors"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "hasown--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:http-errors@2.0.1",
+      "name": "http-errors",
+      "version": "2.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/http-errors",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong me@jongleberry.com",
+        "Copyright (c) 2016 Douglas Christopher Wilson doug@somethingdoug.com"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "http-errors--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:iconv-lite@0.7.3",
+      "name": "iconv-lite",
+      "version": "0.7.3",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/pillarjs/iconv-lite",
+      "copyright": [
+        "Copyright (c) 2011 Alexander Shtuchkin"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "iconv-lite--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:inherits@2.0.4",
+      "name": "inherits",
+      "version": "2.0.4",
+      "kind": "npm",
+      "license": "ISC",
+      "repository": "https://github.com/isaacs/inherits",
+      "copyright": [
+        "Copyright (c) Isaac Z. Schlueter"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "inherits--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:ipaddr.js@1.9.1",
+      "name": "ipaddr.js",
+      "version": "1.9.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/whitequark/ipaddr.js",
+      "copyright": [
+        "Copyright (C) 2011-2017 whitequark <whitequark@whitequark.org>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "ipaddr.js--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:is-promise@4.0.0",
+      "name": "is-promise",
+      "version": "4.0.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/then/is-promise",
+      "copyright": [
+        "Copyright (c) 2014 Forbes Lindesay"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "is-promise--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:json-schema-to-ts@3.1.1",
+      "name": "json-schema-to-ts",
+      "version": "3.1.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ThomasAribart/json-schema-to-ts",
+      "copyright": [
+        "Copyright (c) 2020 Thomas Aribart"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "json-schema-to-ts--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:math-intrinsics@1.1.0",
+      "name": "math-intrinsics",
+      "version": "1.1.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/es-shims/math-intrinsics",
+      "copyright": [
+        "Copyright (c) 2024 ECMAScript Shims"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "dunder-proto--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:media-typer@1.1.1",
+      "name": "media-typer",
+      "version": "1.1.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/media-typer",
+      "copyright": [
+        "Copyright (c) 2014-2017 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "content-disposition--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:merge-descriptors@2.0.0",
+      "name": "merge-descriptors",
+      "version": "2.0.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/sindresorhus/merge-descriptors",
+      "copyright": [
+        "Copyright (c) Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) Douglas Christopher Wilson <doug@somethingdoug.com>",
+        "Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)"
+      ],
+      "texts": [
+        {
+          "label": "license",
+          "file": "merge-descriptors--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:mime-db@1.54.0",
+      "name": "mime-db",
+      "version": "1.54.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/mime-db",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2015-2022 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "mime-db--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:mime-types@3.0.2",
+      "name": "mime-types",
+      "version": "3.0.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/mime-types",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "accepts--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:ms@2.1.3",
+      "name": "ms",
+      "version": "2.1.3",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/vercel/ms",
+      "copyright": [
+        "Copyright (c) 2020 Vercel, Inc."
+      ],
+      "texts": [
+        {
+          "label": "license.md",
+          "file": "ms--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:negotiator@1.1.0",
+      "name": "negotiator",
+      "version": "1.1.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/negotiator",
+      "copyright": [
+        "Copyright (c) 2012-2014 Federico Romero",
+        "Copyright (c) 2012-2014 Isaac Z. Schlueter",
+        "Copyright (c) 2014-2015 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "negotiator--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:object-inspect@1.13.4",
+      "name": "object-inspect",
+      "version": "1.13.4",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/inspect-js/object-inspect",
+      "copyright": [
+        "Copyright (c) 2013 James Halliday"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "object-inspect--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:on-finished@2.4.2",
+      "name": "on-finished",
+      "version": "2.4.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/on-finished",
+      "copyright": [
+        "Copyright (c) 2013 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2014 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "on-finished--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:once@1.4.0",
+      "name": "once",
+      "version": "1.4.0",
+      "kind": "npm",
+      "license": "ISC",
+      "repository": "https://github.com/isaacs/once",
+      "copyright": [
+        "Copyright (c) Isaac Z. Schlueter and Contributors"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "once--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:parseurl@1.3.3",
+      "name": "parseurl",
+      "version": "1.3.3",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/pillarjs/parseurl",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2014-2017 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "parseurl--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:path-to-regexp@8.4.2",
+      "name": "path-to-regexp",
+      "version": "8.4.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/pillarjs/path-to-regexp",
+      "copyright": [
+        "Copyright (c) 2014 Blake Embrey (hello@blakeembrey.com)"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "path-to-regexp--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:proxy-addr@2.0.8",
+      "name": "proxy-addr",
+      "version": "2.0.8",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/proxy-addr",
+      "copyright": [
+        "Copyright (c) 2014-2016 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "etag--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:qrcode-svg@1.1.0",
+      "name": "qrcode-svg",
+      "version": "1.1.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/papnkukn/qrcode-svg",
+      "copyright": [
+        "Copyright (c) 2016 papnkukn",
+        "Copyright (c) 2012 davidshimjs",
+        "Copyright (c) 2009 Kazuhiko Arase"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "qrcode-svg--license.txt"
+        },
+        {
+          "label": "qrcodejs LICENSE",
+          "file": "qrcode-svg--qrcodejs-license.txt"
+        },
+        {
+          "label": "QRCode for JavaScript LICENSE",
+          "file": "qrcode-svg--qrcode-for-javascript-license.txt"
+        }
+      ],
+      "note": "Includes changed code from qrcodejs and QRCode for JavaScript. The word \"QR Code\" is a registered trademark of DENSO WAVE INCORPORATED."
+    },
+    {
+      "id": "npm:qs@6.17.1",
+      "name": "qs",
+      "version": "6.17.1",
+      "kind": "npm",
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/ljharb/qs",
+      "copyright": [
+        "Copyright (c) 2014, Nathan LaFreniere and other [contributors](https://github.com/ljharb/qs/graphs/contributors)"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE.md",
+          "file": "qs--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:range-parser@1.3.0",
+      "name": "range-parser",
+      "version": "1.3.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/range-parser",
+      "copyright": [
+        "Copyright (c) 2012-2014 TJ Holowaychuk <tj@vision-media.ca>",
+        "Copyright (c) 2015-2016 Douglas Christopher Wilson <doug@somethingdoug.com"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "range-parser--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:raw-body@3.0.2",
+      "name": "raw-body",
+      "version": "3.0.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/stream-utils/raw-body",
+      "copyright": [
+        "Copyright (c) 2013-2014 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2014-2022 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "raw-body--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:router@2.3.0",
+      "name": "router",
+      "version": "2.3.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/pillarjs/router",
+      "copyright": [
+        "Copyright (c) 2013 Roman Shtylman",
+        "Copyright (c) 2014-2022 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "router--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:safer-buffer@2.1.2",
+      "name": "safer-buffer",
+      "version": "2.1.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ChALkeR/safer-buffer",
+      "copyright": [
+        "Copyright (c) 2018 Nikita Skovoroda <chalkerx@gmail.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "safer-buffer--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:send@1.2.1",
+      "name": "send",
+      "version": "1.2.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/pillarjs/send",
+      "copyright": [
+        "Copyright (c) 2012 TJ Holowaychuk",
+        "Copyright (c) 2014-2022 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "send--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:serve-static@2.2.1",
+      "name": "serve-static",
+      "version": "2.2.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/expressjs/serve-static",
+      "copyright": [
+        "Copyright (c) 2010 Sencha Inc.",
+        "Copyright (c) 2011 LearnBoost",
+        "Copyright (c) 2011 TJ Holowaychuk",
+        "Copyright (c) 2014-2016 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "serve-static--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:setprototypeof@1.2.0",
+      "name": "setprototypeof",
+      "version": "1.2.0",
+      "kind": "npm",
+      "license": "ISC",
+      "repository": "https://github.com/wesleytodd/setprototypeof",
+      "copyright": [
+        "Copyright (c) 2015, Wes Todd"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "setprototypeof--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:side-channel-list@1.0.1",
+      "name": "side-channel-list",
+      "version": "1.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/side-channel-list",
+      "copyright": [
+        "Copyright (c) 2024 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "call-bind-apply-helpers--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:side-channel-map@1.0.1",
+      "name": "side-channel-map",
+      "version": "1.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/side-channel-map",
+      "copyright": [
+        "Copyright (c) 2024 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "call-bind-apply-helpers--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:side-channel-weakmap@1.0.2",
+      "name": "side-channel-weakmap",
+      "version": "1.0.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/side-channel-weakmap",
+      "copyright": [
+        "Copyright (c) 2019 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "side-channel-weakmap--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:side-channel@1.1.1",
+      "name": "side-channel",
+      "version": "1.1.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ljharb/side-channel",
+      "copyright": [
+        "Copyright (c) 2019 Jordan Harband"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "side-channel-weakmap--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:standardwebhooks@1.3.0",
+      "name": "standardwebhooks",
+      "version": "1.3.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/standard-webhooks/standard-webhooks",
+      "copyright": [
+        "Copyright (c) 2023 Svix (https://www.svix.com)"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "standardwebhooks--license.txt"
+        }
+      ],
+      "note": "The package leaves out its licence file, so this copy comes from its source repository."
+    },
+    {
+      "id": "npm:statuses@2.0.2",
+      "name": "statuses",
+      "version": "2.0.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/statuses",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2016 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "statuses--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:toidentifier@1.0.1",
+      "name": "toidentifier",
+      "version": "1.0.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/component/toidentifier",
+      "copyright": [
+        "Copyright (c) 2016 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "toidentifier--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:ts-algebra@2.0.0",
+      "name": "ts-algebra",
+      "version": "2.0.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/ThomasAribart/ts-algebra",
+      "copyright": [
+        "Copyright (c) 2020 Thomas Aribart"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "json-schema-to-ts--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:type-is@2.1.0",
+      "name": "type-is",
+      "version": "2.1.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/type-is",
+      "copyright": [
+        "Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>",
+        "Copyright (c) 2014-2015 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "body-parser--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:unpipe@1.0.0",
+      "name": "unpipe",
+      "version": "1.0.0",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/stream-utils/unpipe",
+      "copyright": [
+        "Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "unpipe--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:vary@1.1.2",
+      "name": "vary",
+      "version": "1.1.2",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/jshttp/vary",
+      "copyright": [
+        "Copyright (c) 2014-2017 Douglas Christopher Wilson"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "content-disposition--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:wrappy@1.0.2",
+      "name": "wrappy",
+      "version": "1.0.2",
+      "kind": "npm",
+      "license": "ISC",
+      "repository": "https://github.com/npm/wrappy",
+      "copyright": [
+        "Copyright (c) Isaac Z. Schlueter and Contributors"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "once--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "installer:electron-builder@26.18.0",
+      "name": "electron-builder installer scripts",
+      "version": "26.18.0",
+      "kind": "installer",
+      "license": "MIT",
+      "repository": "https://github.com/electron-userland/electron-builder",
+      "copyright": [
+        "Copyright (c) 2015 Loopline Systems"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE",
+          "file": "electron-builder-installer-scripts--license.txt"
+        }
+      ],
+      "note": "The script the Windows installer is made from."
+    },
+    {
+      "id": "installer:elevate@1.0.0.2894",
+      "name": "Elevate",
+      "version": "1.0.0.2894",
+      "kind": "installer",
+      "license": "MIT",
+      "repository": "https://github.com/jpassing/elevate",
+      "copyright": [
+        "Copyright (C) 2007"
+      ],
+      "texts": [
+        {
+          "label": "License note",
+          "file": "elevate--license-note.txt"
+        }
+      ],
+      "note": "elevate.exe, added by the installer, unchanged."
+    },
+    {
+      "id": "installer:nsis7z@19.00",
+      "name": "Nsis7z plug-in for NSIS",
+      "version": "19.00",
+      "kind": "installer",
+      "license": "LGPL-2.1-or-later AND BSD-3-Clause",
+      "repository": "https://nsis.sourceforge.io/Nsis7z_plug-in",
+      "copyright": [
+        "Copyright (c) 1999-2016 Igor Pavlov, Nik Medved, Marek Mizanin, Stuart Welch"
+      ],
+      "texts": [
+        {
+          "label": "7-Zip 19.00 License.txt",
+          "file": "nsis7z-plug-in-for-nsis--7-zip-19.00-license.txt"
+        },
+        {
+          "label": "LGPL-2.1",
+          "file": "ffmpeg--lgpl-2.1.txt"
+        }
+      ],
+      "note": "Unpacks the app while installing, unchanged. Based on 7-Zip."
+    },
+    {
+      "id": "installer:nsis@3.0.4.1",
+      "name": "NSIS",
+      "version": "3.0.4.1",
+      "kind": "installer",
+      "license": "Zlib",
+      "repository": "https://github.com/NSIS-Dev/nsis",
+      "copyright": [
+        "Copyright (C) 1999-2018 Contributors"
+      ],
+      "texts": [
+        {
+          "label": "COPYING",
+          "file": "nsis--copying.txt"
+        }
+      ],
+      "note": "Makes the Windows installer and uninstaller. Includes the System, nsDialogs and nsExec plug-ins."
+    },
+    {
+      "id": "installer:stdutils@1.14",
+      "name": "StdUtils plug-in for NSIS",
+      "version": "1.14",
+      "kind": "installer",
+      "license": "LGPL-2.1-or-later",
+      "repository": "https://github.com/lordmulder/stdutils",
+      "copyright": [
+        "Copyright (C) 2004-2018 LoRd_MuldeR"
+      ],
+      "texts": [
+        {
+          "label": "LGPL.txt",
+          "file": "ffmpeg--lgpl-2.1.txt"
+        },
+        {
+          "label": "LGPL_CLARIFICATION.txt",
+          "file": "stdutils-plug-in-for-nsis--lgpl-clarification.txt"
+        }
+      ],
+      "note": "Used by the installer and uninstaller, unchanged. Source code: https://github.com/lordmulder/stdutils/releases/tag/1.14"
+    },
+    {
+      "id": "installer:uac@0.2.4c",
+      "name": "UAC plug-in for NSIS",
+      "version": "0.2.4c",
+      "kind": "installer",
+      "license": "Zlib",
+      "repository": "https://nsis.sourceforge.io/UAC_plug-in",
+      "copyright": [],
+      "texts": [
+        {
+          "label": "License note",
+          "file": "uac-plug-in-for-nsis--license-note.txt"
+        }
+      ],
+      "note": "Used by the installer and uninstaller, unchanged."
+    },
+    {
+      "id": "installer:winshell@20121005",
+      "name": "WinShell plug-in for NSIS",
+      "version": "20121005",
+      "kind": "installer",
+      "license": "LicenseRef-WinShell-Freeware",
+      "repository": "https://nsis.sourceforge.io/WinShell_plug-in",
+      "copyright": [],
+      "texts": [
+        {
+          "label": "About this file",
+          "file": "winshell-plug-in-for-nsis--about-this-file.txt"
+        }
+      ],
+      "note": "Used by the installer and uninstaller, unchanged. Its author calls it freeware and gives no licence text."
+    }
+  ]
+}

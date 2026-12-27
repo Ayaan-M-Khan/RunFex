@@ -6,39 +6,32 @@
 import { db } from './db.js';
 import { adapters } from './adapters/index.js';
 import { REASONS } from './ratings.js';
-import { lastNDays } from './util.js';
+import { counting, enabledTools, firstDays, usageBetween } from './usage.js';
+import { lastNDays, notCancelledSql, rowTokens, sumField, sumNullable, wasCancelled } from './util.js';
 
 const ENGINE_LABEL = (id) => (id === 'team' ? 'AI team' : adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id));
 
-/** Sums one usage field over enabled tools for these days; null when no tool reported it on any of them. */
-function usageTotals(days) {
-  const rows = db.prepare(`SELECT u.* FROM usage_daily u JOIN integrations i ON i.id = u.integration_id
-    WHERE i.enabled = 1 AND u.day >= ? AND u.day <= ?`).all(days[0], days.at(-1));
-  const sum = (fields) => {
-    const have = rows.filter((r) => fields.some((f) => r[f] != null));
-    return have.length ? have.reduce((a, r) => a + fields.reduce((b, f) => b + (r[f] ?? 0), 0), 0) : null;
-  };
+/** Tokens and spend over these days, each request once; null when no tool reported it on any of them. */
+function usageTotals(days, now) {
+  const rows = usageBetween(days[0], days.at(-1));
+  const once = rows.filter(counting({ tools: enabledTools(), firsts: firstDays() }, now));
   const byDay = new Map();
-  for (const r of rows) {
-    const t = ['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'].some((f) => r[f] != null)
-      ? (r.input_tokens ?? 0) + (r.output_tokens ?? 0) + (r.cache_read_tokens ?? 0) + (r.cache_write_tokens ?? 0) : null;
-    if (t != null) byDay.set(r.day, (byDay.get(r.day) ?? 0) + t);
-  }
+  for (const r of once) if (rowTokens(r) != null) byDay.set(r.day, (byDay.get(r.day) ?? 0) + rowTokens(r));
   const busiest = [...byDay].sort((a, b) => b[1] - a[1])[0] ?? null;
   return {
-    tokens: sum(['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens']),
-    cost_usd: sum(['cost_usd']),
+    tokens: sumNullable(once.map(rowTokens)),
+    cost_usd: sumField(rows, 'cost_usd'),
     busiest_day: busiest ? { day: busiest[0], tokens: busiest[1] } : null,
   };
 }
 
 /** One 7-day stretch: [from, to) as ISO times for task and rating times, and its UTC days for usage. */
-function stretch(days) {
+function stretch(days, now) {
   const from = `${days[0]}T00:00:00.000Z`;
   const end = new Date(Date.parse(`${days.at(-1)}T00:00:00.000Z`) + 86_400_000).toISOString();
   // Work your AIs ran here (the assistant, AI team, Ask all), finished in these days.
   const work = db.prepare(`SELECT runner, status FROM tasks WHERE runner IS NOT NULL AND (kind IS NULL OR kind != 'session')
-    AND status IN ('completed', 'failed') AND finished_at >= ? AND finished_at < ?`).all(from, end);
+    AND status IN ('completed', 'failed') AND ${notCancelledSql()} AND finished_at >= ? AND finished_at < ?`).all(from, end);
   const ratings = db.prepare('SELECT value, reason FROM ratings WHERE at >= ? AND at < ?').all(from, end);
   const reasons = new Map();
   for (const r of ratings) if (r.value < 0 && REASONS[r.reason]) reasons.set(r.reason, (reasons.get(r.reason) ?? 0) + 1);
@@ -54,14 +47,14 @@ function stretch(days) {
     good: ratings.filter((r) => r.value > 0).length,
     poor: ratings.filter((r) => r.value < 0).length,
     top_reason: top ? { reason: top[0], label: REASONS[top[0]], n: top[1] } : null,
-    ...usageTotals(days),
+    ...usageTotals(days, now),
   };
 }
 
 export function weekReview(now = new Date()) {
   const fourteen = lastNDays(14, now);
-  const { work, ...week } = stretch(fourteen.slice(7));
-  const { work: _prev, ...previous } = stretch(fourteen.slice(0, 7));
+  const { work, ...week } = stretch(fourteen.slice(7), now);
+  const { work: _prev, ...previous } = stretch(fourteen.slice(0, 7), now);
   // Which AIs did the work this week, most first.
   const by = new Map();
   for (const t of work) {
@@ -80,7 +73,7 @@ export function weekReview(now = new Date()) {
 export function activityDays(now = new Date(), weeks = 12) {
   const days = lastNDays(weeks * 7, now);
   const rows = db.prepare(`SELECT substr(finished_at, 1, 10) AS day, SUM(status = 'completed') AS completed, SUM(status = 'failed') AS failed
-    FROM tasks WHERE runner IS NOT NULL AND (kind IS NULL OR kind != 'session') AND status IN ('completed', 'failed') AND finished_at >= ?
+    FROM tasks WHERE runner IS NOT NULL AND (kind IS NULL OR kind != 'session') AND status IN ('completed', 'failed') AND ${notCancelledSql()} AND finished_at >= ?
     GROUP BY day`).all(`${days[0]}T00:00:00.000Z`);
   const by = new Map(rows.map((r) => [r.day, r]));
   return days.map((day) => ({ day, completed: by.get(day)?.completed ?? 0, failed: by.get(day)?.failed ?? 0 }));
@@ -92,7 +85,7 @@ export function activityDays(now = new Date(), weeks = 12) {
  */
 export function tagStats() {
   const by = new Map();
-  for (const t of db.prepare("SELECT tags, status, updated_at FROM tasks WHERE tags IS NOT NULL AND tags != '[]'").all()) {
+  for (const t of db.prepare("SELECT tags, status, outcome, updated_at FROM tasks WHERE tags IS NOT NULL AND tags != '[]'").all()) {
     let list;
     try {
       list = JSON.parse(t.tags);
@@ -106,7 +99,7 @@ export function tagStats() {
       const e = by.get(key) ?? { tag, tasks: 0, completed: 0, failed: 0, last_at: null };
       e.tasks++;
       if (t.status === 'completed') e.completed++;
-      if (t.status === 'failed') e.failed++;
+      if (t.status === 'failed' && !wasCancelled(t)) e.failed++;
       if (!e.last_at || t.updated_at > e.last_at) e.last_at = t.updated_at;
       by.set(key, e);
     }

@@ -1,4 +1,5 @@
 import { db, getRaw, getSettings, notify, setRaw } from './db.js';
+import { evaluateBudgets } from './budgets.js';
 import { estimate, pastDurations, progressHistory } from './eta.js';
 import { addDays, lastNDays, startOfUtcDay, startOfUtcMonth, utcDay } from './util.js';
 
@@ -105,6 +106,8 @@ export function evaluateAlerts(now = new Date()) {
       }
     }
   }
+
+  evaluateBudgets(now);
 
   const soon = db
     .prepare(

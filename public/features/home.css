@@ -1,0 +1,20 @@
+/* Overview's own parts (home.js): arranging its sections, and rows that lead somewhere. Tokens only: docs/design.md. */
+@media (min-width: 1100px) {
+  .page-dashboard .dash > .a-alone, .page-dashboard .dash > .a-empty { grid-column: 1 / -1; }
+}
+.page-dashboard .hero .home-arrange { margin-left: auto; align-self: flex-start; color: var(--text-3); }
+.page-dashboard .row-go { align-self: center; color: var(--text-3); }
+.page-dashboard .row-go svg { width: 12px; height: 12px; display: block; }
+.page-dashboard .a-attention .row-sub, .page-dashboard .a-backup .row-sub { overflow-wrap: anywhere; }
+.page-dashboard .card-head .aside + .aside { margin-left: 14px; }
+
+.arrange { list-style: none; margin: 14px 0; padding: 0; }
+.arrange li { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-sub); }
+.arrange li:last-child { border-bottom: 0; }
+.arrange .check { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; }
+.arrange .check > span > span { display: block; }
+.arrange-move { display: flex; gap: 2px; }
+.arrange-move .up svg { transform: rotate(-90deg); }
+.arrange-move .down svg { transform: rotate(90deg); }
+.arrange input { flex: none; margin: 3px 0 0; accent-color: var(--accent); }
+.arrange-move .btn:disabled { background: transparent; opacity: 0.35; }

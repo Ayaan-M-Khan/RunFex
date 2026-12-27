@@ -1,0 +1,52 @@
+/* RunFex feature styles: separate copies and their review (features/review.js). Uses the tokens in design/foundation.css. */
+
+.rv-mode { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rv-mode[hidden] { display: none; }
+.rv-mode > legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 500; }
+.rv-mode .choice-row { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.rv-mode .choice:has(input:disabled) { cursor: default; }
+.rv-mode .choice:has(input:disabled) b, .rv-mode .choice:has(input:disabled) .faint { color: var(--text-3); }
+.rv-mode .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rv-why { margin-top: 3px; }
+.rv-include { display: grid; gap: 8px; }
+.rv-include:not(:empty) { margin-top: 10px; }
+.rv-include p { margin: 0; }
+.rv-include code { overflow-wrap: anywhere; }
+.rv-check { display: flex; gap: 9px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.rv-check input { margin: 3px 0 0; accent-color: var(--accent); }
+
+#review-box { min-width: 0; }
+#review-box:empty { display: none; }
+.review .callout ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.review .rv-branch { margin: 0 0 10px; overflow-wrap: anywhere; }
+.review .form-actions { margin: 0 0 10px; align-items: center; }
+.review .rv-ways { margin: 14px 0 0; }
+.review .btn svg { width: 14px; height: 14px; }
+.review .rv-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.rv-ask .grow { flex: 1 1 220px; font-size: 13px; }
+.review .chg-tools { flex-wrap: wrap; }
+.rv-pair { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.rv-hunk + .rv-hunk { border-top: 1px solid var(--border-sub); }
+.rv-hunk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 28px; padding: 2px 10px; background: var(--surface-2); }
+.rv-hunk-head code { font: 12px/1.5 var(--mono); background: none; padding: 0; color: var(--text-3); }
+.rv-end { color: var(--text-3); font-style: normal; font-size: 10.5px; }
+.rv-conflict { padding: 10px 12px; background: var(--warn-dim); font-size: 13px; }
+.rv-conflict p { margin: 0 0 8px; }
+.rv-conflict b > svg { width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; color: var(--warn); }
+.review .rv-conflict .form-actions { margin: 0; }
+.rv-more { margin-top: 12px; font-size: 13px; }
+.rv-more > summary { cursor: pointer; color: var(--text-2); padding: 3px 0; }
+.rv-more > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.rv-more > ul:not(.chg-list) { margin: 6px 0 0; padding-left: 18px; color: var(--text-2); overflow-wrap: anywhere; }
+.rv-more > p { margin: 4px 0; }
+.rv-done { margin-top: 6px; }
+.rv-done > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 36px; padding: 4px 10px; }
+.rv-done .chg-path { display: block; }
+.rv-waiting { margin-bottom: 14px; }
+.rv-waiting .row > svg { width: 14px; height: 14px; color: var(--text-3); flex-shrink: 0; }
+.rv-waiting code { background: none; padding: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .rv-done > li { grid-template-columns: auto minmax(0, 1fr); }
+  .review .chg > summary { grid-template-columns: auto minmax(0, 1fr); }
+  .review .chg > summary .chg-n { grid-column: 1 / -1; }
+}

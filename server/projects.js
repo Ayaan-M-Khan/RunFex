@@ -15,6 +15,9 @@ import { adapters } from './adapters/index.js';
 import { openConsole, IS_WIN } from './local/cli.js';
 import { HttpError } from './util.js';
 import { finishedRate } from './automations.js';
+import { projectEngines } from './disclosure.js';
+import { checkSend } from './sending.js';
+import { profileView, profiles } from './profiles.js';
 import { projectStanding } from './standing.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,6 +80,7 @@ export function resumeSession(taskId) {
   const r = resumeInfo(t, t.adapter);
   if (!r.ok) throw new HttpError(400, r.reason);
   if (!isDir(r.folder)) throw new HttpError(400, `Its folder, ${r.folder}, no longer exists.`);
+  checkSend(t.adapter, r.folder); // the app picks the session up with its company: the same rules as any run (disclosure.js)
   const a = adapters[t.adapter];
   const cli = a.resolve();
   if (!cli) throw new HttpError(400, `${a.name} isn’t installed on this computer, so the session can’t be resumed here.`);
@@ -113,7 +117,7 @@ export function projectRatings(items) {
 /** Every project, newest activity first. Sessions whose folder wasn't recorded are grouped last. */
 export function listProjects() {
   const rows = db.prepare(
-    `SELECT t.id, t.kind, t.name, t.status, t.started_at, t.updated_at, t.created_at, t.detail, t.external_id, t.runner,
+    `SELECT t.id, t.kind, t.name, t.status, t.outcome, t.started_at, t.updated_at, t.created_at, t.detail, t.external_id, t.runner,
             i.adapter, i.name AS tool_name
        FROM tasks t JOIN integrations i ON i.id = t.integration_id
       WHERE t.kind = 'session' OR (t.detail IS NOT NULL AND t.detail LIKE '%"folder"%')`,
@@ -132,6 +136,8 @@ export function listProjects() {
     g.rows.push({ r, d });
     groups.set(key, g);
   }
+  // A folder you've set up but not worked in yet, or whose work was deleted, is still one of your projects.
+  for (const p of profiles()) if (!groups.has(keyOf(p.folder))) groups.set(keyOf(p.folder), { key: keyOf(p.folder), folder: p.folder, rows: [] });
   // How you rated each task (any part of it). A finished task you haven't rated asks how it was, right in its project.
   const ratedBy = new Map(db.prepare('SELECT task_id, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE task_id IS NOT NULL GROUP BY task_id').all()
     .map((x) => [x.task_id, { up: Number(x.up), down: Number(x.down) }]));
@@ -151,6 +157,7 @@ export function listProjects() {
           app,
           name: r.name,
           status: r.status,
+          outcome: r.outcome ?? null,
           started_at: r.started_at ?? r.created_at,
           last_at: r.updated_at,
           tokens: r.kind === 'session' && Number.isFinite(d?.tokens) ? d.tokens : null,
@@ -173,6 +180,8 @@ export function listProjects() {
       name: g.folder ? path.basename(path.resolve(g.folder)) || g.folder : 'Folder not recorded',
       folder: g.folder,
       exists,
+      engines: g.folder ? projectEngines(g.folder) : null, // which AIs may work there, when it or a folder around it has a list
+      ...(g.folder ? profileView(g.folder) : { profile: null, check: null }), // your usual choices here, and the check command
       ...projectStanding(g.folder, exists), // whether a task can work there, and the standing instructions that apply
       sessions: items.filter((i) => i.kind === 'session').length,
       tasks: items.filter((i) => i.kind === 'task').length,

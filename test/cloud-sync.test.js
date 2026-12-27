@@ -119,6 +119,9 @@ test('turning it on needs a Cloud Runner connection and a long enough passphrase
 
 test('turning it on uploads a first copy the runner can’t read, which never holds keys or the passphrase', async () => {
   addTool('Design notes tool');
+  db.prepare("INSERT INTO tasks(id, integration_id, external_id, name, status, created_at, updated_at) SELECT 77, id, 'auto-run', 'Nightly run', 'completed', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z' FROM integrations WHERE name = 'Design notes tool'").run();
+  db.exec(`INSERT INTO automations(id, name, prompt, mode, schedule, last_task_id, last_run_at, created_at) VALUES(5, 'Nightly', 'Go', 'task', '{"every":"day","at":"09:00"}', 77, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z');
+    INSERT INTO automation_runs(automation_id, task_id) VALUES(5, 77);`);
   const v = await cs.enableCloudSync({ passphrase: PASS, device: '  Work laptop ' });
   assert.equal(v.enabled, true);
   assert.equal(v.last_error, null);
@@ -194,6 +197,8 @@ test('another computer lists the copies and restores one with the passphrase, ke
   const names = db.prepare('SELECT name FROM integrations').all().map((x) => x.name);
   assert.ok(names.includes('Design notes tool'));
   assert.ok(!names.includes('Only on the new computer'));
+  // An automation's run history comes back with it, and it stays off (automations.js).
+  assert.deepEqual({ ...db.prepare('SELECT a.name, a.enabled, a.last_task_id, ar.task_id FROM automations a JOIN automation_runs ar ON ar.automation_id = a.id').get() }, { name: 'Nightly', enabled: 0, last_task_id: 77, task_id: 77 });
   const runners = db.prepare("SELECT * FROM integrations WHERE adapter = 'cloud-runner'").all();
   assert.equal(runners.length, 1, 'one Cloud Runner connection');
   assert.equal(decrypt(runners[0].secret_enc, runners[0].id), connection(OTHER_KEY), 'with this computer’s key, encrypted for the row it’s in now');

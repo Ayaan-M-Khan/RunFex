@@ -1,0 +1,6 @@
+# Generated licence files are compared byte for byte, so Windows must not change their line endings.
+public/licenses/** text eol=lf
+licenses/** text eol=lf
+scripts/licenses/** text eol=lf
+THIRD_PARTY_NOTICES.md text eol=lf
+LICENSE text eol=lf

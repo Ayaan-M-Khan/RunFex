@@ -8,18 +8,28 @@ import { weekReview } from './review.js';
 
 /** Sends every reminder that has come due, then clears it from its task. */
 export function sendDueReminders(now = new Date()) {
-  const due = db.prepare('SELECT id, name, status, remind_at FROM tasks WHERE remind_at IS NOT NULL AND remind_at <= ?').all(now.toISOString());
+  const due = db.prepare('SELECT id, name, status, outcome, remind_at FROM tasks WHERE remind_at IS NOT NULL AND remind_at <= ?').all(now.toISOString());
   for (const t of due) {
     notify({
       kind: 'reminder',
       severity: 'info',
       title: `Reminder: ${t.name}`,
-      body: t.status === 'running' ? 'It’s still running.' : t.status === 'failed' ? 'It failed; the error is on the task.' : 'You asked to be reminded about this task.',
+      body: t.status === 'running' ? 'It’s still running.' : t.outcome === 'cancelled' ? 'You cancelled it.' : t.outcome ? 'It was interrupted when RunFex closed.' : t.status === 'failed' ? 'It failed; the error is on the task.' : 'You asked to be reminded about this task.',
       dedupe: `remind:${t.id}:${t.remind_at}`,
     });
     db.prepare('UPDATE tasks SET remind_at = NULL WHERE id = ? AND remind_at = ?').run(t.id, t.remind_at);
   }
   return due.length;
+}
+
+/** Changes in a separate copy that have waited a day for your decision: told once for each. No file names. */
+export function remindReviews(now = new Date()) {
+  const waiting = db.prepare(`SELECT w.id, w.pending, t.id AS task, t.name FROM workspaces w JOIN tasks t ON t.id = w.task_id
+    WHERE w.state = 'open' AND w.pending > 0 AND w.updated_at <= ?`).all(new Date(now.getTime() - 24 * 3_600_000).toISOString());
+  return waiting.filter((w) => notify({
+    kind: 'review', severity: 'info', title: `Waiting for your review: ${w.name}`,
+    body: `${w.pending} changed file${w.pending === 1 ? ' has' : 's have'} waited for a day. Your folder isn’t changed until you accept.`, dedupe: `review:${w.task}:${w.id}`,
+  })).length;
 }
 
 const usd = (n) => `$${n.toFixed(2)}`;

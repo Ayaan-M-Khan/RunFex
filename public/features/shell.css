@@ -1,0 +1,25 @@
+/* RunFex feature styles: the edges you drag, Back and Forward, copy buttons (features/shell.js). Uses the tokens in design/foundation.css. */
+
+.wb-side.sidebar { position: relative; }
+.wb-dock { position: relative; width: min(var(--dock-w, 400px), max(320px, 100% - 420px)); }
+.wb-edge { position: absolute; z-index: 6; top: 0; bottom: 0; width: 7px; cursor: col-resize; touch-action: none; }
+.wb-edge-side { right: 0; }
+.wb-edge-dock { left: 0; }
+.wb-edge::after { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; border-radius: 2px; background: transparent; transition: background var(--dur) var(--ease); }
+.wb-edge-side::after { right: 0; }
+.wb-edge-dock::after { left: 0; }
+.wb-edge:hover::after { background: var(--border-strong); }
+.wb-edge:focus-visible { outline: none; }
+.wb-edge:focus-visible::after, .resizing .wb-edge:focus::after { background: var(--accent); }
+.resizing { cursor: col-resize; user-select: none; }
+.resizing iframe { pointer-events: none; }
+.wb-way svg { width: 15px; height: 15px; }
+.wb-way[aria-disabled="true"] { opacity: 0.4; cursor: default; background: none; }
+.callout.err > .copy-btn, .callout.warn > .copy-btn, .err-text > .copy-btn { margin: -3px -4px -3px 6px; color: inherit; vertical-align: middle; }
+.copy-btn svg { width: 13px; height: 13px; }
+
+@media (max-width: 1100px) { .wb-dock { position: absolute; width: min(var(--dock-w, 400px), 100%); } }
+@media (max-width: 760px) {
+  .wb-dock { width: 100%; }
+  .wb-edge { display: none; }
+}

@@ -4,12 +4,26 @@ import { MODEL_NAME } from './db.js';
 import { HttpError, QUIET_HOURS } from './util.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { CATEGORIES } from './router.js';
-import { ROLES } from './team.js';
+import { ANY_ROLE, EXTRA_ROLES, MAX_ROUNDS } from './team-roles.js';
 import { RETENTION_CHOICES } from './privacy.js';
 
 export const ENGINE_CHOICES = ['auto', 'claude-code', 'codex', 'gemini-cli', 'antigravity-cli', 'copilot-cli', 'cursor-cli', 'claude-api'];
+/** Where a limit can warn before it's reached, in percent (budgets.js). */
+export const WARN_AT = [50, 75, 90];
 /** Keys that bring the desktop app forward from any program (electron/main.js). 'off' registers none. */
 export const SHORTCUTS = ['off', 'Ctrl+Alt+M', 'Ctrl+Alt+Space', 'Ctrl+Shift+Space'];
+
+/** Overview's sections (public/features/home.js draws them, in this order unless you arrange them). */
+export const OVERVIEW_SECTIONS = ['numbers', 'attention', 'running', 'recent', 'tools', 'summary', 'upcoming', 'backup', 'activity', 'limits'];
+
+/** How you arranged Overview: known sections, each once. One left out of `order` (added in a later version) is shown in its usual place. */
+function cleanOverview(v) {
+  if (v === null) return null;
+  const list = (x) => Array.isArray(x) && x.length <= 100 && x.every((id) => typeof id === 'string');
+  if (!isObj(v) || !list(v.order) || !list(v.hidden)) throw new HttpError(400, 'Overview takes the order of its sections and which are hidden.');
+  const known = (x) => [...new Set(x)].filter((id) => OVERVIEW_SECTIONS.includes(id));
+  return { order: known(v.order), hidden: known(v.hidden) };
+}
 
 export function cleanBudget(v) {
   if (v == null || v === '') return null;
@@ -32,6 +46,11 @@ export function applySettings(s, body) {
   };
   if ('usage_warn_pct' in body) s.usage_warn_pct = intIn(body.usage_warn_pct, 1, 99, 'Warning level');
   if ('monthly_ceiling_usd' in body) s.monthly_ceiling_usd = cleanBudget(body.monthly_ceiling_usd);
+  if ('budget_warn' in body) {
+    if (!Array.isArray(body.budget_warn) || body.budget_warn.some((n) => !WARN_AT.includes(n))) throw new HttpError(400, `Limits can warn at ${WARN_AT.join('%, ')}%.`);
+    s.budget_warn = WARN_AT.filter((n) => body.budget_warn.includes(n));
+  }
+  if ('overview' in body) s.overview = cleanOverview(body.overview);
   if ('sync_minutes' in body) s.sync_minutes = intIn(body.sync_minutes, 5, 1440, 'Sync interval');
   if ('summary_interval_hours' in body) s.summary_interval_hours = intIn(body.summary_interval_hours, 1, 168, 'Summary interval');
   if ('spike_multiplier' in body) {
@@ -92,9 +111,13 @@ export function applySettings(s, body) {
   }
   if (isObj(body.team_roles)) {
     for (const [role, v] of Object.entries(body.team_roles)) {
-      if (!Object.hasOwn(ROLES, role) || !ENGINE_CHOICES.includes(v)) throw new HttpError(400, 'Choose one of the listed AIs for each role.');
+      if (!Object.hasOwn(ANY_ROLE, role) || !ENGINE_CHOICES.includes(v)) throw new HttpError(400, 'Choose one of the listed AIs for each role.');
       s.team_roles[role] = v;
     }
+  }
+  if ('team_fix_rounds' in body) s.team_fix_rounds = intIn(body.team_fix_rounds, 1, MAX_ROUNDS, 'Fix rounds');
+  if (isObj(body.team_extras)) {
+    for (const role of Object.keys(EXTRA_ROLES)) if (role in body.team_extras) s.team_extras[role] = body.team_extras[role] === true;
   }
   if (isObj(body.notify)) {
     for (const k of Object.keys(s.notify)) if (k in body.notify) s.notify[k] = Boolean(body.notify[k]);
@@ -120,12 +143,16 @@ export function restoredSettings(current, saved) {
   for (const [k, v] of Object.entries(saved)) {
     if (['engine_models', 'route_prefs', 'team_roles'].includes(k) && isObj(v)) {
       for (const [id, x] of Object.entries(v)) tryApply({ [k]: { [id]: x } });
-    } else if (['desktop', 'privacy', 'notify'].includes(k) && isObj(v)) {
+    } else if (['desktop', 'privacy', 'notify', 'team_extras'].includes(k) && isObj(v)) {
       for (const [id, x] of Object.entries(v)) tryApply({ [k]: { [id]: x } });
+    } else if (k === 'summary_mode' && s.summary_mode === 'rules') {
+      // The summary goes to an AI by itself, so a file can turn that off but not on.
     } else if (k !== 'automations_paused') {
       tryApply({ [k]: v });
     }
   }
+  // As in getSettings: before 1.35 backup problems were connection problems.
+  if (saved.notify?.connection === false && !('backup' in saved.notify)) s.notify.backup = false;
   // Restored automations all come back switched off, so the pause switch keeps its current value.
   return s;
 }
