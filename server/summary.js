@@ -43,7 +43,8 @@ export function ruleSummary(f) {
     `${f.tools.length} tool${f.tools.length === 1 ? ' is' : 's are'} connected` +
       (errored.length ? `, and ${errored.map((t) => t.name).join(', ')} need${errored.length === 1 ? 's' : ''} attention.` : '.'),
   );
-  if (f.running.length) parts.push(`Running now: ${f.running.map((t) => `${t.name} (${t.tool})`).join(', ')}.`);
+  // Three names say enough; a long queue would fill the page.
+  if (f.running.length) parts.push(`Running now: ${f.running.slice(0, 3).map((t) => `${t.name} (${t.tool})`).join(', ')}${f.running.length > 3 ? ` and ${f.running.length - 3} more` : ''}.`);
   parts.push(`${f.completed_today} task${f.completed_today === 1 ? '' : 's'} finished today` +
     (f.failed_today.length ? ` and ${f.failed_today.length} failed.` : '.'));
   if (f.next_up.length) parts.push(`Next up: ${f.next_up[0].name}${f.next_up[0].at ? ` at ${f.next_up[0].at.slice(11, 16)} UTC` : ''}.`);

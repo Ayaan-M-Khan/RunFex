@@ -11,7 +11,7 @@ export function createDiagnostics(h) {
   const busy = new Set(); // connections being checked
   const opened = new Set(); // rows you opened, kept across redraws
 
-  const redraw = () => S.page === 'diagnostics' && h.renderPage();
+  const redraw = (soft = false) => S.page === 'diagnostics' && h.renderPage({ soft });
   const ago = (iso) => (iso ? h.rel(iso) : 'Never');
 
   async function read({ force = false } = {}) {
@@ -26,7 +26,7 @@ export function createDiagnostics(h) {
       at = Date.now();
       loading = false;
     }
-    redraw();
+    redraw(!force);
   }
 
   async function run(key) {

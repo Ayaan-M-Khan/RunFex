@@ -1,5 +1,6 @@
 import { historyChoices, historyCounts, listHistory, taskById } from './history.js';
 import { once } from './once.js';
+import { sendUnlessSame } from './unchanged.js';
 import { db, tx, getSettings, setRaw, addEvent } from './db.js';
 import { adapters, catalog } from './adapters/index.js';
 import { encrypt, secretHint, sha256, randomToken } from './crypto.js';
@@ -124,8 +125,8 @@ function issueIngestToken(id) {
 }
 
 export function apiRoutes(app) {
-  app.get('/api/state', (req, res) => res.json({ ...buildState(), cloud_sync: cloudSyncBrief(), standing: standingView(), disclosure: disclosureView() }));
-  app.get('/api/demo', (req, res) => res.json({ ...demoState(), disclosure: demoDisclosure() }));
+  app.get('/api/state', (req, res) => sendUnlessSame(req, res, { ...buildState(), cloud_sync: cloudSyncBrief(), standing: standingView(), disclosure: disclosureView() }));
+  app.get('/api/demo', (req, res) => sendUnlessSame(req, res, { ...demoState(), disclosure: demoDisclosure() }));
   app.get('/api/stats', (req, res) => res.json(buildStats()));
   app.get('/api/demo/stats', (req, res) => res.json(demoStats()));
   monthRoutes(app); // Usage & Costs, month by month
