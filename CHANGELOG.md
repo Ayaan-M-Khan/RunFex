@@ -2,6 +2,21 @@
 
 What changed in each version of RunFex. Installers are on the [Releases page](https://github.com/Ayaan-M-Khan/RunFex/releases).
 
+## Not released yet
+
+### New features
+
+- **Continue with Google on the first run.** Your browser opens Google's page, you choose an account, and RunFex comes back ready to use. It's optional: a local account does everything, offline too. It needs a build that carries a Google client.
+- **Your account** in Sign-in & security: the name shown, your Google picture if you want it, dates, a copy of your account data, changing the linked Google account, and signing out everywhere.
+- **Accounts without a password.** One made with Google can go without. RunFex then asks Google to confirm it's you where it would ask for a password, and won't let you unlink Google until you set one.
+
+### Improvements
+
+- Waiting for the browser has its own screen, with **Open browser again**, **Cancel** and a clear reason when it doesn't work.
+- Signing in with Google uses a return address on this computer that exists only for that sign-in, and a maintained library checks Google's answer.
+- Unlinking or changing Google signs out the sessions it opened, and linking raises an alert.
+- Clients you added yourself, linked accounts, passwords and two-step codes keep working. RunFex keeps a recovery point before it updates the database.
+
 ## 1.35.0
 
 ### New features

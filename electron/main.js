@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { moveAppFolder, moveProfile } from './migrate.js';
 import { explainStartError } from '../server/start-error.js';
 import { startInstaller, startInstalledCopy, startOnPort, stillRunning } from './launch.js';
-import { guardNavigation, guardPermissions, openFolder } from './navigation.js';
+import { guardNavigation, guardPermissions, openFolder, openSignIn } from './navigation.js';
 import { createNotifier } from './notify.js';
 import { problemText, watchPage } from './page-health.js';
 import { MIN_SIZE, placeWindow, reachable, readState, saveState } from './window-state.js';
@@ -478,6 +478,10 @@ if (await handOffToInstalledCopy() || !app.requestSingleInstanceLock()) {
         }, 150);
       };
     }
+
+    // Sign in with Google: its page opens in your default browser, and the window comes forward once you're done there.
+    globalThis.accOpenSignIn = (url) => openSignIn(url, (u) => shell.openExternal(u));
+    globalThis.accSignInFinished = () => showWindow();
 
     // Links to other sites open in the default browser, never inside the app window.
     guardPermissions(win.webContents.session, origin);

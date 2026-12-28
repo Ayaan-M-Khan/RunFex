@@ -53,6 +53,10 @@ Test only on your own computer and accounts.
 ## Short facts
 
 - The desktop app's server listens only on this computer.
+- Google sign-in opens in your browser, never inside the app, and RunFex keeps none
+  of Google's tokens. The Google client in an official build is public by design:
+  finding its ID or secret in the app isn't a vulnerability. A way to get someone
+  else's sign-in with it is. See [docs/authentication.md](docs/authentication.md).
 - API keys and the two-step secret are encrypted (AES-256-GCM). The rest of the
   database isn't. See [docs/data-flow.md](docs/data-flow.md).
 - Updates are checked against the size and SHA-256 that GitHub publishes. The

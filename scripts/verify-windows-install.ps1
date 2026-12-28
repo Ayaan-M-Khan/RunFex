@@ -262,6 +262,19 @@ db.close();
     Write-Host "Verified RunFex launch and account state from $link"
   }
   if ($Scenario -eq 'fresh') {
+    # Sign in with Google: offered on the first run when there is a client, gone when it's switched off, and never needed.
+    # The client is made up, and Google's page isn't opened.
+    if (!$status.desktop) { throw 'The installed app does not know it is the desktop app, so it cannot open the browser to sign in.' }
+    foreach ($mode in @('on', 'off')) {
+      Stop-FixtureApp
+      $env:ACC_GOOGLE_CLIENT_ID = 'made-up-for-this-check.apps.googleusercontent.com'
+      $env:ACC_GOOGLE_SIGNIN = $mode
+      try { Start-Process -FilePath $exe -WindowStyle Hidden | Out-Null } finally { Remove-Item -LiteralPath 'Env:ACC_GOOGLE_CLIENT_ID', 'Env:ACC_GOOGLE_SIGNIN' }
+      $status = Wait-App $version $headers
+      if (!$status.setupRequired) { throw 'First-run setup was missing.' }
+      if ($status.google -ne ($mode -eq 'on')) { throw "Continue with Google was wrong with sign-in $mode." }
+    }
+    Write-Host 'Verified that Google sign-in is offered with a client and can be switched off.'
     if (!(Test-Path -LiteralPath (Join-Path $profilePath 'data\acc.db'))) { throw "A fresh install did not keep its profile in $profilePath." }
     if (Test-Path -LiteralPath $legacyProfile) { throw 'A fresh install created a Meridian profile folder.' }
     $env:RELEASE_API_TOKEN = $releaseToken

@@ -380,7 +380,7 @@ export function apiRoutes(app) {
   app.post('/api/privacy/erase', async (req, res) => {
     const { password, confirm } = req.body ?? {};
     if (confirm !== 'DELETE') throw new HttpError(400, 'Type DELETE to confirm.');
-    await confirmPassword(req.user.id, password);
+    await confirmPassword(req.user, password);
     notWhileRunning('erase');
     await removeAllCopies(); // separate copies have an entry in your repositories
     const { left } = eraseEverything();
@@ -408,9 +408,9 @@ export function apiRoutes(app) {
   // ── Backups ──
   // Downloading a copy of everything and replacing everything both ask for your password again (a session alone isn't
   // enough); wrong ones count toward the account's lockout like at sign-in.
-  const checkPassword = (userId, password) => confirmPassword(userId, password);
+  const checkPassword = confirmPassword;
   app.post('/api/backup', async (req, res) => {
-    await checkPassword(req.user.id, req.body?.password);
+    await checkPassword(req.user, req.body?.password);
     const b = makeBackup(APP_VERSION);
     res.setHeader('Content-Disposition', `attachment; filename="RunFex-backup-${b.exported_at.slice(0, 10)}.json"`);
     res.json(b);
@@ -424,7 +424,7 @@ export function apiRoutes(app) {
   };
   app.post('/api/restore', async (req, res) => {
     const { password, backup } = req.body ?? {};
-    await checkPassword(req.user.id, password);
+    await checkPassword(req.user, password);
     const counts = restoreHere(backup);
     res.json({ ok: true, ...counts });
   });
@@ -459,18 +459,18 @@ export function apiRoutes(app) {
   });
   app.post('/api/local-backups/preview', (req, res) => res.json(previewBackup(readLocalBackup(req.body?.id))));
   app.post('/api/local-backups/restore', async (req, res) => {
-    await checkPassword(req.user.id, req.body?.password);
+    await checkPassword(req.user, req.body?.password);
     const counts = restoreHere(readLocalBackup(req.body?.id));
     res.json({ ok: true, ...counts });
   });
   app.post('/api/local-backups/delete', async (req, res) => {
-    await checkPassword(req.user.id, req.body?.password);
+    await checkPassword(req.user, req.body?.password);
     deleteLocalBackup(req.body?.id);
     res.json(localBackupsView());
   });
   // Going back to a recovery point waits for the next start: the database can't be swapped while it's in use.
   app.post('/api/local-backups/go-back', async (req, res) => {
-    if (req.body?.id !== null) await checkPassword(req.user.id, req.body?.password);
+    if (req.body?.id !== null) await checkPassword(req.user, req.body?.password);
     goBackTo(req.body?.id ?? null);
     res.json(localBackupsView());
   });
@@ -489,7 +489,7 @@ export function apiRoutes(app) {
   app.get('/api/cloud-sync', (req, res) => res.json(syncView()));
   // Turning it on sends out a copy of everything, so like downloading a backup it asks for your password again.
   app.post('/api/cloud-sync/enable', async (req, res) => {
-    await checkPassword(req.user.id, req.body?.password);
+    await checkPassword(req.user, req.body?.password);
     await enableCloudSync({ passphrase: req.body?.passphrase, device: req.body?.device, newPassphrase: req.body?.new_passphrase === true });
     res.json(syncView());
   });
@@ -505,12 +505,12 @@ export function apiRoutes(app) {
   app.post('/api/cloud-sync/preview', async (req, res) => res.json(await previewFromCloud({ id: req.body?.id, passphrase: req.body?.passphrase })));
   // Deleting the cloud copies can't be undone, so like restoring it asks for your password again.
   app.post('/api/cloud-sync/delete', async (req, res) => {
-    await checkPassword(req.user.id, req.body?.password);
+    await checkPassword(req.user, req.body?.password);
     res.json({ ...(await deleteCloudBackups()), ...syncView() });
   });
   app.post('/api/cloud-sync/restore', async (req, res) => {
     const { password, id, passphrase, keep_syncing } = req.body ?? {};
-    await checkPassword(req.user.id, password);
+    await checkPassword(req.user, password);
     const counts = await restoreFromCloud({ id, passphrase, keepSyncing: keep_syncing !== false, beforeReplace });
     afterRestore();
     res.json({ ok: true, ...counts, cloud_sync: syncView() });

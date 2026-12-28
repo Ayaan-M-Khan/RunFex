@@ -3,13 +3,15 @@ export class ResponseTooLargeError extends Error {
   constructor() { super('The remote response exceeds its size limit.'); }
 }
 
-export async function readLimitedText(response, maxBytes) {
+export const readLimitedText = async (response, maxBytes) => (await readLimitedBytes(response, maxBytes)).toString('utf8');
+
+export async function readLimitedBytes(response, maxBytes) {
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new TypeError('Invalid response byte limit.');
   if (Number(response.headers.get('content-length')) > maxBytes) {
     await response.body?.cancel().catch(() => {});
     throw new ResponseTooLargeError();
   }
-  if (!response.body) return '';
+  if (!response.body) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
@@ -24,7 +26,7 @@ export async function readLimitedText(response, maxBytes) {
       }
       chunks.push(value);
     }
-    return Buffer.concat(chunks, size).toString('utf8');
+    return Buffer.concat(chunks, size);
   } finally {
     reader.releaseLock();
   }

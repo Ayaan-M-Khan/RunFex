@@ -253,14 +253,14 @@ const KNOWN_HOSTS = /(^|\.)(anthropic\.com|openai\.com|github\.com|google\.com|g
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Takes out what could identify you or open something of yours: folders, addresses, emails, keys and account names. */
-export function redact(text, { home = os.homedir(), names = [os.userInfo().username, ...db.prepare('SELECT username FROM users').all().map((u) => u.username)] } = {}) {
+export function redact(text, { home = os.homedir(), names = [os.userInfo().username, ...db.prepare('SELECT username, display_name, google_email FROM users').all().flatMap((u) => [u.username, u.display_name, u.google_email]).filter(Boolean)] } = {}) {
   let t = String(text ?? '').replace(/[\r\n\t]+/g, ' ');
   if (home && home.length > 3) t = t.replace(new RegExp(`${esc(home).replace(/\\\\|\//g, '[\\\\/]+')}([\\\\/][^\\s"'<>|:;,)]*)*`, 'gi'), '[folder]');
   t = t
     .replace(/\bhttps?:\/\/[^\s"'<>)]+/gi, '[address]')
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]')
     .replace(/\b(bearer\s+|(?:token|key|secret|password|code)["']?\s*[:=]\s*)["']?[^\s"']{6,}/gi, '$1[hidden]')
-    .replace(/\b(sk|ghp|gho|ghs|github_pat|mcr|acc|AIza|ya29|xox[abp])[-_.]?[A-Za-z0-9._-]{8,}/g, '[hidden]')
+    .replace(/\b(sk|ghp|gho|ghs|github_pat|mcr|acc|AIza|ya29|GOCSPX|xox[abp])[-_.]?[A-Za-z0-9._-]{8,}/g, '[hidden]')
     .replace(/(?<![\w.])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\/(?=[\w.]))[^\s"'<>|:;,)]*(?: [^\s"'<>|:;,)\\/]*[\\/][^\s"'<>|:;,)]*)*/g, '[folder]')
     .replace(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi, (h) => (KNOWN_HOSTS.test(h) ? h : '[address]'))
     .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[hidden]');

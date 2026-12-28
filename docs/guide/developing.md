@@ -97,7 +97,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/runner.js`: background tasks the assistant carries out, with a queue, cancel/retry and follow-ups.
 - `server/updates.js`: checks GitHub for a newer release, and downloads and verifies the installer for the desktop app to run.
 - `server/auth.js`: your account, sign-in (password, two-step codes, Google), sessions and the Sign-in & security routes.
-- `server/totp.js`: authenticator codes (RFC 6238) and recovery codes. `server/google-auth.js`: Sign in with Google (OpenID Connect with PKCE, ID token checks).
+- `server/totp.js`: authenticator codes (RFC 6238) and recovery codes. `server/google-auth.js`: Sign in with Google (OpenID Connect with PKCE; `jose` checks the ID token). [How accounts work](../authentication.md) has the whole picture.
 - `server/privacy.js`: what the app keeps and where data goes, retention clean-up, session privacy, and erasing everything.
 - `public/map.js`: the interactive map: its model (places, routes, regions, hand-offs) and the pan, zoom and search.
 - `server/team.js`: AI team tasks (who does each role, the plan → build → review → debug → fix → final check stages, the check runs between them, hand-overs when an AI fails, picking up a stopped task) and Ask all (parallel answers without waiting on a slow one, then a combined one).

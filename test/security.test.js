@@ -195,7 +195,7 @@ test('Google sign-in: client checks, linking, then signing in, with every token 
   const url = new URL(link.body.url);
   assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
   assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
-  assert.equal(url.searchParams.get('scope'), 'openid email');
+  assert.equal(url.searchParams.get('scope'), 'openid email profile');
   assert.equal(url.searchParams.get('redirect_uri'), `${base}/api/auth/google/callback`);
   const state = url.searchParams.get('state');
   claims = { iss: 'https://accounts.google.com', aud: CLIENT, sub: 'g-1001', email: 'owner@example.com', email_verified: true, exp: Math.floor(Date.now() / 1000) + 600, nonce: url.searchParams.get('nonce') };

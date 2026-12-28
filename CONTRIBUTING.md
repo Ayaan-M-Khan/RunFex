@@ -51,13 +51,22 @@ npm run licenses:check
 
 Keep [LICENSE](LICENSE), `THIRD_PARTY_NOTICES.md` and the Electron and Chromium
 notices with it; `npm run licenses:verify-package -- <unpacked app folder>` checks.
-If you publish a fork, give it its own name, logo, app ID, data folder and update
-address first, so it can't replace someone's RunFex or be replaced by it. See
+If you publish a fork, give it its own name, logo, app ID, data folder, update
+address and Google client (if you want one) first, so it can't replace someone's RunFex or be replaced by it. See
 [Windows compatibility](docs/runfex-compatibility.md).
+
+## Accounts and Google sign-in
+
+You don't need a Google client: a build from source has local accounts only, and
+the tests use a stand-in for Google (`test/fixtures/fake-google.mjs`). To try the
+real thing, make your own client with the
+[setup guide](docs/google-oauth-setup.md). Read
+[the rules that must hold](docs/authentication.md#rules-that-must-hold) before you
+change sign-in, and test with accounts made for testing.
 
 ## Never commit
 
-Keys, tokens, passwords, `.env` files, RunFex's `data` folder, backups or other
+Keys, tokens, passwords, `.env` files, `server/google-client.json`, RunFex's `data` folder, backups or other
 people's data. If a secret gets in, revoke it straight away: deleting it from
 the latest commit doesn't remove it from the history.
 

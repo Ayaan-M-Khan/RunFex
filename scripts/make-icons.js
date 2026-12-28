@@ -12,6 +12,7 @@ const outputs = [
   ['public/icon-192.png', 192],
   ['public/apple-touch-icon.png', 180],
   ['public/favicon.png', 64],
+  ['site/logo-120.png', 120], // for Google's consent screen (docs/google-oauth-setup.md)
 ];
 
 for (const [file, size] of outputs) {

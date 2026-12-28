@@ -1,6 +1,6 @@
 {
   "generated_by": "scripts/licenses/generate.mjs",
-  "lock_sha256": "24a9355f4048645cb305710ca53baa18a03b4d88ca6fbbd665f326c6490d7124",
+  "lock_sha256": "46015eb6056ec3e08f34488d89bbd002e7e8275f257adc0c0219ef5931cbb05c",
   "app": {
     "name": "RunFex",
     "license": "MIT",
@@ -909,6 +909,24 @@
         {
           "label": "LICENSE",
           "file": "is-promise--license.txt"
+        }
+      ],
+      "note": ""
+    },
+    {
+      "id": "npm:jose@6.3.1",
+      "name": "jose",
+      "version": "6.3.1",
+      "kind": "npm",
+      "license": "MIT",
+      "repository": "https://github.com/panva/jose",
+      "copyright": [
+        "Copyright (c) 2018 Filip Skokan"
+      ],
+      "texts": [
+        {
+          "label": "LICENSE.md",
+          "file": "jose--license.txt"
         }
       ],
       "note": ""

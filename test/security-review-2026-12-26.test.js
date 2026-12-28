@@ -217,12 +217,12 @@ test('Google sign-in finishes only where it started, and not after your sign-in 
   const { id } = db.prepare('SELECT id FROM users').get();
   const from = (remoteAddress) => ({ socket: { remoteAddress, localPort: srv.port }, headers: { host: `127.0.0.1:${srv.port}` }, protocol: 'http', get: () => `127.0.0.1:${srv.port}` });
   const flow = (addr) => startGoogleFlow(from(addr), { purpose: 'link', userId: id });
-  assert.throws(() => flow('192.168.1.20'), /computer RunFex runs on/);
-  assert.ok(flow('::ffff:127.0.0.1').url);
+  await assert.rejects(() => flow('192.168.1.20'), /computer RunFex runs on/);
+  assert.ok((await flow('::ffff:127.0.0.1')).url);
 
   process.env.ACC_PUBLIC_URL = 'https://runfex.example';
   try {
-    const f = flow('192.168.1.20');
+    const f = await flow('192.168.1.20');
     const state = new URL(f.url).searchParams.get('state');
     assert.ok(f.browser);
     assert.match((await finishGoogleFlow({ state, code: 'x' })).message, /another browser/);
@@ -234,7 +234,7 @@ test('Google sign-in finishes only where it started, and not after your sign-in 
     delete process.env.ACC_PUBLIC_URL;
   }
 
-  const f = flow('127.0.0.1');
+  const f = await flow('127.0.0.1');
   resetThrottleForTests();
   assert.equal((await call('POST', '/api/security/google/unlink', { password: PASSWORD })).status, 200);
   assert.match((await finishGoogleFlow({ state: new URL(f.url).searchParams.get('state'), code: 'x' })).message, /expired/);

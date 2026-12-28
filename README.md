@@ -88,7 +88,8 @@ and explain what to do if a taskbar pin still shows the old name.
 | Run prompts on a schedule | [Automations](docs/guide/automations.md) |
 | See usage and costs, or set a budget | [Usage, costs, limits and statistics](docs/guide/usage-and-limits.md) |
 | Back up, restore, or use another computer | [Backups, cloud sync and moving your data](docs/guide/backups-and-cloud.md) |
-| Sign in with Google or two steps, or control what's sent | [Sign-in, security and privacy](docs/guide/security-and-privacy.md) |
+| Make an account, sign in with Google or two steps, or control what's sent | [Sign-in, security and privacy](docs/guide/security-and-privacy.md) |
+| Get back in after losing a password or phone | [Getting back into RunFex](docs/account-recovery.md) |
 | Fix something that doesn't work | [Troubleshooting](docs/guide/troubleshooting.md) |
 | Build or change RunFex, or report tasks from a script | [Developing RunFex](docs/guide/developing.md) and [how it fits together](docs/architecture.md) |
 
@@ -114,7 +115,7 @@ npm test
 npm run app
 ```
 
-`npm start` runs it as a local server instead. [Developing RunFex](docs/guide/developing.md) has the rest.
+`npm start` runs it as a local server instead. A build from source has local accounts only; [adding a Google client](docs/google-oauth-setup.md) is optional. [Developing RunFex](docs/guide/developing.md) has the rest.
 
 ## License
 
