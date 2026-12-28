@@ -93,7 +93,7 @@ The first start of the new version:
 
 1. Sees that the database has an older schema number and keeps an exact copy as a **recovery point** (`backups` in the data folder).
 2. Adds columns to `users`, `sessions` and `run_usage`. Accounts already linked to Google get the issuer filled in, and the folder paths kept with usage counts become [scrambled IDs](data-flow.md).
-3. Sets the schema number to 3. (A development build in between used 2.)
+3. Sets the schema number to 4. (Development builds in between used 2 and 3.)
 
 Running it again does nothing more. Passwords, two-step codes, linked Google accounts, your own client and open sessions keep working. A failed update stops the start with an explanation; the database is never reset.
 

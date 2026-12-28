@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { db, getRaw, setRaw, notify } from './db.js';
 import { resolveCli, runCli } from './local/cli.js';
@@ -284,7 +285,8 @@ export async function downloadInstaller(asset, { fetchImpl = fetch, gh = runGh, 
     } else {
       const response = await fetchReleaseAsset(asset, fetchImpl, signal);
       if (!response.ok || !response.body) throw new UpdateError(response.status === 403 || response.status === 429 ? 'GitHub is limiting downloads right now. Try again later.' : 'GitHub could not download the installer. Try again later.');
-      await pipeline(response.body, async function* (source) {
+      // As a Node stream, because pipeline can't stop a web stream that doesn't end by itself.
+      await pipeline(Readable.fromWeb(response.body), async function* (source) {
         let written = 0;
         for await (const chunk of source) {
           written += chunk.length;
