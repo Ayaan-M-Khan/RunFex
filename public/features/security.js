@@ -5,12 +5,25 @@ import { GOOGLE_G, ICON, svg } from '../core/icons.js';
 import { avatarHtml, confirmHtml, noteConfirmed, ownerField, pwField, setSignInWith } from './parts.js';
 
 export function createSecurity({ S, api, renderPage, ACTIONS, googleFlow, stopGoogleFlow }) {
+  let resetTimer = null;
+  const currentPassword = () => ownerField('cp-current', 'Current password', 'current');
+  /** A forgotten password can be replaced for ten minutes after signing in with Google. After that the form asks for it. */
+  function resetEnded() {
+    clearTimeout(resetTimer);
+    if (S.sec) S.sec.reset_ms = 0;
+    const note = $('#cp-reset');
+    if (note) note.outerHTML = currentPassword();
+  }
   async function loadSecurity({ render = true } = {}) {
     S.secLoading = true;
     try {
       S.sec = await api('/api/security');
       S.secAt = Date.now();
       setSignInWith(S.sec);
+      clearTimeout(resetTimer);
+      const left = S.sec.reset_ms - 15_000; // a little early, so the form never promises too much
+      if (left > 0) resetTimer = setTimeout(resetEnded, left);
+      else S.sec.reset_ms = 0;
       Object.assign(S.user, { display_name: S.sec.display_name, has_password: S.sec.has_password, picture: S.sec.picture.shown });
       const me = $('.sidebar-me');
       if (me) me.innerHTML = `${avatarHtml(S.user)}<span class="who">${esc(S.user.display_name ?? S.user.username)}</span>`;
@@ -56,7 +69,7 @@ export function createSecurity({ S, api, renderPage, ACTIONS, googleFlow, stopGo
       const password = `<section class="card sec-card"><div class="card-head">${ICON.key}<h3>Password</h3><span class="aside">${x.has_password ? `Changed ${esc(rel(x.password_changed_at) ?? 'at setup')}` : 'Not set'}</span></div>
         ${x.has_password ? '' : '<p class="muted small">Your account has no password, so Google is the only way in. Set one to sign in without the internet, or if you lose access to your Google account.</p>'}
         <form class="form" data-form="change-password">
-          ${x.has_password && x.can_reset_without_password ? '<div class="callout info small">You signed in with Google just now, so you can set a new password without the old one for a few minutes.</div>' : ownerField('cp-current', 'Current password', 'current')}
+          ${x.has_password && x.reset_ms > 0 ? '<div class="callout info small" id="cp-reset">You signed in with Google just now, so you can set a new password without the old one for a few minutes.</div>' : currentPassword()}
           <div class="form-row">${pwField('cp-next', 'next', 'New password', 'new-password', 'minlength="12"')}${pwField('cp-confirm', 'confirm', 'Confirm new password', 'new-password')}</div>
           <div class="si-meter" aria-hidden="true"><i id="cp-bar"></i></div>
           <ul class="si-rules"><li data-rule="len">At least 12 characters</li><li data-rule="mix">A mix of letters, numbers or symbols</li><li data-rule="user">Doesn’t contain your username</li></ul>
@@ -173,7 +186,10 @@ export function createSecurity({ S, api, renderPage, ACTIONS, googleFlow, stopGo
     },
     async 'change-password'(fd) {
       if (fd.next !== fd.confirm) throw new Error('The new passwords don’t match.');
-      const r = await api('/api/security/password', { method: 'POST', body: { current: fd.current ?? '', next: fd.next } });
+      const r = await api('/api/security/password', { method: 'POST', body: { current: fd.current ?? '', next: fd.next } }).catch((err) => {
+        if (err.needPassword) resetEnded();
+        throw err;
+      });
       toast(r.signed_out ? `Password changed. ${plural(r.signed_out, 'other session')} signed out.` : S.sec.has_password ? 'Password changed' : 'Password set');
       await loadSecurity();
     },

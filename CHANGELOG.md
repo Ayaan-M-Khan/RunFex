@@ -35,6 +35,7 @@ What changed in each version of RunFex. Installers are on the [Releases page](ht
 - Signing in with Google uses a return address on this computer that exists only for that sign-in, and a maintained library checks Google's answer.
 - Unlinking or changing Google signs out the sessions it opened, and linking raises an alert.
 - You can change the linked Google account, and show its picture if you want it.
+- Setting a forgotten password without the old one works for 10 minutes after signing in with Google. When that time is over, the form now asks for the old one.
 
 ## 1.35.0
 

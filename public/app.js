@@ -37,7 +37,7 @@ import { createMapPage } from './features/map-page.js';
 import { createMonths } from './features/months.js';
 import { createNewTask } from './features/new-task.js';
 import { createOverview } from './features/overview.js';
-import { bar, barCls, emptyBlock, setSignInWith, SEVERITY_ICON, tile } from './features/parts.js';
+import { bar, barCls, confirmEnded, emptyBlock, setSignInWith, SEVERITY_ICON, tile } from './features/parts.js';
 import { createPrivacyPage } from './features/privacy-page.js';
 import { createProjectsPage } from './features/projects-page.js';
 import { createProjects } from './features/projects.js';
@@ -164,7 +164,8 @@ async function request(path, { method = 'GET', body, timeout = 30_000, etag = nu
     throw new Error(json.error || 'Sign in to continue.');
   }
   if (!res.ok && !(etag && res.status === 304)) {
-    throw Object.assign(new Error(json.error || `Request failed (${res.status}).`), { status: res.status, overBudget: res.status === 409 ? json.over_budget : undefined, billing: res.status === 409 ? json.billing : undefined });
+    if (json.confirm_google) confirmEnded();
+    throw Object.assign(new Error(json.error || `Request failed (${res.status}).`), { status: res.status, needPassword: Boolean(json.need_password), overBudget: res.status === 409 ? json.over_budget : undefined, billing: res.status === 409 ? json.billing : undefined });
   }
   return { res, json };
 }
