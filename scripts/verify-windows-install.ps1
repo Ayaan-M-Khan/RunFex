@@ -119,11 +119,12 @@ try {
       if ($install -notmatch ' ') { throw 'This scenario needs an install path with spaces.' }
       Install-Checked $candidate "/S /D=$install"
     } elseif ($Scenario -eq 'runfex-upgrade') {
-      $sourceVersion = '1.34.0'
-      if ([version]$version -le [version]$sourceVersion) { throw 'The RunFex candidate must be newer than the source release.' }
-      $previous = Join-Path $root 'RunFex-Setup-1.34.0.exe'
-      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.34.0/RunFex-Setup-1.34.0.exe' -OutFile $previous
-      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne 'acfba647ad02953dda44fa478ae1cc2365eb06da9e95f493108413600c7e045c') {
+      $sourceVersion = '1.35.0'
+      # Between releases the candidate still has the last release's number.
+      if ([version]$version -lt [version]$sourceVersion) { throw 'The RunFex candidate must not be older than the source release.' }
+      $previous = Join-Path $root 'RunFex-Setup-1.35.0.exe'
+      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.35.0/RunFex-Setup-1.35.0.exe' -OutFile $previous
+      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne '9149fc114f26d8a5899b23025f0fc9f49c2467c42b047e143417db184d7eedf8') {
         throw 'The previous RunFex installer hash does not match the recorded GitHub release.'
       }
       Install-Checked $previous '/S' -LearnDefault
@@ -228,6 +229,7 @@ db.close();
       }
       # The installer must relaunch without a separate manual app start.
       Install-Checked $candidate '/S --updated --force-run'
+      Assert-NoWinShell (Join-Path $install 'Uninstall Meridian.exe')
     }
     # Until a release with the profile move is public, the public-update target only knows the Meridian folder, so it
     # starts at first-run setup. Check it installed and started, and that the moved profile was left untouched.
