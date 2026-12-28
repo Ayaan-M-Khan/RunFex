@@ -71,13 +71,15 @@ RunFex is free. Providers may charge you, or count runs against your plan. Ask
 all, AI teams, automations, retries and the daily summary each use more. RunFex
 asks before it uses an AI billed by use. You can tell it not to ask again for
 single requests, and you allow an automation or the daily summary once, in
-advance. It doesn't move work by itself from a plan to an AI billed by use.
-Figures in RunFex come from what tools report and can be late or missing.
-Budgets, limits and ceilings can warn you, ask first, pause automations or skip
-an AI team's later steps; **they aren't spending caps**. A limit is checked
-before a task starts and between an AI team's steps, so work under way can pass
-it, and it can't count what an AI doesn't report. Set hard limits with the
-provider. Your bill is what the provider says it is.
+advance. When you update from 1.35.0 or earlier, an automation whose last run
+used only AIs billed by use may go on using them until you switch that off. It
+doesn't move work by itself from a plan to an AI billed by use. Figures in
+RunFex come from what tools report and can be late or missing. Budgets, limits
+and ceilings can warn you, ask first, pause automations or skip an AI team's
+later steps; **they aren't spending caps**. A limit is checked before a task
+starts and between an AI team's steps, so work under way can pass it, and it
+can't count what an AI doesn't report. Set hard limits with the provider. Your
+bill is what the provider says it is.
 
 ## Automated runs
 
