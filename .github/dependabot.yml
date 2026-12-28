@@ -1,0 +1,27 @@
+# Dependabot opens pull requests; nothing merges by itself. A change to an npm package fails "Licence compliance" until
+# someone reviews its licence and runs npm run licenses:generate. That is meant: see CONTRIBUTING.md. A new Electron also
+# brings new files into the installer: see docs/installer-sources.md. The pins in package.json's "overrides" aren't
+# updated from here: see docs/build-dependency-security.md.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 4
+    # A week for a bad or hijacked release to be noticed. Security updates don't wait.
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+        # On its own, because of what it brings into the installer.
+        exclude-patterns: [electron]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ['*']
