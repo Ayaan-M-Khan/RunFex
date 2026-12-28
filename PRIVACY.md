@@ -5,6 +5,8 @@
 > here. Until then it waits for review by the owner and a lawyer. It doesn't claim
 > compliance with any particular law.
 
+**Responsible for the project:** Ayaan Khan, who maintains RunFex.
+
 RunFex is a free, open-source app for running AI tools from one place. This page
 says what it keeps, what leaves your computer and what you can do about it. The
 technical detail, field by field, is in

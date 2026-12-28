@@ -101,9 +101,10 @@ yet.
 
 ### Clauses to check before the policy and terms take effect
 
-- **PRIVACY.md and TERMS.md:** they don't name who is responsible, and hold a
-  placeholder for the private contact. The effective date is the day they are
-  published. Only the owner can supply the first two.
+- **PRIVACY.md and TERMS.md:** they name a person, not a company, as responsible,
+  and give no postal address. Is that enough? The private contact is a placeholder
+  until its address has been tested. The effective date is the day they are
+  published.
 - **PRIVACY.md, "How long it is kept":** it tells people that older copies may
   hold folder paths and how to delete them. Is that enough notice?
 - **PRIVACY.md, "Signing in with Google":** the statement on Google's Limited Use
@@ -195,8 +196,7 @@ The questions about those ask whether it could.
 
 1. How to settle the installer's LGPL parts, WinShell and earlier downloads. The
    choices and the files are in [installer-sources.md](installer-sources.md).
-2. Who is named as responsible for the project, and whether to give a private
-   contact.
+2. The private contact. The responsible person is decided and named in the drafts.
 3. An effective date for PRIVACY.md and TERMS.md, once reviewed.
 4. Whether to change the background colour that equals Anthropic's (`#faf9f5`).
 5. Whether to switch on private vulnerability reporting on GitHub, which

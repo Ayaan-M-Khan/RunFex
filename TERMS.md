@@ -4,6 +4,8 @@
 > effect on the day it is published without this note, and that date will stand
 > here. Until then it waits for review by the owner and a lawyer.
 
+**Responsible for the project:** Ayaan Khan, who maintains RunFex.
+
 ## The MIT License comes first
 
 RunFex is open source under the [MIT License](LICENSE). **That license governs
