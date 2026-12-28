@@ -9,7 +9,7 @@ For whoever publishes RunFex. The first-time steps are in the [setup guide](goog
 | Variable | Where it comes from | |
 | --- | --- | --- |
 | `RUNFEX_GOOGLE_CLIENT_ID` | `.env.release`, or the build's environment | Public |
-| `RUNFEX_GOOGLE_CLIENT_SECRET` | The same | Only if Google asks for it. **Not confidential** in a desktop app |
+| `RUNFEX_GOOGLE_CLIENT_SECRET` | The same | Google asked for it when we tried. **Not confidential** in a desktop app |
 | `RUNFEX_REQUIRE_GOOGLE_CLIENT=1` | The same | Stops a build without a client |
 
 With neither set, the file is removed and the build has local accounts only. That is what forks and pull requests get. The values are never printed.
@@ -28,7 +28,8 @@ What [Google's OAuth policies](https://developers.google.com/identity/protocols/
 - [ ] Production project: **External**, **In production**, only the three basic scopes. *Evidence: the Audience and Data access pages.*
 - [ ] **A public home page on a domain you own and have verified**, with links to the privacy policy and terms. *Evidence: Search Console shows the domain as verified, and the pages open in a private window.*
 - [ ] **The brand is verified.** Google requires this for production apps; it isn't only about which name people see. *Evidence: the Branding page says so, with the date.*
-- [ ] The name, logo and support address there are RunFex's own and right.
+- [ ] The name, logo and support address there are RunFex's own and right. The support address is a Google Group, or a personal one its owner agreed to show. *Evidence: the Branding page.*
+- [ ] The contact addresses for Google's notices are current, and someone reads them.
 
 What the pages say:
 
