@@ -1,15 +1,16 @@
 # Name, logo and provider branding
 
-A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0, with the corrections made since marked. It is an engineering review, not legal advice and not a trademark clearance search. **Nothing here means that the name RunFex is free to use or can be registered.** Only a few searches of the US register were made, on 28 December, and other registers could not be read (see [What could not be checked](#what-could-not-be-checked)), so conflicts may exist that this page misses.
+A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0, with the corrections made since marked. It is an engineering review, not legal advice and not a trademark clearance search. **Nothing here means that the name RunFex is free to use or can be registered.** Eleven searches of the US register were made, on 28 December, and other registers could not be read (see [What could not be checked](#what-could-not-be-checked)), so conflicts may exist that this page misses.
 
 ## In short
 
 - No other product, package or trademark called RunFex, Run Fex or Run-Fex turned up in the places that could be searched.
-- Two similar names deserve a lawyer's attention: **runx**, an open-source runtime for AI agents that also runs on Windows, and **RUNFLEX**, a live US registration for treadmills.
+- Three names deserve a lawyer's attention first: **runx**, an open-source runtime for AI agent skills that also runs on Windows; **RUNFABER**, a live US application for AI agent orchestration software; and **RUNX**, registered in the US for fitness software.
+- **Someone registered `runfex.com` on 1 July 2025**, 17 months before this project took the name. Who, and for what, isn't known.
 - The logo didn't closely resemble any of 7,303 pictures of known brands and symbols it was compared with.
 - Product names are used to identify services, with initials instead of logos. A few places needed correcting, mostly around Google's "G"; that is done.
 
-**Second look, 28 December 2026.** Still nothing else called RunFex. New evidence is [below](#new-evidence-on-28-december-2026): **runx** is now taken on npm, PyPI and crates.io, and the US register has no RUNFEX but does have a **registered RUNX for fitness software** and Sunrun's RUNX applications. Five searches of one register aren't clearance.
+**Second look, 28 December 2026.** Still nothing else called RunFex. New evidence is [below](#new-evidence-on-28-december-2026): **runx** is now taken on npm, PyPI and crates.io, and the US register has no RUNFEX but does have a **registered RUNX for fitness software** and Sunrun's RUNX applications. It also has a live application, RUNFABER, for AI agent orchestration. A handful of searches of one register aren't clearance.
 
 ## How names are compared
 
@@ -60,7 +61,7 @@ A mark that is dead on the register may still be in use.
 | npm | `runfex`, `run-fex`, `run_fex`, `runflex`, `run-flex`, `runfx`, `runfox`, `runflux`: not taken | npm registry |
 | PyPI | `runfex`, `run-fex`, `runflex`, `runfx`, `runflux`: not taken | PyPI |
 | App Store, Google Play, Microsoft Store, Product Hunt | Nothing seen for RunFex | Web search only. **Weak evidence** |
-| Domains | `runfex.com`, `.ai`, `.app`, `.dev`, `.io`: no site seen in search | **Registration not checked** |
+| Domains | `runfex.com`, `.ai`, `.app`, `.dev`, `.io`: no site seen in search | `.com` is registered, see [below](#new-evidence-on-28-december-2026). Others not checked |
 
 A free package name says nothing about trademark rights.
 
@@ -73,6 +74,12 @@ A free package name says nothing about trademark rights.
 | `runfex`, `run-fex`, `runfx`, `runflex` | Not taken on npm, PyPI or crates.io | The three registries |
 | `runx` | **Taken on all three.** runx.ai is an active AI agent product with a changelog and a skills registry | The registries and runx.ai |
 | `runfox` | Taken on PyPI, free on npm and crates.io | The registries |
+| runx.ai, more detail | Copyright line: Higher Function Pty Ltd, which looks Australian. Gives AI agents "skills" and works with Claude Code, Codex and Cursor. Open-source command line | [runx.ai](https://runx.ai) |
+| RunFox | A Dutch research group for 3D and XR experiences, with an AI assistant | [runfox.ai](https://runfox.ai/) |
+| `runfex.com` | **Registered** on 1 July 2025 through Namecheap, renewed to 1 July 2027. The site couldn't be opened. The owner isn't shown | [Registry record](https://rdap.verisign.com/com/v1/domain/runfex.com) |
+| `runfex.ai`, `.app`, `.dev`, `.io`, `.org` | Not known. Their registries refused automated lookups | [lookup.icann.org](https://lookup.icann.org/) |
+| NuGet and RubyGems | `runfex`, `runfx`, `runflex`, `runfox` and `runx` not taken | The two registries |
+| Microsoft Store, Google Play, App Store, AlternativeTo, SourceForge, Product Hunt | Nothing seen for RunFex | Web search only. **Weak evidence** |
 | RUNX, US applications 98105243 and 98105250 | **Live, owned by Sunrun Inc.** Filed 27 July 2023 on intent to use. For the second, a fifth extension was granted on 27 September 2026. Solar goods and services in classes 7, 9, 11, 35 to 37 and 39 to 42, including online software for designing solar systems | US register; extension from [Trademarkia](https://www.trademarkia.com/runx-98105250), a copy |
 | Track My Run & Heart Rate-RunX | An iPhone running app | App Store, in search results |
 
@@ -85,8 +92,22 @@ A free package name says nothing about trademark rights.
 | `CM:run*f*x* AND LD:true AND (IC:009 OR IC:042)` | None |
 | `CM:runx` | Seven. **RUNX 86980297 is live: registration 5070256, 25 October 2016, Thomas C. Chuang**, software for tracking and planning fitness and training (class 9) and training services (class 41). Sunrun's two are live. RUNX 90720962 and 86512477, K-RUNX and RUNX1 RESEARCH PROGRAM are dead |
 | `CM:*fex* AND LD:true AND (IC:009 OR IC:042)` | 106, and the first 100 were looked through by name. None is close to RunFex as a whole. FEX (registration 3593231, Baumer, measuring instruments and computer hardware) and FEX DIGITAL (application 50216091, insurance software) use "fex" alone |
+| `CM:run?x AND LD:true AND (IC:009 OR IC:042)` | One: RUNOX, application 50054819, software for field service businesses |
+| `CM:runf* AND LD:true AND (IC:009 OR IC:042)` | Six. **RUNFABER, application 99884538, RunFaber, Inc., filed 16 June 2026**: online software for "AI agent orchestration, governance, and lifecycle management", and for scheduling and running automated workflows. RUNFUSE, application 99886764: workflow management software. RUNFLY, RUNFENCE, RUNFIBER and RUNFUELED: electronics, pet fences, cables and sports nutrition |
+| `CM:ru?fex OR CM:r?nfex OR CM:runf?x` | RONFEX, live, lights. RUNFOX, live, mats and carpets. RUNFIX and RUNFAX, both dead |
+| `CM:runfox OR CM:"run fox"`, `CM:runfix OR CM:runfx`, `CM:runflow AND LD:true` | RUNFOX and RUNFIX again, and RUNFLOW ART, live, for prints |
 
-**Reading.** The closest risk is still runx.ai: a similar sound in the same field. No US filing in its owner's name turned up under RUNX, but use alone can create rights. The registered RUNX covers software, though for fitness. Sunrun's covers other fields, though it does list software. A lawyer should look at all three before RunFex is promoted, sold or registered as a name.
+RUNFABER and RUNFUSE were due to be published for opposition on 22 and 1 December 2026. After publication, others normally have 30 days to oppose or ask for more time. That is a question for a lawyer, not a step to take alone.
+
+**Reading.** Unresolved, most important first:
+
+1. **runx.ai**: a similar sound in the same field, and in use. No US filing in its owner's name turned up under RUNX, but use alone can create rights. The Australian register wasn't searched.
+2. **RUNFABER**: the same first four letters and the same field, filed before RunFex took its name. The endings differ in sound and length.
+3. **RUNX, registered**: it covers software, though for fitness.
+4. **RUNFUSE** and Sunrun's **RUNX**: some overlap in software, in other fields.
+5. **`runfex.com`**: a domain gives no trademark right by itself, but its owner may use the name, and it can't be RunFex's website unless it is the project owner's.
+
+A lawyer should look at these before RunFex is promoted, sold or registered as a name.
 
 **Logos and icons since the first review.** The sign-in screens and the website (not published) use RunFex's own mark. Google's "G" appears only on "Continue with Google" buttons. No other provider logo was added.
 
@@ -94,16 +115,16 @@ A free package name says nothing about trademark rights.
 
 | Source | Why |
 | --- | --- |
-| USPTO [Trademark Search](https://tmsearch.uspto.gov/) | Five searches made on 28 December. `run?x` in classes 9 and 42, design codes and sound-alike spellings were not |
+| USPTO [Trademark Search](https://tmsearch.uspto.gov/) | Eleven searches made on 28 December. Design codes, and sound-alikes that aren't spelled alike, were not |
 | WIPO [Global Brand Database](https://branddb.wipo.int/) | It asks each visitor to pass a check for robots, so a person has to search it |
 | EUIPO [eSearch plus](https://euipo.europa.eu/eSearch/) and [TMview](https://www.tmdn.org/tmview/) | eSearch gave an error. TMview was not tried |
 | UK, Canadian and other national registers | Not searched directly |
 | US state registers, company registers, social media names | Not searched |
-| Domain registration records and app store searches | Blocked from here |
+| Domain records other than `.com`, and searches inside the app stores | Refused automated lookups |
 
 ### Searches for you to run
 
-They are free and need no account. Save the results as PDFs with the date. The USPTO ones without `run?x` were run on 28 December, so repeating them only gives you a dated copy.
+They are free and need no account. Save the results as PDFs with the date. The USPTO ones were run on 28 December, so repeating them only gives you a dated copy.
 
 | Where | What to enter |
 | --- | --- |
@@ -113,6 +134,7 @@ They are free and need no account. Save the results as PDFs with the date. The U
 | | `CM:"run fex" OR CM:"run flex" OR CM:"run fx"` |
 | | `CM:*fex* AND LD:true AND (IC:009 OR IC:042)` |
 | WIPO Global Brand Database | Brand name `runfex`, with the fuzzy and phonetic options, classes 9 and 42. Then `runflex`, `runx` and `run fex`. Then upload `public/icon-512.png` to the image search |
+| [Australian register](https://search.ipaustralia.gov.au/trademarks/search/quick) | `runx`, and owner `Higher Function` |
 | TMview | `runfex`, `runflex`, `runx`; classes 9 and 42; the EU, the UK and any country that matters to you |
 | Domains | `runfex.com`, `.ai`, `.app`, `.dev`, `.io` at [lookup.icann.org](https://lookup.icann.org/) |
 | Stores | `runfex` and `run fex` in the Microsoft Store, App Store, Google Play and Product Hunt |
