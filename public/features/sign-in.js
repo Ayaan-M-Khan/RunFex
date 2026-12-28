@@ -144,7 +144,7 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
         return `<div class="si-form">
         ${title}
         ${card || '<p class="si-lead">The account on this computer signs in with Google.</p>'}
-        ${a.google ? `${remember}${googleButton()}` : `<p class="si-note"><span><b>This account signs in with Google, which isn’t available now.</b> ${esc(a.googleReason ?? '')} Install the official RunFex release to sign in again. Your data stays where it is.</span></p>`}
+        ${a.google ? `${remember}${googleButton()}` : `<p class="si-note"><span><b>This account signs in with Google, which isn’t available now.</b> ${esc(a.googleReason ?? '')} Your data stays where it is. Go back to the version you signed in with, or install a release whose notes say it has Google sign-in.</span></p>`}
         ${errorBox(a)}
         <p class="si-fine">This account has no password. Once you’re in, you can add one in Sign-in &amp; security, and then sign in without the internet too.</p>
       </div>`;
@@ -158,7 +158,7 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
         <button class="si-btn primary" type="submit">Sign in</button>
         ${errorBox(a)}
         ${a.google ? `${or}${googleButton()}` : ''}
-        <p class="si-fine">Forgot your password? ${a.google ? 'Continue with Google, then set a new one in Sign-in &amp; security.' : 'There’s no email reset, because your account exists only in this copy of RunFex. Once signed in, link a Google account in Sign-in &amp; security, and you can use it to set a new password if you forget this one.'}</p>
+        <p class="si-fine">Forgot your password? ${a.google ? 'Continue with Google, then set a new one in Sign-in &amp; security.' : `There’s no email reset, because your account exists only in this copy of RunFex.${a.googleReason ? '' : ' Once signed in, link a Google account in Sign-in &amp; security, and you can use it to set a new password if you forget this one.'}`}</p>
       </form>`;
     },
   };
