@@ -208,18 +208,6 @@
       "reviewed": "2026-12-26", "note": "Used by the installer and uninstaller, unchanged."
     },
     {
-      "id": "installer:winshell", "name": "WinShell plug-in for NSIS", "version": "20121005", "kind": "installer", "license": "LicenseRef-WinShell-Freeware",
-      "repository": "https://nsis.sourceforge.io/WinShell_plug-in", "author": "Anders (NSIS wiki name)",
-      "texts": [{ "label": "About this file", "file": "winshell-note.txt" }], "copyright": [], "unresolved": true,
-      "files": ["WinShell.dll", "Uninstall Meridian.exe"], "license_location": null,
-      "sha256": "9be85b986ea66a6997dde658abe82b3147ed2a1a3dcb784bb5176f41d22815a6",
-      "modified": false, "installed": true, "source": "https://nsis.sourceforge.io/WinShell_plug-in",
-      "reason": "The page says only 'Freeware'. The wiki's own content is under zlib/libpng 'unless otherwise noted', and here something else is noted. The version is taken from the page, not from the DLL.",
-      "reviewed": "2026-12-26",
-      "review": { "decision": "accepted", "reason": "electron-builder adds this file to every NSIS installer it makes, and the author publishes it for use in installers.", "open": "Whether 'Freeware' with no text gives permission to pass the file on inside an installer." },
-      "note": "Used by the installer and uninstaller, unchanged. Its author calls it freeware and gives no licence text."
-    },
-    {
       "id": "installer:elevate", "name": "Elevate", "version": "1.0.0.2894", "kind": "installer", "license": "MIT",
       "repository": "https://github.com/jpassing/elevate", "author": "Johannes Passing",
       "texts": [{ "label": "License note", "file": "elevate-note.txt" }], "copyright": ["Copyright (C) 2007"],

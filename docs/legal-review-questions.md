@@ -23,7 +23,7 @@ yet.
 4. **Nsis7z.** Its source is in two files, the plug-in's and 7-Zip 19.00's. Is
    offering both, beside each release, enough?
 5. **WinShell.** Does "Freeware", with no licence text, let RunFex pass on
-   `WinShell.dll` in its installer?
+   `WinShell.dll` in the installers of 1.35.0 and earlier? Newer builds don't hold it.
 6. **`d3dcompiler_47.dll`.** Which Microsoft terms cover it when it arrives with
    Electron, and do they ask anything of RunFex?
 7. **Claims about privacy.** Does section 5 of the US FTC Act apply to statements
@@ -43,7 +43,7 @@ yet.
 12. A Cloud Runner offered to other people, above all in the EEA, Switzerland or
     the UK.
 13. Any move to a dual licence, source-available or paid terms; and GPLv3 or
-    AGPLv3 with the Microsoft and WinShell files in the installer.
+    AGPLv3 with the Microsoft file in the installer.
     ([licensing-strategy.md](licensing-strategy.md))
 14. Do FFmpeg's video and audio decoders need patent licences?
 

@@ -1701,22 +1701,6 @@
         }
       ],
       "note": "Used by the installer and uninstaller, unchanged."
-    },
-    {
-      "id": "installer:winshell@20121005",
-      "name": "WinShell plug-in for NSIS",
-      "version": "20121005",
-      "kind": "installer",
-      "license": "LicenseRef-WinShell-Freeware",
-      "repository": "https://nsis.sourceforge.io/WinShell_plug-in",
-      "copyright": [],
-      "texts": [
-        {
-          "label": "About this file",
-          "file": "winshell-plug-in-for-nsis--about-this-file.txt"
-        }
-      ],
-      "note": "Used by the installer and uninstaller, unchanged. Its author calls it freeware and gives no licence text."
     }
   ]
 }

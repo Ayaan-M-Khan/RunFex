@@ -232,42 +232,6 @@
       ]
     },
     {
-      "type": "application",
-      "bom-ref": "installer:winshell@20121005",
-      "name": "WinShell plug-in for NSIS",
-      "version": "20121005",
-      "scope": "required",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "9be85b986ea66a6997dde658abe82b3147ed2a1a3dcb784bb5176f41d22815a6"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "name": "LicenseRef-WinShell-Freeware"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://nsis.sourceforge.io/WinShell_plug-in"
-        }
-      ],
-      "properties": [
-        {
-          "name": "runfex:kind",
-          "value": "installer"
-        },
-        {
-          "name": "runfex:distributed",
-          "value": "true"
-        }
-      ]
-    },
-    {
       "type": "library",
       "bom-ref": "pkg:npm/%40anthropic-ai/sdk@1.10.0#node_modules/@anthropic-ai/sdk",
       "name": "@anthropic-ai/sdk",
@@ -12731,7 +12695,6 @@
         "installer:nsis@3.0.4.1",
         "installer:stdutils@1.14",
         "installer:uac@0.2.4c",
-        "installer:winshell@20121005",
         "pkg:npm/%40anthropic-ai/sdk@1.10.0#node_modules/@anthropic-ai/sdk",
         "pkg:npm/%40fontsource-variable/inter@5.2.5#node_modules/@fontsource-variable/inter",
         "pkg:npm/%40fontsource-variable/newsreader@5.3.1#node_modules/@fontsource-variable/newsreader",
@@ -12768,9 +12731,6 @@
     },
     {
       "ref": "installer:uac@0.2.4c"
-    },
-    {
-      "ref": "installer:winshell@20121005"
     },
     {
       "ref": "pkg:npm/%40anthropic-ai/sdk@1.10.0#node_modules/@anthropic-ai/sdk",

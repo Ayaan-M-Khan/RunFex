@@ -21,6 +21,7 @@ Node 22.13+ runs the app. Building needs 22.22.2+, 24.15+ or 26+; CI uses 22.22.
 | `node scripts/dev-fake-claude.js` | Server with a scripted fake Claude: no API key, no requests to Claude |
 | `npm run licenses:generate` | Writes the notices, inventory and SBOM again |
 | `npm run licenses:check` | Checks them and the licence policy, as CI does |
+| `npm run licenses:verify-installer -- <installer>` | Unpacks an installer and checks every program file in it |
 | `npm run icons` | Redraws the PNG icons from `assets/icon.svg` |
 | `npm run dist -- --publish never` | Windows installer in `dist/` |
 | `node scripts/verify-published-update.mjs` | Checks the updater against the latest public release (downloads the installer) |

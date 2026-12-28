@@ -20,6 +20,7 @@
     "test": "node --test \"test/*.test.js\"",
     "licenses:generate": "node scripts/licenses/generate.mjs",
     "licenses:check": "node scripts/licenses/generate.mjs --check",
+    "licenses:verify-installer": "node scripts/licenses/verify-installer.mjs",
     "licenses:verify-package": "node scripts/licenses/verify-package.mjs",
     "google:client": "node --env-file-if-exists=.env scripts/google-client.mjs",
     "site": "node scripts/build-site.mjs"
@@ -64,6 +65,7 @@
       "repo": "RunFex"
     },
     "appId": "com.aicommandcenter.desktop",
+    "beforePack": "./scripts/installer-parts.mjs",
     "productName": "RunFex",
     "directories": {
       "output": "dist",

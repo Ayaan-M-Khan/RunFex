@@ -44,6 +44,25 @@ function Install-Checked([string]$File, [string]$Arguments, [switch]$LearnDefaul
     throw "Installed app did not stay at the expected location: $install (registered $registered)"
   }
 }
+# The shortcuts must carry the app's ID, or Windows shows notifications and the taskbar button under another name.
+# Called before RunFex first starts, so it's the installer's work that is checked.
+function Assert-ShortcutId {
+  $shell = New-Object -ComObject Shell.Application
+  foreach ($location in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))) {
+    $item = $shell.NameSpace($location).ParseName('RunFex.lnk')
+    if (!$item) { throw "No RunFex shortcut in $location" }
+    $id = $item.ExtendedProperty('System.AppUserModel.ID')
+    if ($id -cne 'com.aicommandcenter.desktop') { throw "The shortcut in $location has the wrong app ID: '$id'" }
+  }
+  Write-Host 'Both shortcuts carry the app ID from the installer.'
+}
+# WinShell has no license, so neither the installer nor the uninstaller may hold it.
+function Assert-NoWinShell([string]$File) {
+  $list = & 7z l $File | Out-String
+  if ($LASTEXITCODE -ne 0 -or $list -notmatch 'System\.dll') { throw "Could not list what $File holds." }
+  if ($list -match 'WinShell') { throw "$File holds WinShell.dll." }
+  Write-Host "No WinShell in $([IO.Path]::GetFileName($File))."
+}
 # Every file of the user's data with its hash, to compare before and after.
 function Get-DataFiles {
   $data = Join-Path $profilePath 'data'
@@ -86,7 +105,10 @@ try {
   $headers = @{}
   $sourceVersion = '1.33.0'
   if ($Scenario -eq 'fresh') {
+    Assert-NoWinShell $candidate
     Install-Checked $candidate '/S' -LearnDefault
+    Assert-NoWinShell (Join-Path $install 'Uninstall Meridian.exe')
+    Assert-ShortcutId
   } else {
     if ($Scenario -eq 'public-update') {
       $fixtureInstaller = (Resolve-Path 'dist-update-fixture/RunFex-Setup-1.33.0.exe').Path
@@ -97,11 +119,12 @@ try {
       if ($install -notmatch ' ') { throw 'This scenario needs an install path with spaces.' }
       Install-Checked $candidate "/S /D=$install"
     } elseif ($Scenario -eq 'runfex-upgrade') {
-      $sourceVersion = '1.34.0'
-      if ([version]$version -le [version]$sourceVersion) { throw 'The RunFex candidate must be newer than the source release.' }
-      $previous = Join-Path $root 'RunFex-Setup-1.34.0.exe'
-      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.34.0/RunFex-Setup-1.34.0.exe' -OutFile $previous
-      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne 'acfba647ad02953dda44fa478ae1cc2365eb06da9e95f493108413600c7e045c') {
+      $sourceVersion = '1.35.0'
+      # Between releases the candidate still has the last release's number.
+      if ([version]$version -lt [version]$sourceVersion) { throw 'The RunFex candidate must not be older than the source release.' }
+      $previous = Join-Path $root 'RunFex-Setup-1.35.0.exe'
+      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.35.0/RunFex-Setup-1.35.0.exe' -OutFile $previous
+      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne '9149fc114f26d8a5899b23025f0fc9f49c2467c42b047e143417db184d7eedf8') {
         throw 'The previous RunFex installer hash does not match the recorded GitHub release.'
       }
       Install-Checked $previous '/S' -LearnDefault
@@ -203,6 +226,7 @@ db.close();
       if (!(Test-Path -LiteralPath (Join-Path $profilePath 'Local Storage'))) { throw 'Uninstalling removed the browser session data.' }
       Write-Host "Uninstalled from $install; all $($before.Count) data files are unchanged."
       Install-Checked $candidate "/S /D=$install"
+      Assert-ShortcutId
       Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
     } else {
       if ($Scenario -eq 'runfex-upgrade') {
@@ -211,6 +235,7 @@ db.close();
       }
       # The installer must relaunch without a separate manual app start.
       Install-Checked $candidate '/S --updated --force-run'
+      Assert-NoWinShell (Join-Path $install 'Uninstall Meridian.exe')
     }
     # Until a release with the profile move is public, the public-update target only knows the Meridian folder, so it
     # starts at first-run setup. Check it installed and started, and that the moved profile was left untouched.

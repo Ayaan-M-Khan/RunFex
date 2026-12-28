@@ -80,7 +80,7 @@ The files are WOFF2 subsets. The [OFL FAQ](https://openfontlicense.org/ofl-faq/)
 
 ## Installer and LGPL
 
-**Update, 28 December 2026.** The installers of 1.35.0, 1.34.0 and 1.33.4 were unpacked and compared again, and FFmpeg's exact source was identified. What was found, what is still open and the choices are in [installer-sources.md](installer-sources.md).
+**Update, 28 December 2026.** All 64 published installers were unpacked and compared, and FFmpeg's exact source was identified. What was found, what is still open and the choices are in [installer-sources.md](installer-sources.md).
 
 The installer and uninstaller are NSIS 3.0.4.1. Both use Deflate, so the zlib licence applies. NSIS's COPYING also describes bzip2 and LZMA modules, the latter under the Common Public License; neither is in use.
 
@@ -90,7 +90,7 @@ The installer and uninstaller are NSIS 3.0.4.1. Both use Deflate, so the zlib li
 | `StdUtils.dll` 1.14 | LoRd_MuldeR | LGPL-2.1-or-later | Inside the uninstaller |
 | `nsis7z.dll` 19.00 | Nsis7z, based on 7-Zip | LGPL-2.1-or-later, part BSD-3-Clause | No |
 | `UAC.dll` 0.2.4c | Anders, NSIS wiki | Zlib, stated on its page | Inside the uninstaller |
-| `WinShell.dll` 20121005 | Anders, NSIS wiki | "Freeware", no text | Inside the uninstaller |
+| `WinShell.dll` 20121005, up to 1.35.0 | Anders, NSIS wiki | "Freeware", no text | Inside the uninstaller |
 | `elevate.exe` | Johannes Passing | MIT, stated on his page | In `resources` |
 
 **StdUtils.** The DLL is byte for byte the Unicode build in the author's [1.14 release](https://github.com/lordmulder/stdutils/releases/tag/1.14), which holds the matching source. The installer unpacks it to a temporary folder and calls it as a separate file. The author's `LGPL_CLARIFICATION.txt` says such an installer is a "work that uses the Library" and may have any licence, while the DLL stays under LGPL 2.1.
@@ -129,6 +129,7 @@ npm run licenses:generate      # write the files again
 npm run licenses:check         # compare them and apply the rules
 npm run dist -- --dir          # build the unpacked app
 npm run licenses:verify-package
+npm run licenses:verify-installer -- dist/RunFex-Setup-<version>.exe
 ```
 
 Add `-- --report report.json` to the check for a report that keeps confirmed violations apart from items for a person to decide. CI runs both checks on every pull request.

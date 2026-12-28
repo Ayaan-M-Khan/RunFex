@@ -120,6 +120,7 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/stats.js`: the Statistics page's figures, including what your ratings taught Automatic, every rating a page at a time, and one AI's ratings for its page.
 - `server/eta.js`: progress history, finish estimates, and stall and overdue detection.
 - `server/claude.js`: the shared Claude API client, the built-in assistant tool, and token recording.
+- `build/installer.nsh` and `scripts/installer-parts.mjs`: replace a plug-in without a license in electron-builder’s installer script. This runs before every Windows build and changes files in `node_modules`.
 - `scripts/dev-fake-claude.js`: development only. It runs the server against a scripted stand-in for Claude, so you can click through the chat without an API key.
 - `test/fixtures/fake-claude.mjs`: a stand-in for the Claude Code CLI that the tests run the whole sign-in path against, MCP bridge included.
 - `server/state.js`: builds the single payload the UI renders. `server/demo.js` returns sample data in the same shape, flagged `demo: true`.

@@ -43,6 +43,9 @@ jobs:
         env:
           RUNFEX_GOOGLE_CLIENT_ID: ${{ github.event_name == 'push' && vars.RUNFEX_GOOGLE_CLIENT_ID || '' }}
           RUNFEX_GOOGLE_CLIENT_SECRET: ${{ github.event_name == 'push' && secrets.RUNFEX_GOOGLE_CLIENT_SECRET || '' }}
+      - name: Check the program files in the installer and uninstaller
+        shell: pwsh
+        run: npm run licenses:verify-installer -- (Get-Item dist/RunFex-Setup-*.exe).FullName
       - name: Verify the packaged installer and release metadata
         shell: pwsh
         run: |
