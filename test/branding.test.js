@@ -36,7 +36,7 @@ test('README retains the historical upgrade instructions and gives the profile p
   const readme = read('README.md');
   assert.match(readme, /### Upgrading from Meridian/);
   assert.match(readme, /Meridian v1\.33\.0/);
-  assert.ok(readme.includes('RunFex-Setup-1.33.1.exe'));
+  assert.doesNotMatch(readme, /releases\/(tag|download)\//, 'sends people to the newest release, never to an old one');
   assert.ok(readme.includes('**Do not uninstall first.**'));
   assert.ok(readme.includes('%APPDATA%\\RunFex\\data'));
   assert.ok(readme.includes('%APPDATA%\\Meridian`'), 'says where earlier versions kept it');

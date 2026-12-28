@@ -2,14 +2,12 @@
 
 What changed in each version of RunFex. Installers are on the [Releases page](https://github.com/Ayaan-M-Khan/RunFex/releases).
 
-## Not released yet
+## 1.36.0
 
 ### New features
 
-- **Continue with Google on the first run,** in a build that carries a Google client. Your browser opens Google's page, you choose an account, and RunFex comes back ready to use. It's optional: a local account does everything, offline too.
-- **Your account** in Sign-in & security: the name shown, your Google picture if you want it, dates, a copy of your account data, changing the linked Google account, and signing out everywhere.
+- **Your account** in Sign-in & security: the name shown, dates, a copy of your account data, and signing out everywhere.
 - **RunFex asks before an AI billed per use.** That's one signed in with an API key or a cloud account. You can turn the question off for each AI, in Settings under AIs billed per use. AI teams and Ask all ask every time, and each automation has its own switch.
-- **Accounts without a password.** One made with Google can go without. RunFex then asks Google to confirm it's you where it would ask for a password, and won't let you unlink Google until you set one.
 
 ### Changes to schedules and AI teams
 
@@ -20,16 +18,23 @@ What changed in each version of RunFex. Installers are on the [Releases page](ht
 ### Improvements
 
 - **A run you skipped stays skipped when you travel west.** If its time was still to come in the new time zone, the automation could run again the same day.
-- Waiting for the browser has its own screen, with **Open browser again**, **Cancel** and a clear reason when it doesn't work.
-- Signing in with Google uses a return address on this computer that exists only for that sign-in, and a maintained library checks Google's answer.
-- Unlinking or changing Google signs out the sessions it opened, and linking raises an alert.
 - **Alerts about your account stay on this computer.** No AI is shown them, and backups, cloud copies and the alerts CSV leave them out. Restoring a backup keeps the ones you have.
 - **Usage counts no longer keep folder paths.** 1.35.0 kept the path of each task's folder for limits, also after you deleted the task, and put it in backups. RunFex now keeps a scrambled ID, and replaces stored paths when you update. Backups made earlier still have them: [what to check](docs/data-flow.md#copies-made-earlier).
 - Those counts go after 62 days even when you start no new task.
 - The installer no longer has the WinShell plug-in, which has no license. It sets up shortcuts with a part it already had.
 - The app no longer brings its own H.264 and AAC decoders, which patents may cover. It never played video or sound.
 - [Versions 0.1.0 to 1.5.9 are under the MIT License too](docs/historical-licensing.md). They named no license when they came out.
-- Clients you added yourself, linked accounts, passwords and two-step codes keep working. RunFex keeps a recovery point before it updates the database.
+- An update download can be stopped even when the connection has gone quiet.
+- Google clients you added yourself, linked accounts, passwords and two-step codes keep working. RunFex keeps a recovery point before it updates the database.
+
+### Google sign-in
+
+**Continue with Google isn't in this version.** RunFex's own Google client isn't ready for everyone yet, so the first run makes a local account, which does everything, offline too. If you added your own Google client, it keeps working, and these are new for you:
+
+- Waiting for the browser has its own screen, with **Open browser again**, **Cancel** and a clear reason when it doesn't work.
+- Signing in with Google uses a return address on this computer that exists only for that sign-in, and a maintained library checks Google's answer.
+- Unlinking or changing Google signs out the sessions it opened, and linking raises an alert.
+- You can change the linked Google account, and show its picture if you want it.
 
 ## 1.35.0
 

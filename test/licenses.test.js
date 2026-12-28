@@ -253,7 +253,8 @@ test('the source record for the installer names the same files as the licence in
     assert.equal(components[file].sha256, checked.find((c) => c.id === id).sha256, file);
     assert.equal(components[file].license, checked.find((c) => c.id === id).license, file);
   }
-  assert.equal(at('licenses/release-sources.json').earlier_releases.installers.length + releases.length, 64);
+  assert.equal(at('licenses/release-sources.json').earlier_releases.installers.length, 61);
+  assert.ok(releases.length >= 3);
   const electron = at('package-lock.json').packages['node_modules/electron'].version;
   assert.ok(Object.values(components).some((c) => c.file === 'ffmpeg.dll' && c.electron === electron && !c.not_after), 'the source of this Electron’s FFmpeg is recorded');
   assert.equal(at('package.json').build.downloadAlternateFFmpeg, true, 'the app is packed with Electron’s FFmpeg without H.264 and AAC');

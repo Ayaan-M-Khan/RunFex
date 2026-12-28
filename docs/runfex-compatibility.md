@@ -2,8 +2,8 @@
 
 RunFex is the display name and the GitHub repository's current name. The repository
 was renamed before the first RunFex release. Users on Meridian v1.33.0 need a
-one-time manual in-place upgrade using the published
-[RunFex 1.33.1 installer](https://github.com/Ayaan-M-Khan/RunFex/releases/tag/v1.33.1).
+one-time manual in-place upgrade using the installer of the
+[newest release](https://github.com/Ayaan-M-Khan/RunFex/releases/latest).
 
 | Retained name | Reason |
 | --- | --- |
@@ -28,5 +28,5 @@ The [rebrand PR](https://github.com/Ayaan-M-Khan/RunFex/pull/1) records the
 release asset and updater verification. The
 [Windows release check](runfex-windows-release-check.md) covers repeatable
 installer and updater checks for future changes. Keep the historic GitHub
-slugs available for redirects and retain the EXE, blockmap and `latest.yml`
-release assets.
+slugs available for redirects, and keep the EXE, blockmap and `latest.yml` of the
+newest release: every version's updater asks for that one only.

@@ -112,6 +112,19 @@ test('stopping the download ends it, removes it, and lets the next one start', a
   assert.equal(installed, 1);
 });
 
+test('stopping works even when the connection has gone quiet and never ends by itself', async () => {
+  const stop = new AbortController();
+  let received = 0;
+  const run = downloadInstaller(asset, {
+    dir, signal: stop.signal, onProgress: (p) => { received = p.received ?? received; },
+    fetchImpl: async () => new Response(new ReadableStream({ start: (c) => c.enqueue(body.subarray(0, 1000)) })),
+  });
+  await until(() => received === 1000);
+  stop.abort();
+  const result = await Promise.race([run.catch((err) => err.name), new Promise((r) => setTimeout(r, 5000, 'still downloading'))]);
+  assert.equal(result, 'AbortError');
+});
+
 test('through the GitHub CLI: no made-up progress, and stopping it works too', async () => {
   prepare();
   setRaw('update_check', { latest: '99.0.0', asset: { ...asset, via: 'gh' } });
