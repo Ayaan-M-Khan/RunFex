@@ -93,7 +93,7 @@ The licence never changes the providers' terms. MIT gives nobody rights to Claud
 
 ### Versions from before the licence
 
-`LICENSE` was added on 27 November 2026. The tags up to v1.5.9 don't contain it; v1.5.10 and later do. A public repository with no licence still lets GitHub users [view and fork it on GitHub](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users), but [gives no wider permission](https://choosealicense.com/no-permission/). If you want those old versions to be MIT too, one sentence in the README does it: "All earlier versions of this project are also available under the MIT License." That is optional, and yours to decide.
+`LICENSE` was added on 27 November 2026. The tags up to v1.5.9 don't contain it; v1.5.10 and later do. A public repository with no licence still lets GitHub users [view and fork it on GitHub](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users), but [gives no wider permission](https://choosealicense.com/no-permission/). **Decided on 28 December 2026:** the owner made those versions available under MIT too. [historical-licensing.md](historical-licensing.md) has the declaration and what it can't cover.
 
 ## The copyright line
 

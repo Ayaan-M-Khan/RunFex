@@ -20,6 +20,8 @@ What changed in each version of RunFex. Installers are on the [Releases page](ht
 - **Usage counts no longer keep folder paths.** 1.35.0 kept the path of each task's folder for limits, also after you deleted the task, and put it in backups. RunFex now keeps a scrambled ID, and replaces stored paths when you update. Backups made earlier still have them: [what to check](docs/data-flow.md#copies-made-earlier).
 - Those counts go after 62 days even when you start no new task.
 - The installer no longer has the WinShell plug-in, which has no license. It sets up shortcuts with a part it already had.
+- The app no longer brings its own H.264 and AAC decoders, which patents may cover. It never played video or sound.
+- [Versions 0.1.0 to 1.5.9 are under the MIT License too](docs/historical-licensing.md). They named no license when they came out.
 - Clients you added yourself, linked accounts, passwords and two-step codes keep working. RunFex keeps a recovery point before it updates the database.
 
 ## 1.35.0

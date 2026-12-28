@@ -97,7 +97,7 @@
           "file": "ffmpeg--lgpl-2.1.txt"
         }
       ],
-      "note": "Comes with Electron as ffmpeg.dll, unchanged. The version is that of the Chromium it was built with."
+      "note": "Electron's build without H.264 and AAC, as ffmpeg.dll, unchanged. The version is that of the Chromium it was built with."
     },
     {
       "id": "runtime:node@24.24.0",

@@ -24,8 +24,10 @@ yet.
    offering both, beside each release, enough?
 5. **WinShell.** Does "Freeware", with no licence text, let RunFex pass on
    `WinShell.dll` in the installers of 1.35.0 and earlier? Newer builds don't hold it.
-6. **`d3dcompiler_47.dll`.** Which Microsoft terms cover it when it arrives with
-   Electron, and do they ask anything of RunFex?
+6. **`d3dcompiler_47.dll`.** It is the Windows SDK's redistributable copy, and
+   arrives with Electron. Does RunFex take on the SDK's "Distributable Code"
+   terms, and is a notice enough for the clause on end users?
+   ([installer-sources.md](installer-sources.md#microsofts-d3dcompiler_47dll))
 7. **Claims about privacy.** Does section 5 of the US FTC Act apply to statements
    made by a free, open-source project in its README and app?
    ([privacy-regulations.md](privacy-regulations.md))
