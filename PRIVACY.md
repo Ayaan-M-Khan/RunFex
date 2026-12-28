@@ -1,7 +1,8 @@
 # RunFex privacy policy
 
-> **Draft of 28 December 2026. Not in effect yet.** It describes the version
-> after 1.35.0 and waits for review by the owner and a lawyer. It doesn't claim
+> **Draft. Not in effect yet.** It describes the version after 1.35.0. It takes
+> effect on the day it is published without this note, and that date will stand
+> here. Until then it waits for review by the owner and a lawyer. It doesn't claim
 > compliance with any particular law.
 
 RunFex is a free, open-source app for running AI tools from one place. This page
@@ -47,7 +48,8 @@ RunFex keeps these in its own folder (`%APPDATA%\RunFex` on Windows):
 - names and token counts of sessions from AI apps on this computer, read from
   their logs. You can turn session listing off;
 - usage, spending, alerts, activity and settings, including settings and limits
-  you give a project;
+  you give a project, and which AIs you agreed may be billed by use, and when.
+  Those agreements aren't in backups;
 - for each task RunFex starts, a count of AI runs and the tokens they reported,
   with the time and a scrambled ID in place of the folder's path, to measure
   against your limits;
@@ -92,14 +94,18 @@ to an AI or your Cloud Runner. What was already sent can't be called back.
 
 **When you aren't there.** Automations you switch on send their saved prompt,
 and what goes with it, each time they run, without asking again. They run while
-RunFex is open or in the system tray. **Pause all** on the Automations page stops
-the scheduled ones.
+RunFex is open or in the system tray. RunFex doesn't use a Claude plan, a ChatGPT
+plan, a Google account in Gemini CLI, a Cursor account or Antigravity for work that
+starts by itself; it skips the run and tells you. An AI billed by use runs in one
+only if you allowed that for it. **Pause all** on the Automations page stops the
+scheduled ones.
 
-**The daily summary** is written by a connected AI every few hours by default,
-once you have pressed OK or Continue on that notice. Until then it is built on
-your computer. It sends tool names, task names, errors and spending. You can
-switch it to fixed rules in the notice or in Settings → Assistant, and then
-nothing is sent for it.
+**The daily summary** can be written by a connected AI every few hours, once you
+have pressed OK or Continue on that notice and, for an AI billed by use, allowed
+it. Until then, or when no AI you connected may be used for it, it is built on
+your computer. An AI that writes it gets tool names, task names, errors and
+spending. You can switch it to fixed rules in the notice or in Settings →
+Assistant, and then nothing is sent for it.
 
 **To usage services.** If you add an Anthropic or OpenAI Admin key, RunFex uses
 it to read your organization's usage and costs. If you saved a Claude API key,
@@ -223,6 +229,12 @@ undo, stays in them until you delete them in Settings → Backup. Recovery point
 are never removed by themselves, and they also hold your password's hash and your
 encrypted keys. If you schedule backups, you can choose how many to keep.
 
+**Older copies aren't cleaned by an update.** RunFex doesn't change or delete
+backups, cloud copies or recovery points by itself when a new version stores less.
+Those made by 1.35.0 or earlier can hold folder paths, as above. To remove what they
+hold, delete them in Settings → Backup and Settings → Cloud sync, and delete any
+backup files you saved elsewhere. Make a new backup first if you need one.
+
 **Cloud copies** stay in your Cloud Runner. It is designed to keep the newest five
 and one a day for the week before. Turning cloud sync off doesn't delete them:
 use **Delete all** in Settings → Cloud sync, or delete them in the runner.
@@ -289,11 +301,14 @@ service you connect.
 ## Changes
 
 Changes to this page appear in the repository's history. If RunFex starts
-sending something new, this page should change in the same release.
+storing or sending something new, this page changes in the same release.
 
 ## Contact
 
-Ask questions on the
+**Private contact:** [support address to be confirmed].
+
+For anything that can be public, use the
 [GitHub issues page](https://github.com/Ayaan-M-Khan/RunFex/issues). **Issues
-are public: don't post private data, keys, backups or logs.** To report a
+are public: don't post private data, keys, backups or logs.** What you send to
+either is used only to answer you and fix the problem. To report a
 security problem, follow [SECURITY.md](SECURITY.md).

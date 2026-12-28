@@ -39,7 +39,8 @@ yet.
 9. Could RunFex be a competing product under Anthropic's, OpenAI's or SpaceXSI's
    terms?
 10. A full trademark clearance search for RunFex in classes 9 and 42, and the risk
-    from **runx**, RUNFLEX, Runflow and runfix.
+    from **runx**, **RUNFABER**, RUNX, RUNFLEX, Runflow and runfix, and whoever
+    holds `runfex.com`.
     ([trademark-review.md](trademark-review.md))
 11. Should the name or logo be registered, where, and in whose name?
 12. A Cloud Runner offered to other people, above all in the EEA, Switzerland or
@@ -62,29 +63,33 @@ yet.
     user's computer until they delete them. Is telling users enough?
 19. Is RunFex an "online service" under COPPA, and is a minimum age useful?
 20. **Urgent: applies from 1 January 2027.** California's Digital Age Assurance
-    Act, [AB 1043](https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB1043)
+    Act, Civil Code sections 1798.500 to 1798.505:
+    [AB 1043](https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB1043)
     as amended by
     [AB 1856](https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB1856)
-    (Chapter 184, approved 10 September 2026), Civil Code sections 1798.500 to
-    1798.504. For California counsel:
+    (Chapter 184, approved 10 September 2026). For California counsel:
     - Is GitHub Releases a "covered application store" for a stand-alone Windows
       installer? The definition speaks of a public site or service that
       "distributes and facilitates the download of applications from third-party
       developers to users".
-    - Is the owner a "developer": someone who "owns an application, or maintains
-      or controls the hosting of the application" in such a store?
+    - A developer is "a person that owns an application, or maintains or controls
+      the hosting of the application, in a covered application store". Does the
+      last part limit all of it?
     - The exclusion for software whose licence lets people "copy, redistribute,
       and modify" it is in the definition of an **operating system provider**.
       It doesn't settle the question for a developer.
+    - Would downloads from a website of the project's own change the answer?
+    - What must a developer do when neither Windows nor GitHub can give a signal?
+      Does the good-faith clause, section 1798.503(c), reach that?
     - Section 1798.502(b) sets 1 July 2027 for some apps downloaded before 2027.
-      Does it cover RunFex's earlier installers?
-    - Is anything stayed by a court, and how is it being enforced?
+      How do later automatic updates count, and copies that never update?
 
     Until there is an answer, RunFex asks for no birth date, has no age gate and
-    requests no age signal: section 1798.501(e) limits requests that the law
-    doesn't require. The official pages couldn't be opened on 28 December 2026.
-    The words quoted here are from [LegiScan's copy](https://legiscan.com/CA/text/AB1856/2025),
-    read through a page summary, so check them against the official text.
+    requests no age signal: section 1798.501(e) forbids requests that the law
+    doesn't require. RunFex doesn't claim to be exempt. The words quoted are from
+    the Legislature's own
+    [data files](https://downloads.leginfo.legislature.ca.gov/), read on
+    28 December 2026.
 21. Should [TERMS.md](../TERMS.md) stay as notes, or become terms people accept?
     Terms for the software itself could conflict with keeping it simply MIT.
 22. Do consumer laws where users live need other wording in the drafts of
@@ -96,8 +101,11 @@ yet.
 
 ### Clauses to check before the policy and terms take effect
 
-- **PRIVACY.md, top:** who is responsible, a private contact and an effective date
-  are missing. Only the owner can supply them.
+- **PRIVACY.md and TERMS.md:** they don't name who is responsible, and hold a
+  placeholder for the private contact. The effective date is the day they are
+  published. Only the owner can supply the first two.
+- **PRIVACY.md, "How long it is kept":** it tells people that older copies may
+  hold folder paths and how to delete them. Is that enough notice?
 - **PRIVACY.md, "Signing in with Google":** the statement on Google's Limited Use
   rules is a promise to Google and to users.
 - **PRIVACY.md, "Children":** "It isn't directed to children under 13" is the
