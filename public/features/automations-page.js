@@ -102,7 +102,7 @@ export function createAutomationsPage({
         <div class="field"><label for="au-prompt">What should it do each time?</label><textarea class="input" id="au-prompt" name="prompt" rows="5" maxlength="4000" required placeholder="Summarize last week’s AI usage and flag anything close to a limit.">${esc(a.prompt ?? '')}</textarea>
           <span class="help">Write it as you would for a one-off task. The AI starts fresh each run.</span>
           <span class="help" id="au-sends" aria-live="polite">${esc(sending.automationNote(mode))}</span>
-          <span class="help">Runs without you there. Some plans limit scheduled use or use through other apps. If yours does, use an API key.</span>
+          <span class="help">On a schedule it runs without you there, so RunFex uses only AIs whose sign-in covers that: an API key, a cloud provider, or a plan whose provider describes it.</span>
           <span class="help">For a part that changes, write a blank like {{topic}}: you’re asked for it each time you run it. {{date}} and {{weekday}} fill themselves in.</span>
           <span class="help au-found" id="au-found" aria-live="polite">${blanksNote(a.prompt ?? '', s.every, { esc })}</span></div>
         <div class="field"><label>How it runs</label>
@@ -112,6 +112,7 @@ export function createAutomationsPage({
           ${recentChips('au-folder')}
           <span class="help">With a folder, the AI can change files in it on every run; for git work (commit, push, pull), it runs git there instead, through GitHub Copilot or Claude Code. Use a folder you have a copy of, such as a git project.</span></div>
         ${reviews.modeField('au-way', 'au-folder', a.id ? a.isolation ?? null : a.isolation)}
+        <label class="switch"><span><span class="switch-label">May use AIs billed per use</span><span class="faint small">When it runs by itself. Each run then costs money in your own account with that provider. Off: it waits rather than use one.</span></span><input type="checkbox" id="au-bill" name="may_bill" ${a.may_bill ? 'checked' : ''}></label>
         <div class="form-row">
           <div class="field"><label for="au-every">When it runs</label><select class="input" id="au-every" name="every" data-auto-every>
             ${opt('manual', 'Only when I run it', s.every)}${opt('once', 'Once, on a date', s.every)}${opt('hour', 'Every hour', s.every)}${opt('day', 'Every day', s.every)}${opt('weekday', 'Every weekday (Mon–Fri)', s.every)}${opt('week', 'Once a week', s.every)}${opt('days', 'On chosen days', s.every)}${opt('month', 'Once a month', s.every)}</select></div>
@@ -145,6 +146,7 @@ export function createAutomationsPage({
     // An assistant task or an AI team can work in a folder; Ask all gives a text result.
     const body = { name: fd.name, prompt: fd.prompt, mode: fd.mode, folder: fd.mode !== 'compare' ? fd.folder?.trim() || null : null, schedule: readSchedule(form) };
     body.isolation = body.folder ? reviews.modeOf('au-way').isolation : null; // undefined: the project's usual way
+    body.may_bill = fd.may_bill === 'on';
     if ('then_id' in fd) body.then_id = fd.then_id ? Number(fd.then_id) : null;
     return body;
   }
@@ -185,6 +187,7 @@ export function createAutomationsPage({
         <div class="form-actions">${canEdit && timed.length ? `<button class="btn" data-action="pause-automations" aria-pressed="${paused}">${paused ? `${ICON.play}Resume all` : `${ICON.pause}Pause all`}</button>` : ''}
         ${canEdit ? `<button class="btn primary" data-action="new-automation">${ICON.plus}New automation</button>` : ''}</div></div>
         ${!d.demo && !d.engine ? sending.blocked(d) || '<div class="callout warn">Connect an AI app or add a Claude API key first. Automations need one to run.</div>' : ''}
+        ${!d.demo && d.engine && on && !d.engines.some((e) => e.ready && !e.not_for?.scheduled) ? '<div class="callout warn">None of your AIs is signed in with something its provider clearly allows for work that runs by itself, so scheduled automations wait. Run now still works. <a href="#settings">See why in Settings</a>.</div>' : ''}
         ${paused ? `<div class="callout warn auto-paused">${ICON.pause}<span class="grow"><b>Automations are paused.</b> Nothing runs on a schedule until you resume them; runs that come due meanwhile are skipped. Saved prompts and Run now still work.</span>${canEdit ? '<button class="btn small" data-action="pause-automations">Resume all</button>' : ''}</div>` : ''}
         ${list.length ? `<p class="auto-summary">${[timed.length ? `${plural(timed.length, 'scheduled automation')} · ${paused ? 'all paused' : `${on} on`}${on && !paused ? ` · next run ${esc(rel(firstNext) ?? 'not scheduled')}` : ''}` : '', saved ? plural(saved, 'saved prompt') : ''].filter(Boolean).join(' · ')}</p>
           ${comingUpCard(d.coming_up, { esc, plural })}

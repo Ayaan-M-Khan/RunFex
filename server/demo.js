@@ -424,7 +424,7 @@ export function demoState(now = new Date()) {
       { id: 2, name: 'Morning AI news', prompt: 'What changed in AI tools and models in the last day that matters for a developer? Keep it to five bullets.', mode: 'compare', mode_label: 'Ask all', schedule: { every: 'weekday', at: '08:30' }, schedule_text: 'Every weekday at 08:30', enabled: true, next_run_at: nextRun({ every: 'weekday', at: '08:30' }, now).toISOString(), last_run_at: ago(60 * 10), last_error: null, last_task: null, created_at: ago(60 * 24 * 12) },
       { id: 4, name: 'Release checklist', prompt: 'Go through the release checklist for version {{version}} of the website: changelog, version number, broken links and the build. List anything that isn’t ready.', mode: 'task', mode_label: 'Assistant task', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'manual' }, schedule_text: 'When you run it', manual: true, blanks: [{ name: 'version', last: '2.4.0' }], done: false, enabled: true, next_run_at: null, last_run_at: ago(60 * 24 * 2), last_error: null, last_task: null, created_at: ago(60 * 24 * 20) },
       { id: 3, name: 'Tidy the project README', prompt: 'Review the README for accuracy and fix anything out of date.', mode: 'team', mode_label: 'AI team', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'week', at: '17:00', day: 5 }, schedule_text: 'Every Friday at 17:00', enabled: false, next_run_at: null, last_run_at: null, last_error: null, last_task: null, created_at: ago(60 * 24 * 3) },
-    ].map((a) => ({ run_ratings: { good: 0, poor: 0, to_rate: 0 }, run_record: a.last_task ? { completed: 9, of: 10, typical_ms: 6 * 60_000 } : null, run_ids: a.last_task ? [a.last_task.id] : [], skipped: false, then: a.id === 4 ? { id: 3, name: 'Tidy the project README' } : null, ...a })),
+    ].map((a) => ({ run_ratings: { good: 0, poor: 0, to_rate: 0 }, run_record: a.last_task ? { completed: 9, of: 10, typical_ms: 6 * 60_000 } : null, run_ids: a.last_task ? [a.last_task.id] : [], skipped: false, may_bill: false, then: a.id === 4 ? { id: 3, name: 'Tidy the project README' } : null, ...a })),
     coming_up: comingUp([
       { id: 1, name: 'Weekly AI usage report', mode: 'task', schedule: { every: 'week', at: '09:00', day: 1 } },
       { id: 2, name: 'Morning AI news', mode: 'compare', schedule: { every: 'weekday', at: '08:30' } },
@@ -439,7 +439,9 @@ export function demoState(now = new Date()) {
     ],
     engine: { id: 'claude-code', label: 'Claude Code', via: 'your own Claude Code sign-in', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
     engine_choice: 'auto',
+    billing: { engines: [], summary: false },
     team: {
+      why: null,
       lineup: {
         planner: { id: 'codex', label: 'Codex', vendor: 'OpenAI', chosen: false },
         builder: { id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', chosen: false },

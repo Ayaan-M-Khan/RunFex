@@ -111,7 +111,7 @@ export function createApp({ loopbackOnly = true } = {}) {
           : status >= 500
             ? 'Something went wrong on the server. Check its console for details.'
             : err.message;
-    res.status(status).json({ error: message, ...(err.over_budget ? { over_budget: err.over_budget } : {}) });
+    res.status(status).json({ error: message, ...(err.over_budget ? { over_budget: err.over_budget } : {}), ...(err.billing ? { billing: err.billing } : {}) });
   });
   return app;
 }

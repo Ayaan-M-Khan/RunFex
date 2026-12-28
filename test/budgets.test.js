@@ -20,6 +20,7 @@ process.env.CODEX_HOME = path.join(tmp, 'codex');
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 
 const { db, getRaw, getSettings, setRaw } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { LOCAL_ADAPTERS, claudeCode, codex } = await import('../server/adapters/local.js');
 const { startServer } = await import('../server/app.js');
 const { BudgetError, budgetView, checkBudgets, createBudget, evaluateBudgets, listBudgets, updateBudget, usedOf } = await import('../server/budgets.js');

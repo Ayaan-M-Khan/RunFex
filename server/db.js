@@ -29,7 +29,7 @@ if (process.platform !== 'win32') {
 // How the data is stored. Raise it with any change below that rewrites, moves or drops existing data, or adds tables or
 // columns: the first start of that version then keeps an exact copy of the database first (recovery.js). Older versions
 // of the app ignore this number.
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 const storedVersion = db.prepare('PRAGMA user_version').get().user_version;
 if (storedVersion < SCHEMA_VERSION && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tasks'").get()) {
   try {
@@ -233,6 +233,8 @@ addColumns('tasks', [['tags', 'TEXT'], ['remind_at', 'TEXT']]);
 addColumns('automations', [['then_id', 'INTEGER']]);
 //   automations.blank_values: what you last filled its prompt's {{blanks}} in with, to offer again ({"topic":"…"}).
 addColumns('automations', [['blank_values', 'TEXT']]);
+// 1: it may use AIs billed per use when it runs by itself (provider-rules.js).
+addColumns('automations', [['billed_ok', 'INTEGER']]);
 //   task_changes: the file's checksum as the task left it, its exact earlier text (so Put back can restore it; dropped
 //   after 30 days or once put back), and when it was put back.
 addColumns('task_changes', [['after_hash', 'TEXT'], ['before_text', 'TEXT'], ['restored_at', 'TEXT']]);

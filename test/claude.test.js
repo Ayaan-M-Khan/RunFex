@@ -9,6 +9,7 @@ process.env.ACC_DB_PATH = ':memory:';
 process.env.ACC_MASTER_KEY = crypto.randomBytes(32).toString('hex');
 
 const { db } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { estimate } = await import('../server/eta.js');
 const { parseTask, upsertTask } = await import('../server/ingest.js');
 const { buildState } = await import('../server/state.js');

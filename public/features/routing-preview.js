@@ -36,7 +36,7 @@ export function createRoutePreview(h) {
     : r.access === 'edit' ? 'Can read, create and change files in the folder.'
     : r.access === 'git' ? 'Can read the folder and run everyday git commands there. It can’t change files itself.'
       : 'None. It can’t open or change your files.');
-  const cost = (r) => (!r.engine ? null : r.paid ? 'Uses your Claude API key, which is charged per request.'
+  const cost = (r) => (!r.engine ? null : r.paid ? `${r.engine.label} is billed per use, to your own account with the provider. RunFex asks before using it unless you’ve turned that off.`
     : `Runs with ${r.engine.via}, not your API key. RunFex can’t see whether your plan charges extra.`);
   const rules = (r) => (r.standing.general && r.standing.project ? `Your general ones and the ones for ${r.standing.project}`
     : r.standing.project ? `The ones for ${r.standing.project}` : r.standing.general ? 'Your general ones' : 'None');

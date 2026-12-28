@@ -187,7 +187,10 @@ export const claudeCode = local({
     const j = tryJson(r.stdout.trim());
     if (typeof j?.loggedIn !== 'boolean') return unknownSignIn('Claude Code', r);
     const signedIn = j.loggedIn;
-    const method = j.authMethod && j.authMethod !== 'none' ? String(j.authMethod) : null;
+    // It calls every token passed to it "oauth_token". One meant for a gateway comes first when both are set, and is told
+    // apart by its variable (Claude Code's authentication page, "Authentication precedence").
+    const method = j.authMethod === 'oauth_token' && process.env.ANTHROPIC_AUTH_TOKEN && process.env.ANTHROPIC_BASE_URL ? 'gateway'
+      : j.authMethod && j.authMethod !== 'none' ? String(j.authMethod) : null;
     return {
       signed_in: signedIn,
       account: signedIn
@@ -299,10 +302,12 @@ export const codex = local({
   async statusCheck(cli) {
     const r = await runCli(cli, ['login', 'status'], { timeoutMs: 20_000 });
     const text = `${r.stdout}\n${r.stderr}`.trim();
+    // codex exec uses this key before any sign-in, and login status doesn't mention it.
+    if (process.env.CODEX_API_KEY?.trim()) return { signed_in: true, account: { email: null, plan: null, method: 'API key', org: null }, detail: null };
     const signedOut = /not logged in/i.test(text);
     if (r.code !== 0 && !signedOut) return unknownSignIn('Codex', r);
     const signedIn = !signedOut;
-    const method = /chatgpt/i.test(text) ? 'ChatGPT' : /api key/i.test(text) ? 'API key' : null;
+    const method = /bedrock/i.test(text) ? 'Amazon Bedrock' : /using (personal )?access token/i.test(text) ? 'access token' : /using chatgpt/i.test(text) ? 'ChatGPT' : /api key/i.test(text) ? 'API key' : null;
     return {
       signed_in: signedIn,
       account: signedIn ? { email: null, plan: null, method, org: null } : null,
@@ -370,8 +375,6 @@ export const codex = local({
 
 // ── Gemini CLI (Google account) ────────────────────────────────────────────
 function geminiSignIn() {
-  if (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) return { method: 'API key' };
-  if (process.env.GOOGLE_GENAI_USE_VERTEXAI || process.env.GOOGLE_CLOUD_PROJECT) return { method: 'Vertex AI' };
   const home = geminiHome();
   let settings = null;
   try {
@@ -387,9 +390,16 @@ function geminiSignIn() {
   } catch {
     email = null;
   }
+  // As Gemini CLI decides it: the way chosen in its settings, else these variables, in this order. GOOGLE_CLOUD_PROJECT
+  // isn't one of them, since organisations' Google accounts need it too.
+  if (selected) return selected === 'oauth-personal' ? { method: 'Google account', email } : { method: String(selected) };
+  const env = process.env;
+  if (env.GOOGLE_GENAI_USE_GCA === 'true') return { method: 'Google account', email };
+  if (env.GOOGLE_GENAI_USE_VERTEXAI === 'true') return { method: 'Vertex AI' };
+  if (env.GOOGLE_GEMINI_BASE_URL) return { method: 'gateway' };
+  if (env.GEMINI_API_KEY) return { method: 'API key' };
   if (fs.existsSync(path.join(home, 'oauth_creds.json'))) return { method: 'Google account', email };
-  if (selected) return { method: String(selected), email };
-  return null;
+  return env.GOOGLE_API_KEY ? { method: 'API key' } : null;
 }
 
 /** Google stopped serving personal accounts through Gemini CLI in June 2026; they use Antigravity CLI instead. */

@@ -17,6 +17,7 @@ process.env.GEMINI_CLI_HOME = path.join(tmp, 'gemini-home');
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 const { db } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { unwrapShim } = await import('../server/local/cli.js');
 const { readClaudeCode, readCodex, readGemini } = await import('../server/local/logs.js');
 const { claudeCode } = await import('../server/adapters/local.js');
@@ -287,7 +288,7 @@ test('an AI team task splits the work: plan, build, review, debug, fix, final ch
     assert.equal(lineup.reviewer.id, 'claude-api', 'the reviewer is a different AI from the builder when one is ready');
     assert.equal(lineup.debugger.id, 'claude-api');
 
-    const t = startTeamTask({ goal: 'Write a page for a dog-walking business' });
+    const t = startTeamTask({ goal: 'Write a page for a dog-walking business', billingAgreed: true });
     const done = await finished(t.id);
     assert.equal(done.status, 'completed', done.error ?? '');
     assert.ok(done.result.startsWith('Draft two, with prices'), done.result);
@@ -386,7 +387,7 @@ test('when an AI can’t do its part of a team task, the next one takes over', a
   teamDir('team-handoff');
   process.env.FAKE_CLAUDE_TEAM = JSON.stringify({ Planner: ['1. Do it'], Builder: ['Done it'], Reviewer: ['VERDICT: APPROVE'] });
   try {
-    const t = startTeamTask({ goal: 'Write a haiku about dashboards' });
+    const t = startTeamTask({ goal: 'Write a haiku about dashboards', billingAgreed: true });
     const done = await finished(t.id);
     assert.equal(done.status, 'completed', done.error ?? '');
     const review = JSON.parse(done.detail).stages.find((s) => s.key === 'review');
@@ -460,7 +461,7 @@ test('Ask all: every ready AI answers, then the builder combines the answers', a
   delete process.env.FAKE_CLAUDE_TEAM;
   process.env.FAKE_CLAUDE_PLAN = JSON.stringify({ calls: [], text: 'Claude Code’s answer' });
   try {
-    const t = startTeamTask({ goal: 'Name three uses for a dashboard', mode: 'compare' });
+    const t = startTeamTask({ goal: 'Name three uses for a dashboard', mode: 'compare', billingAgreed: true });
     assert.deepEqual(t.lineup.answering.sort(), ['claude-api', 'claude-code']);
     const done = await finished(t.id);
     assert.equal(done.status, 'completed', done.error ?? '');
@@ -1227,7 +1228,7 @@ test('Ask all: when the AI picked to combine is no longer ready, the next one co
     return row.status === 'completed' || row.status === 'failed' ? row : null;
   });
   try {
-    const t = startTeamTask({ goal: 'Name three uses for a dashboard', mode: 'compare' });
+    const t = startTeamTask({ goal: 'Name three uses for a dashboard', mode: 'compare', billingAgreed: true });
     assert.equal(t.lineup.builder, 'claude-code', 'Claude Code is picked to combine');
     // While the AIs answer, Claude Code signs out (or a run marks it unusable).
     db.prepare("UPDATE integrations SET status = 'signin' WHERE adapter = 'claude-code'").run();
@@ -1382,7 +1383,7 @@ test('Ask all combines the answers it has once a slow AI is still going well aft
     },
   });
   try {
-    const t = startTeamTask({ goal: 'Three ideas for a team lunch', mode: 'compare' });
+    const t = startTeamTask({ goal: 'Three ideas for a team lunch', mode: 'compare', billingAgreed: true });
     const done = await doneOrFailed(t.id, 10_000);
     assert.equal(done.status, 'completed', done.error ?? '');
     const d = JSON.parse(done.detail);

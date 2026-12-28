@@ -21,12 +21,13 @@ import { chooseEngine, listEngines } from './engine-list.js';
 import { LOCAL_ADAPTERS } from './adapters/local.js';
 import { openConsole, forgetResolved } from './local/cli.js';
 import { checkAgain, createThread, deleteThread, listThreads, pinThread, rateReply, renameThread, replyingCount, sendMessage, stopThread, threadView } from './assistant.js';
-import { answerCheck, cleanFolder, lineupView, resumePoint, startTeamTask, teamRunningCount } from './team.js';
+import { answerCheck, cleanFolder, lineupView, resumePoint, startTeamTask, teamRunningCount, whyNoTeam } from './team.js';
 import { teamSummary } from './team-summary.js';
 import { checkFor } from './checks.js';
 import { demoDisclosure, disclosureView, saveDisclosure, saveProjectEngines } from './disclosure.js';
 import { saveGeneral, saveProject, standingView, taskStanding } from './standing.js';
 import { clearRatings, forgetRatings, rateTask, rateable, ratingsFor, removeRating, undoRemove } from './ratings.js';
+import { saveBilling } from './provider-rules.js';
 import { searchEverything } from './search.js';
 import { makeBackup, previewBackup, restoreBackup } from './backup.js';
 import { checkLocalBackup, createLocalBackup, deleteLocalBackup, goBackTo, keepRecoveryPoint, localBackupsView, readLocalBackup, setLocalSchedule } from './local-backups.js';
@@ -60,6 +61,8 @@ import { ENGINE_CHOICES, applySettings, cleanBudget } from './settings-rules.js'
 
 /** You were asked about a limit this run passes, and said to start it anyway (budgets.js). */
 const overOk = (req) => req.body?.over_budget === true;
+/** You were asked about an AI billed per use, and said yes for this once (provider-rules.js). */
+const billOk = (req) => req.body?.billing_ok === true;
 
 function localAdapter(id) {
   const a = LOCAL_ADAPTERS.find((x) => x.id === id);
@@ -330,7 +333,13 @@ export function apiRoutes(app) {
   });
   app.put('/api/disclosure/project', (req, res) => res.json(saveProjectEngines(req.body?.folder, req.body?.engines)));
 
-  app.post('/api/summary/refresh', async (req, res) => res.json(await refreshSummary()));
+  app.post('/api/summary/refresh', async (req, res) => res.json(await refreshSummary({ byYou: true, billingAgreed: billOk(req) })));
+  /** Which AIs billed per use you've said yes to: { engine, ok }, or { summary } for the one written by itself. */
+  app.put('/api/billing', (req, res) => {
+    const view = saveBilling(req.body);
+    if ('summary' in (req.body ?? {})) refreshSummary().catch((err) => console.error('[acc] summary:', err));
+    res.json(view);
+  });
 
   // ── Automations ──
   app.get('/api/automations', (req, res) => res.json(listAutomations()));
@@ -344,7 +353,7 @@ export function apiRoutes(app) {
   app.post('/api/automations/preview', (req, res) => res.json(previewAutomation(req.body ?? {})));
   /** Its runs, and the times it didn't run with why, newest first; `before` (an entry's `at`) gets older ones. */
   app.get('/api/automations/:id/timeline', (req, res) => res.json(automationTimeline(req.params.id, { before: req.query.before })));
-  app.post('/api/automations/:id/run', once, (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null, agreed: overOk(req) })));
+  app.post('/api/automations/:id/run', once, (req, res) => res.json(runAutomation(req.params.id, { values: req.body?.values ?? null, agreed: overOk(req), billingAgreed: billOk(req) })));
   // ── Limits (budgets.js) ──
   app.get('/api/budgets', (req, res) => res.json({ budgets: listBudgets(), options: budgetOptions(), warn: getSettings().budget_warn }));
   app.post('/api/budgets', (req, res) => res.status(201).json(createBudget(req.body)));
@@ -708,7 +717,10 @@ export function apiRoutes(app) {
   });
 
   // ── AI team ──
-  app.get('/api/team', (req, res) => res.json({ lineup: lineupView({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir), isolation: req.query.isolation === undefined ? usualWay(usableFolder(req.query.dir), { team: true }) : cleanIsolation(req.query.isolation), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null }) }));
+  app.get('/api/team', (req, res) => {
+    const lineup = lineupView({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir), isolation: req.query.isolation === undefined ? usualWay(usableFolder(req.query.dir), { team: true }) : cleanIsolation(req.query.isolation), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null });
+    res.json({ lineup, why: lineup ? null : whyNoTeam({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir) }) });
+  });
 
   /** Where a request would go, for the live hint under the command bar. Costs nothing: no AI is asked. */
   app.post('/api/route', (req, res) => {
@@ -723,7 +735,7 @@ export function apiRoutes(app) {
   app.post('/api/team-tasks', once, (req, res) => {
     // `check`: the folder's check command (remembered for it); absent runs the one saved for the folder, if any.
     const check = typeof req.body?.check === 'string' ? req.body.check : undefined;
-    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false, agreed: overOk(req) });
+    const t = startTeamTask({ goal: req.body?.goal, folder: req.body?.folder || null, mode: req.body?.mode ?? 'team', check, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false, agreed: overOk(req), billingAgreed: billOk(req) });
     res.status(201).json({ id: t.id, status: t.status, lineup: t.lineup, mode: t.mode });
   });
   // ── Separate copies and their review (workspaces.js, workspace-review.js) ──
@@ -782,7 +794,7 @@ export function apiRoutes(app) {
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     if (typeof name !== 'string' || !name.trim() || name.trim().length > 80) throw new HttpError(400, 'Give the task a name of 1–80 characters.');
     if (typeof instructions !== 'string' || !instructions.trim() || instructions.length > 2000) throw new HttpError(400, 'Write the instructions, up to 2,000 characters.');
-    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false, agreed: overOk(req) });
+    const t = startClaudeTask({ name: name.trim(), instructions: instructions.trim(), folder: folder || null, engine: engine ?? undefined, isolation: req.body?.isolation, includeChanges: req.body?.include_changes !== false, agreed: overOk(req), billingAgreed: billOk(req) });
     res.status(201).json({ id: t.id, status: t.status, runner: t.runner });
   });
 
@@ -799,7 +811,7 @@ export function apiRoutes(app) {
     const engine = req.body?.engine ?? null;
     if (engine != null && !ENGINE_CHOICES.includes(engine)) throw new HttpError(400, 'Choose one of the listed AIs.');
     try {
-      res.json(retryClaudeTask(Number(req.params.id), { engine, resume: req.body?.resume === true, agreed: overOk(req) }));
+      res.json(retryClaudeTask(Number(req.params.id), { engine, resume: req.body?.resume === true, agreed: overOk(req), billingAgreed: billOk(req) }));
     } catch (err) {
       if (err instanceof ToolInputError) throw new HttpError(400, err.message);
       throw err;
@@ -809,7 +821,7 @@ export function apiRoutes(app) {
     const engine = req.body?.engine ?? null;
     if (engine != null && (engine === 'auto' || !ENGINE_CHOICES.includes(engine))) throw new HttpError(400, 'Choose one of the AIs that answered.');
     try {
-      res.status(201).json(followUpTask(Number(req.params.id), req.body?.text, { engine, agreed: overOk(req) }));
+      res.status(201).json(followUpTask(Number(req.params.id), req.body?.text, { engine, agreed: overOk(req), billingAgreed: billOk(req) }));
     } catch (err) {
       if (err instanceof ToolInputError) throw new HttpError(400, err.message);
       throw err;
@@ -856,9 +868,11 @@ export function apiRoutes(app) {
       if (!res.writableEnded && !res.destroyed) res.write(`${JSON.stringify(ev)}\n`);
     };
     try {
-      await sendMessage(req.params.id, text.trim(), emit, { engine: engine ?? undefined, files, again });
+      await sendMessage(req.params.id, text.trim(), emit, { engine: engine ?? undefined, files, again, billingAgreed: billOk(req) });
     } catch (err) {
-      emit({ type: 'error', message: err instanceof HttpError ? err.message : 'Something went wrong on the server.', unsent: again ? undefined : text });
+      // Nothing was sent: the page asks, and sends it again on a yes.
+      if (err.billing) emit({ type: 'billing', ...err.billing });
+      else emit({ type: 'error', message: err instanceof HttpError ? err.message : 'Something went wrong on the server.', unsent: again ? undefined : text });
       if (!(err instanceof HttpError)) console.error('[acc] assistant:', err);
     }
     res.end();

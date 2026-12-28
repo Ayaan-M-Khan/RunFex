@@ -19,6 +19,7 @@ process.env.FAKE_CLAUDE_LOG = path.join(tmp, 'calls.log');
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 
 const { db, getRaw, getSettings, setRaw } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { LOCAL_ADAPTERS, claudeCode } = await import('../server/adapters/local.js');
 const { startServer } = await import('../server/app.js');
 const { profileFor, profileView, saveProfile, skippedIn, usualWay } = await import('../server/profiles.js');

@@ -16,6 +16,7 @@ process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
 process.env.CODEX_HOME = path.join(tmp, 'codex');
 
 const { db } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { startServer } = await import('../server/app.js');
 const { buildState } = await import('../server/state.js');
 const { demoState } = await import('../server/demo.js');
@@ -100,7 +101,7 @@ test('running a prompt with blanks: asks, fills in, remembers, and refuses what 
   assert.equal((await call('POST', `/api/automations/${long.id}/run`, { values: { t: 'y'.repeat(100) } })).status, 200);
   // An AI team task gets the filled-in prompt as its goal.
   const team = (await make({ mode: 'team', prompt: 'Plan {{what}}' })).json;
-  const started = await call('POST', `/api/automations/${team.id}/run`, { values: { what: 'a trip' } });
+  const started = await call('POST', `/api/automations/${team.id}/run`, { values: { what: 'a trip' }, billing_ok: true });
   assert.equal(started.status, 200, JSON.stringify(started.json));
   assert.equal(JSON.parse(db.prepare('SELECT detail FROM tasks WHERE id = ?').get(started.json.task_id).detail).goal, 'Plan a trip');
 });
@@ -128,7 +129,7 @@ test('blanks can’t be on a schedule or run by a chain, whichever side changes'
 });
 
 test('a scheduled or chained prompt from before blanks existed runs as written, and can be turned off', async () => {
-  const mk = (schedule, then = null) => Number(db.prepare(`INSERT INTO automations(name, prompt, mode, schedule, enabled, next_run_at, then_id, created_at) VALUES('Old', 'Use {{x}} on {{date}}', 'task', ?, 1, ?, ?, ?)`)
+  const mk = (schedule, then = null) => Number(db.prepare(`INSERT INTO automations(name, prompt, mode, schedule, enabled, next_run_at, then_id, created_at, billed_ok) VALUES('Old', 'Use {{x}} on {{date}}', 'task', ?, 1, ?, ?, ?, 1)`)
     .run(JSON.stringify(schedule), schedule.every === 'manual' ? null : new Date().toISOString(), then, new Date().toISOString()).lastInsertRowid);
   const target = mk({ every: 'manual' });
   const old = mk(daily, target);
