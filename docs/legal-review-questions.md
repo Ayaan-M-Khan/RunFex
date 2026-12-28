@@ -92,6 +92,24 @@ yet.
     PIPA, or need anything for messages people post on GitHub beyond GitHub's own
     policy?
 
+### Clauses to check before the policy and terms take effect
+
+- **PRIVACY.md, top:** who is responsible, a private contact and an effective date
+  are missing. Only the owner can supply them.
+- **PRIVACY.md, "Signing in with Google":** the statement on Google's Limited Use
+  rules is a promise to Google and to users.
+- **PRIVACY.md, "Children":** "It isn't directed to children under 13" is the
+  project's view of COPPA, not a ruling. Compare questions 19 and 20.
+- **PRIVACY.md, "How long it is kept":** the Cloud Runner's own clean-up runs in
+  code that isn't in this repository.
+- **PRIVACY.md as a whole:** it names no legal bases, rights or supervisory
+  authority, which GDPR would ask for if it applies (questions 15 and 16).
+- **TERMS.md, "Warranty and liability":** it only points to the MIT License. Is
+  that enough where consumer law limits such clauses?
+- **TERMS.md, "Age":** it reports other companies' limits and sets none.
+- **TERMS.md, "The MIT License comes first":** does any line below it still read
+  as a condition on using the software?
+
 ### Ownership and branding
 
 24. How far does the owner's copyright reach, given how much of the code was

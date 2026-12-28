@@ -1,7 +1,7 @@
-# RunFex usage notes and terms
+# RunFex terms and usage notes
 
-> **Draft, pending review by the owner and a lawyer.** Written on 26 December
-> 2026 for RunFex 1.35.0, updated on 27 December for Google sign-in. This isn't legal advice.
+> **Draft of 28 December 2026. Not in effect yet.** It describes the version
+> after 1.35.0 and waits for review by the owner and a lawyer.
 
 ## The MIT License comes first
 
@@ -30,7 +30,12 @@ services it works with. You don't have to accept this page to use RunFex.
 - You need your own account, plan or key for each service. Your agreement for
   that service is with the provider, not with RunFex.
 - Read the provider's terms, including limits on automated use, age and
-  business use. RunFex can't promise that a particular use is allowed.
+  business use. RunFex can't promise that a particular use is allowed. For some
+  plans the provider's text doesn't settle whether another app may start its app,
+  above all on a schedule or in a team
+  ([what we found](docs/provider-compliance.md)).
+- For automations and AI teams, an API key from the provider is the clearer
+  route where one is offered. It is usually billed by use.
 - RunFex starts the provider's own app, which you installed and signed in to.
   Sign in only with accounts you're allowed to use, and don't use RunFex to
   share or resell someone's access.
@@ -63,15 +68,19 @@ in RunFex come from what tools report and can be late or missing. Budgets, limit
 and ceilings can warn you, ask first, pause automations or skip an AI team's later
 steps; **they aren't spending caps**. A limit is checked before a task starts and
 between an AI team's steps, so work under way can pass it, and it can't count
-what an AI doesn't report.
-Set hard limits with the provider. Your bill is what the provider says it is.
+what an AI doesn't report. Set hard limits with the provider. Your bill is what the provider says it is.
 
 ## Automated runs
 
 Automations run on their schedule while RunFex is open, without asking each
-time. A check command you set runs your project's code, including code an AI just
-wrote. Look over prompts, folders and commands before turning them on, and
-review what they did.
+time. That includes the time it sits in the system tray while you are away. A run
+can send data to a provider, use up a plan or cost money, and change files in the
+folder you gave it. A check command you set runs your project's code, including
+code an AI just wrote.
+
+Look over prompts, folders and commands before turning an automation on, and
+review what it did. **Review before applying** keeps its changes in a separate
+copy until you accept them. **Pause all** stops scheduled runs.
 
 ## File changes and undo
 
@@ -83,17 +92,18 @@ changes older than 30 days.
 ## Backups and cloud sync
 
 Keep your own backups and check that they restore. Backups and recovery points in
-RunFex's own folder don't help if that disk fails or is lost. A backup file isn't encrypted
-and leaves out keys. Cloud sync depends on your own Google account, project and
-Cloud Runner. You're responsible for its settings, any Google charges and the
-passphrase.
+RunFex's own folder don't help if that disk fails or is lost. A backup file isn't
+encrypted and leaves out keys. Cloud sync depends on your own Google account,
+project and Cloud Runner. You're responsible for its settings, any Google charges
+and the passphrase.
 
 ## Availability and other companies' changes
 
 RunFex is a volunteer open-source project. It doesn't promise support, fixes,
-updates or that a feature will stay. Providers can change or end their apps,
-models, prices, limits and terms at any time, and that can break a connection
-without notice.
+updates or that a feature will stay. Your data is on your computer, so support
+can't look at it, reset your password or delete it for you. Providers can change
+or end their apps, models, prices, limits and terms at any time, and that can
+break a connection without notice.
 
 ## Warranty and liability
 
@@ -101,6 +111,12 @@ The MIT License provides the software "as is", without warranty, and limits the
 authors' liability. Read its text for the exact wording. Some laws don't allow
 certain warranties or liability to be excluded, and nothing here says they do.
 Rights you have under those laws stay yours.
+
+## Age
+
+Some providers ask that you are 18 or over, others that you are 13 or over with a
+parent's permission. Those limits are the provider's, for its service. The MIT
+License has no age condition.
 
 ## Stopping and deleting
 
@@ -110,14 +126,14 @@ You can stop using RunFex at any time. Before you uninstall:
 2. If you use the Cloud Runner, delete its copies and turn off usage stats.
 3. Use Privacy & data → Delete everything, then uninstall. It also deletes the
    backups, recovery points and separate copies in RunFex's folder, with changes
-   you haven't accepted, but not files you saved
-   elsewhere.
+   you haven't accepted, but not files you saved elsewhere.
 4. Delete `%APPDATA%\RunFex` to remove what is left.
 5. Revoke keys, sign out of the AI apps if you no longer want them, and remove
    RunFex from your [Google Account](https://myaccount.google.com/connections) if
    you signed in with it.
 
-Copies you already received stay under the MIT License.
+Copies you already received stay under the MIT License. If you can't sign in, see
+[getting back in](docs/account-recovery.md).
 
 ## Changes and questions
 
