@@ -116,7 +116,6 @@ Electron and Chromium include many more projects. Their notices are in `LICENSES
 | NSIS | 3.0.4.1 | Zlib | https://github.com/NSIS-Dev/nsis |
 | StdUtils plug-in for NSIS | 1.14 | LGPL-2.1-or-later | https://github.com/lordmulder/stdutils |
 | UAC plug-in for NSIS | 0.2.4c | Zlib | https://nsis.sourceforge.io/UAC_plug-in |
-| WinShell plug-in for NSIS | 20121005 | LicenseRef-WinShell-Freeware | https://nsis.sourceforge.io/WinShell_plug-in |
 
 # Notices and licence texts
 
@@ -3950,19 +3949,4 @@ Permission is granted to anyone to use this software for any purpose, including 
 2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
-```
-
-## WinShell plug-in for NSIS 20121005
-
-Licence: LicenseRef-WinShell-Freeware
-
-Used by the installer and uninstaller, unchanged. Its author calls it freeware and gives no licence text.
-
-About this file:
-
-```text
-This note was put together for RunFex. It is not a licence.
-
-WinShell is a plug-in for NSIS by Anders, version 20121005. Its page on the NSIS wiki lists its licence as "Freeware" and gives no licence text. No copyright line was found in the file or on the page.
-https://nsis.sourceforge.io/WinShell_plug-in (read 26 December 2026)
 ```

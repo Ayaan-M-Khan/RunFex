@@ -9,7 +9,6 @@
       "LGPL-2.1-or-later": 2,
       "LGPL-2.1-or-later AND BSD-3-Clause": 1,
       "LicenseRef-Microsoft-Proprietary": 1,
-      "LicenseRef-WinShell-Freeware": 1,
       "MIT": 74,
       "OFL-1.1": 2,
       "Unlicense": 1,
@@ -242,38 +241,6 @@
         "source": "https://nsis.sourceforge.io/UAC_plug-in",
         "reason": "The page lists the licence as zlib. The version is taken from the page and the 0x00020400 header value in electron-builder's UAC.nsh; the DLL itself carries no version or copyright details.",
         "date": "2026-12-26"
-      }
-    },
-    {
-      "id": "installer:winshell@20121005",
-      "name": "WinShell plug-in for NSIS",
-      "version": "20121005",
-      "kind": "installer",
-      "path": null,
-      "files": [
-        "WinShell.dll",
-        "Uninstall Meridian.exe"
-      ],
-      "repository": "https://nsis.sourceforge.io/WinShell_plug-in",
-      "author": "Anders (NSIS wiki name)",
-      "license": "LicenseRef-WinShell-Freeware",
-      "license_location": [],
-      "copyright": [],
-      "attribution": "Not known. Needs a person to decide.",
-      "notice_file": null,
-      "distributed": true,
-      "stays_installed": true,
-      "modified": false,
-      "source_disclosure": false,
-      "redistribution_permitted": null,
-      "commercial_use_permitted": null,
-      "unresolved": true,
-      "vendored": [],
-      "checked": {
-        "source": "https://nsis.sourceforge.io/WinShell_plug-in",
-        "reason": "The page says only 'Freeware'. The wiki's own content is under zlib/libpng 'unless otherwise noted', and here something else is noted. The version is taken from the page, not from the DLL.",
-        "date": "2026-12-26",
-        "open_question": "Whether 'Freeware' with no text gives permission to pass the file on inside an installer."
       }
     },
     {

@@ -90,7 +90,7 @@ The installer and uninstaller are NSIS 3.0.4.1. Both use Deflate, so the zlib li
 | `StdUtils.dll` 1.14 | LoRd_MuldeR | LGPL-2.1-or-later | Inside the uninstaller |
 | `nsis7z.dll` 19.00 | Nsis7z, based on 7-Zip | LGPL-2.1-or-later, part BSD-3-Clause | No |
 | `UAC.dll` 0.2.4c | Anders, NSIS wiki | Zlib, stated on its page | Inside the uninstaller |
-| `WinShell.dll` 20121005 | Anders, NSIS wiki | "Freeware", no text | Inside the uninstaller |
+| `WinShell.dll` 20121005, up to 1.35.0 | Anders, NSIS wiki | "Freeware", no text | Inside the uninstaller |
 | `elevate.exe` | Johannes Passing | MIT, stated on his page | In `resources` |
 
 **StdUtils.** The DLL is byte for byte the Unicode build in the author's [1.14 release](https://github.com/lordmulder/stdutils/releases/tag/1.14), which holds the matching source. The installer unpacks it to a temporary folder and calls it as a separate file. The author's `LGPL_CLARIFICATION.txt` says such an installer is a "work that uses the Library" and may have any licence, while the DLL stays under LGPL 2.1.

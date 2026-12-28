@@ -78,7 +78,7 @@ From [licensing-audit.md](licensing-audit.md): the parts that ship are MIT (72),
 | Inter and Newsreader (Open Font License) | Fine | Fonts stay under their own licence |
 | FFmpeg, StdUtils, Nsis7z (LGPL) | Fine as separate files, with their duties | Compatible |
 | `d3dcompiler_47.dll` (Microsoft) | Follow Microsoft's terms | **Open question**: is it a system library or a separate program? If not, you would need to add a written exception |
-| `WinShell.dll` ("freeware", no licence text) | Already an open question | A bigger one |
+| `WinShell.dll` ("freeware", no licence text), up to 1.35.0 | Already an open question | A bigger one |
 | Claude Code, Codex and other apps RunFex starts | Not included in RunFex, so not affected | Not included. Separate programs |
 
 The licence never changes the providers' terms. MIT gives nobody rights to Claude Code, Codex, Gemini or any account.

@@ -64,6 +64,7 @@
       "repo": "RunFex"
     },
     "appId": "com.aicommandcenter.desktop",
+    "beforePack": "./scripts/installer-parts.mjs",
     "productName": "RunFex",
     "directories": {
       "output": "dist",

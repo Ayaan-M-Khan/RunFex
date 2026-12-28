@@ -249,10 +249,11 @@ test('the source record for the installer names the same files as the licence in
   const at = (f) => JSON.parse(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
   const { releases, components } = at('licenses/release-sources.json');
   const checked = at('scripts/licenses/overrides.json').components;
-  for (const [file, id] of [['StdUtils.dll', 'installer:stdutils'], ['nsis7z.dll', 'installer:nsis7z'], ['WinShell.dll', 'installer:winshell']]) {
+  for (const [file, id] of [['StdUtils.dll', 'installer:stdutils'], ['nsis7z.dll', 'installer:nsis7z']]) {
     assert.equal(components[file].sha256, checked.find((c) => c.id === id).sha256, file);
     assert.equal(components[file].license, checked.find((c) => c.id === id).license, file);
   }
+  assert.ok(!checked.some((c) => /winshell/i.test(c.id)), 'published installers hold WinShell, new ones don’t');
   for (const r of releases) {
     assert.match(r.sha256, /^[0-9a-f]{64}$/);
     for (const c of r.components) assert.ok(components[c], `${r.version}: ${c}`);

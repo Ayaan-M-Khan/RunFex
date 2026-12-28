@@ -105,7 +105,7 @@
         "status": "not-required",
         "url": "https://nsis.sourceforge.io/mediawiki/images/5/54/WinShell.zip",
         "sha256": "34e111f8aacf64c540d848fd06b9d6f3e2c10cb825ec9329a01d1141973e749b",
-        "note": "The author's download holds two DLLs and nothing else: no licence, no readme and no source. The page says \"Freeware\" and gives no terms for passing the file on."
+        "note": "The author's download holds two DLLs and nothing else: no licence, no readme and no source. The page says \"Freeware\" and gives no terms for passing the file on. Installers built after 1.35.0 do not hold it: build/installer.nsh does its job."
       }
     },
     "ffmpeg.dll@45.8.2": {
