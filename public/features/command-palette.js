@@ -5,6 +5,7 @@ import { ICON } from '../core/icons.js';
 import { logo } from '../core/logos.js';
 import { PAGES } from '../core/pages.js';
 import { writeStore } from '../core/store.js';
+import { teamReady } from './billing.js';
 import { toolStatus } from './parts.js';
 import { SETTINGS_JUMPS } from './settings-page.js';
 import { markTerms, taskStatus } from './tasks.js';
@@ -63,7 +64,7 @@ export function createCommandPalette({
       }, { icon: ICON.plus });
       cmd('New assistant task', () => openNewTask(), { icon: ICON.spark });
       cmd('New AI team task', () => openTeamTask(), { icon: ICON.team });
-      if (d.engines.filter((x) => x.ready).length > 1) cmd('Ask all your AIs the same thing', () => {
+      if (teamReady(d.engines).length > 1) cmd('Ask all your AIs the same thing', () => {
         S.heroMode = 'compare';
         writeStore('acc-hero-mode', S.heroMode);
         if (S.page === 'dashboard') renderPage();

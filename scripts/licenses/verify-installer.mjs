@@ -18,7 +18,7 @@ export function checkFiles(files, record, electron) {
   const failures = [];
   const expected = new Map(Object.entries(record.other_files).map(([file, f]) => [file, f.sha256]));
   for (const c of Object.values(record.components)) if (!c.electron && !c.not_after) expected.set(c.file, c.sha256);
-  const ffmpeg = record.components[`ffmpeg.dll@${electron}`];
+  const ffmpeg = Object.values(record.components).find((c) => c.file === 'ffmpeg.dll' && c.electron === electron && !c.not_after);
   if (ffmpeg) expected.set('ffmpeg.dll', ffmpeg.sha256);
   else failures.push(`Nobody has recorded the source of ffmpeg.dll for Electron ${electron}. See docs/installer-sources.md, "For each release".`);
   for (const { where, file, sha256: found } of files) {
@@ -26,8 +26,8 @@ export function checkFiles(files, record, electron) {
     if (where === 'app' && ELECTRON.has(name)) continue;
     if (where === 'installer' && /^Uninstall .*\.exe$/.test(name)) continue;
     if (name === 'ffmpeg.dll' && !ffmpeg) continue;
-    const old = Object.values(record.components).find((c) => c.file === name && c.not_after);
-    if (old) failures.push(`The ${where} holds ${file}, which may not be in versions after ${old.not_after}.`);
+    const old = Object.values(record.components).find((c) => c.file === name && c.not_after && (c.sha256 === found || !expected.has(name)));
+    if (old) failures.push(`The ${where} holds ${file} (${old.name}), which may not be in versions after ${old.not_after}.`);
     else if (!expected.has(name)) failures.push(`The ${where} holds ${file}, and nobody has recorded its licence.`);
     else if (expected.get(name) !== found) failures.push(`${file} in the ${where} is not the file that was reviewed (SHA-256 ${found}).`);
   }

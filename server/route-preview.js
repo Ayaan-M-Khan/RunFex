@@ -63,8 +63,8 @@ export function previewRoute(text, { engine: picked = null, folder = null, isola
     access: !dir ? 'none' : isolation === 'read' ? 'read' : git ? 'git' : 'edit',
     isolation,
     folder: dir,
-    // Only the Claude API engine is paid per request here. What a signed-in app's own account charges isn't known.
-    paid: chosen?.kind === 'api',
+    // The Claude API, or an app signed in with an API key or cloud account.
+    paid: Boolean(chosen?.per_use),
     // What this project's settings decided here (profiles.js), and why its preferred AI was passed over, if it was.
     project: project ? {
       folder: project.folder, engine: byProject, way: wanted === undefined && Boolean(project.way), model: chosen ? projectModel(chosen.id, dir) : null,

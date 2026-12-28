@@ -21,6 +21,7 @@
 .send-dialog::backdrop { background: rgba(10, 10, 12, 0.36); }
 .send-dialog h2 { margin: 0 0 10px; font: 500 20px/1.3 var(--serif); letter-spacing: -0.005em; }
 .send-dialog p { margin: 0 0 10px; }
+.send-dialog .check { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; }
 .send-dialog ul { margin: 0 0 10px; padding-left: 18px; }
 .send-dialog b { font-weight: 600; }
 .send-dialog .form-actions { margin-top: 16px; }

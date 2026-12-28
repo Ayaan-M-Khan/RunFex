@@ -20,6 +20,7 @@ import { createAssistant } from './features/assistant.js';
 import { createAutomationsPage } from './features/automations-page.js';
 import { blanksNote, syncScheduleFields } from './features/automations.js';
 import { createBackups } from './features/backups.js';
+import { createBilling } from './features/billing.js';
 import { createBudgets } from './features/budgets.js';
 import { createChanges } from './features/changes.js';
 import { createCharts } from './features/charts.js';
@@ -98,7 +99,7 @@ function routeFromHash() {
   const h = location.hash.slice(1);
   const m = h.match(/^tool-(\d+)$/);
   if (m) return { page: 'tool', toolId: Number(m[1]) };
-  return { page: PAGES[h] && h !== 'tool' ? h : 'dashboard', toolId: null };
+  return { page: Object.hasOwn(PAGES, h) && h !== 'tool' ? h : 'dashboard', toolId: null };
 }
 
 // ── Asking the server ──────────────────────────────────────────────────────
@@ -124,9 +125,19 @@ async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30
     return await changing(() => read(body));
   } catch (err) {
     // A run that would pass a limit you set: you're asked, and a yes sends it once more (features/budgets.js).
-    if (!err.overBudget || body?.over_budget) throw err;
-    if (await budgets.confirm(err.overBudget)) return changing(() => read({ ...body, over_budget: true }));
-    throw new Error('It wasn’t started.');
+    // An AI billed per use is asked about the same way (features/billing.js), so one request can take both questions.
+    for (let failed = err, sent = body; ;) {
+      const [asked, yes] = failed.overBudget && !sent?.over_budget ? [() => budgets.confirm(failed.overBudget), { over_budget: true }]
+        : failed.billing && !sent?.billing_ok ? [() => billed.confirm(failed.billing), { billing_ok: true }] : [];
+      if (!asked) throw failed;
+      if (!(await asked())) throw new Error('It wasn’t started.');
+      sent = { ...sent, ...yes };
+      try {
+        return await changing(() => read(sent));
+      } catch (again) {
+        failed = again;
+      }
+    }
   }
 }
 
@@ -153,7 +164,7 @@ async function request(path, { method = 'GET', body, timeout = 30_000, etag = nu
     throw new Error(json.error || 'Sign in to continue.');
   }
   if (!res.ok && !(etag && res.status === 304)) {
-    throw Object.assign(new Error(json.error || `Request failed (${res.status}).`), { status: res.status, overBudget: res.status === 409 ? json.over_budget : undefined });
+    throw Object.assign(new Error(json.error || `Request failed (${res.status}).`), { status: res.status, overBudget: res.status === 409 ? json.over_budget : undefined, billing: res.status === 409 ? json.billing : undefined });
   }
   return { res, json };
 }
@@ -538,7 +549,7 @@ async function onChange(e) {
   }
   if (el.dataset.remind && el.value) return ACTIONS['task-remind']({ dataset: { id: el.dataset.remind, when: el.value } });
   if (act === 'toggle-demo') return toggleDemo();
-  if (signIn.change(el) || sending.change(el) || budgets.change(el) || teams.change(el) || home.change(el)) return;
+  if (signIn.change(el) || sending.change(el) || budgets.change(el) || billed.change(el) || teams.change(el) || home.change(el)) return;
   if (act === 'cloud-stats') return changeCloudStats(el);
   if (act === 'ratings-filter-engine' || act === 'ratings-filter-kind') return filterRatings(el, act);
   if (act === 'chat-files') {
@@ -607,6 +618,8 @@ const sending = createDisclosure({ S, ICON, esc, api, toast, load, openPanel, cl
 const teams = createTeam({ S, ICON, esc, api, toast, load, fmtNum, renderPage: () => renderPage() });
 // Limits on what your AIs use (features/budgets.js).
 const budgets = createBudgets({ S, ICON, esc, api, toast, load, openPanel, closeModal, ask: sending.ask, bar, barCls });
+// The question before an AI billed per use, and its card in Settings (features/billing.js).
+const billed = createBilling({ S, ICON, esc, api, toast, ask: sending.ask });
 // The window around the pages: Back and Forward, what you viewed last, panel widths, copying (features/shell.js).
 const shell = createShell({ S, esc, ICON, toast, readStore, writeStore, openTask, openProject });
 // Alerts (features/alerts.js).
@@ -676,7 +689,7 @@ const privacyPage = createPrivacyPage({ S, api, load, renderPage, openPanel, clo
 const { changePrivacy } = privacyPage;
 // Settings (features/settings-page.js).
 const settingsPage = createSettingsPage({
-  S, api, load, renderPage, openPanel, closeModal, afterRestore, budgets, cloudSyncCard, lineupStrip, loadCloudSync,
+  S, api, load, renderPage, openPanel, closeModal, afterRestore, billed, budgets, cloudSyncCard, lineupStrip, loadCloudSync,
   loadLocal, localBackups, sending, standing, teams, updates,
 });
 const { changeSetting, chooseRestore, jumpToSetting } = settingsPage;
@@ -698,7 +711,7 @@ const taskPanel = createTaskPanel({
 });
 const { openTaskFile, refreshOpenTask } = taskPanel;
 // The assistant’s chat, on its page and in the side panel (features/assistant.js).
-const assistant = createAssistant({ S, api, load, renderPage, openPanel, closeModal, CHAT, sending, shell, writes });
+const assistant = createAssistant({ S, api, load, renderPage, openPanel, closeModal, CHAT, billed, sending, shell, writes });
 const {
   chatOnScreen, dockShown, openConversation, openThread, pickEngine, renderChat, renderDock, sendChat, toggleDock,
 } = assistant;

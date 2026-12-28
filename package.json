@@ -66,6 +66,7 @@
     },
     "appId": "com.aicommandcenter.desktop",
     "beforePack": "./scripts/installer-parts.mjs",
+    "downloadAlternateFFmpeg": true,
     "productName": "RunFex",
     "directories": {
       "output": "dist",

@@ -4,6 +4,7 @@ import { esc, fmtNum, fmtUsd, or, plural, rel, reportingCost, when } from '../co
 import { ICON } from '../core/icons.js';
 import { engineById, engineLogo, logo } from '../core/logos.js';
 import { writeStore } from '../core/store.js';
+import { teamReady } from './billing.js';
 import { suggestions } from './assistant.js';
 import {
   accountLine, bar, barCls, dailyTotal, emptyBlock, KIND_LABEL, limitMeters, pill, SEVERITY_ICON, tile, toolStatus,
@@ -49,7 +50,7 @@ export function createOverview({ S, renderPage, home, lineupStrip, loadLocal, se
     const e = d.engine;
     const team = S.heroMode === 'team';
     const all = S.heroMode === 'compare';
-    const ready = d.engines.filter((x) => x.ready);
+    const ready = teamReady(d.engines);
     const smart = d.engine_choice === 'auto' && ready.length > 1;
     const toggle = `<div class="mode-switch" role="group" aria-label="How to run it">
       <button type="button" class="mode-btn" data-action="hero-mode" data-mode="ask" aria-pressed="${!team && !all}">${ICON.chat}${smart ? 'Ask' : `Ask ${esc(e.label)}`}</button>

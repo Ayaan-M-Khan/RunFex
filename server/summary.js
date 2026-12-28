@@ -4,6 +4,7 @@ import { claudeClient, claudeErrorMessage, recordUsage, MODEL, CLAUDE_KEY_AAD as
 import { currentEngine } from './engine-list.js';
 import { runCliEngine } from './engines.js';
 import { mayAct, visibleTo } from './disclosure.js';
+import { checkBilling, summaryMayBill } from './provider-rules.js';
 import { stoppedByYou } from './sending.js';
 import { nowIso } from './util.js';
 
@@ -63,12 +64,13 @@ const SYSTEM = `You write the daily status summary at the top of a dashboard tha
 Write 3 to 5 plain sentences, no lists, no headings, no greeting. Cover what is running, what finished or failed today, what is scheduled next, and any connection problems, budgets near their limit, or spending worth knowing about.
 Use only the facts in the JSON. A null value means the data is not available: say so briefly when it matters, and never estimate it. Spending figures may lag by up to a day for API providers; mention this only if spending is the main point.`;
 
-async function aiSummary(facts, engine) {
+async function aiSummary(facts, engine, uses) {
   if (engine.kind === 'cli') {
     const out = await runCliEngine(engine.id, {
       system: `${SYSTEM}\nReply with the summary text only.`,
       prompt: `Current state:\n${JSON.stringify(facts)}`,
       timeoutMs: 3 * 60_000,
+      uses,
     });
     const text = out.text.trim();
     if (!text) throw new Error(`${engine.label} returned an empty summary.`);
@@ -92,23 +94,32 @@ async function aiSummary(facts, engine) {
 
 /**
  * The AI that writes the summary, or null to build it from rules (switched off in Settings, local-only
- * mode, before you've seen what's sent, or nothing ready).
+ * mode, before you've seen what's sent, or nothing ready). One that's written by itself is unattended work: only an AI
+ * whose sign-in covers that writes it, and one billed per use only if you allowed that (provider-rules.js).
  */
-const summaryEngine = () => (getSettings().summary_mode === 'rules' || !mayAct() ? null : currentEngine());
+const summaryEngine = (byYou = false) => (getSettings().summary_mode === 'rules' || !mayAct() ? null
+  : currentEngine(byYou ? {} : { uses: ['scheduled'], billed: summaryMayBill() }));
 
 let refreshing = null;
 
-/** Rebuilds the summary: written by the assistant's AI when one is ready, otherwise from fixed rules. */
-export function refreshSummary() {
+/**
+ * Rebuilds the summary: written by the assistant's AI when one is ready, otherwise from fixed rules. `byYou`: you pressed
+ * the button; `billingAgreed`: and said yes to an AI billed per use. Throws BillingError when you haven't been asked.
+ */
+export function refreshSummary({ byYou = false, billingAgreed = false } = {}) {
+  if (byYou) {
+    const e = summaryEngine(true);
+    if (e) checkBilling({ agreed: billingAgreed, engines: [e.id] });
+  }
   refreshing ??= (async () => {
     const state = buildState();
     const facts = buildFacts(state);
-    const engine = summaryEngine();
+    const engine = summaryEngine(byYou);
     let result;
     if (engine && facts.tools.length) {
       setRaw('summary_ai_attempt', { at: nowIso(), engine: engine.id });
       try {
-        result = { text: await aiSummary(buildFacts(visibleTo(engine.id, state)), engine), source: 'ai', by: engine.label, generated_at: nowIso() };
+        result = { text: await aiSummary(buildFacts(visibleTo(engine.id, state)), engine, byYou ? [] : ['scheduled']), source: 'ai', by: engine.label, generated_at: nowIso() };
       } catch (err) {
         result = { text: ruleSummary(facts), source: 'rules', generated_at: nowIso(), ...(stoppedByYou(err.message) ? {} : { error: `AI summary unavailable: ${claudeErrorMessage(err)}` }) };
       }
@@ -141,7 +152,8 @@ export async function maybeRefreshSummary() {
     await refreshSummary();
     return;
   }
-  if (cached?.source === 'ai' && engine) return;
+  // One you asked for stays for as long as one written by itself would.
+  if (cached?.source === 'ai' && (engine || (summaryEngine(true) && Date.now() - Date.parse(cached.generated_at) < intervalMs))) return;
   const text = ruleSummary(buildFacts(buildState()));
   setRaw('summary_cache', { text, source: 'rules', generated_at: nowIso(), ...(engine && cached?.error ? { error: cached.error } : {}) });
 }

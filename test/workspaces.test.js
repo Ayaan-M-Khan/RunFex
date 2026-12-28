@@ -25,6 +25,7 @@ fs.copyFileSync(path.join(tmp, 'gitconfig'), path.join(tmp, '.gitconfig'));
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-worker.mjs', import.meta.url));
 const { db } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { claudeCode } = await import('../server/adapters/local.js');
 const { syncIntegration } = await import('../server/sync.js');
 const { buildState } = await import('../server/state.js');

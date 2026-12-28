@@ -10,6 +10,7 @@ process.env.ACC_DB_PATH = ':memory:';
 process.env.ACC_MASTER_KEY = crypto.randomBytes(32).toString('hex');
 
 const { db } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { encrypt, decrypt } = await import('../server/crypto.js');
 const { hashPassword, verifyPassword } = await import('../server/auth.js');
 const anthropic = await import('../server/adapters/anthropic.js');

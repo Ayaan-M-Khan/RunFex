@@ -11,15 +11,19 @@ pull requests and on pushes to `main`.
 
 1. Run `npm ci`, `npm test` and `npm run dist -- --publish never`. Verify the
    installer name, blockmap and the installer digest in `latest.yml`. The
-   installer and metadata are available in the workflow artifact.
+   workflow keeps a report with the file hashes, not the installer itself: see
+   [build artifacts](build-artifacts.md).
 2. Install the candidate at the default per-user location. Check the product
    metadata and confirm that the Start menu and desktop shortcuts both open
    the first-run account setup.
-3. Upgrade [Meridian v1.33.0](https://github.com/Ayaan-M-Khan/RunFex/releases/tag/v1.33.0)
-   at the default and a custom legacy location. Seed a sign-in session, a
+3. Upgrade Meridian 1.33.0, [built from its tag](#the-older-versions), at the default and a custom legacy location. Seed a sign-in session, a
    setting and a saved conversation. Confirm the installer relaunches RunFex,
    the whole profile moves from `%APPDATA%\Meridian` to `%APPDATA%\RunFex`, and each RunFex shortcut opens the
-   same signed-in installation.
+   same signed-in installation. A copy of the old Start menu shortcut in the
+   folder where Windows keeps taskbar pins must still open RunFex and carry its
+   app ID. Then uninstall, and check that the program, its registration and its
+   shortcuts are gone and every data file is unchanged. Steps 4 and 7 end the
+   same way.
 4. In the `upgrade-interrupted` scenario, start the update the way the app
    does, with the old version still running, and stop that installer part-way.
    Confirm the profile database and browser session data are still together
@@ -41,8 +45,8 @@ pull requests and on pushes to `main`.
    installed and started and that the moved profile is untouched. Full checks
    resume once a release with the move is published.
 
-7. The `runfex-upgrade` scenario installs the published RunFex v1.34.0 build
-   and starts it in the tray before running the candidate installer. It checks
+7. The `runfex-upgrade` scenario installs RunFex 1.35.0, built from
+   its tag, and starts it in the tray before running the candidate installer. It checks
    automatic relaunch and confirms the existing install location, sign-in,
    setting, conversation, and shortcuts carry over.
 
@@ -52,6 +56,29 @@ pull requests and on pushes to `main`.
    must be gone and every data file unchanged. It then installs the candidate
    there again and runs the step 3 sign-in, setting, conversation and shortcut
    checks.
+
+### The older versions
+
+The upgrade checks don't download published installers, which hold a file without
+a licence ([installer sources](installer-sources.md)) and may be withdrawn one
+day. `scripts/older-version.mjs` builds the version from its exact commit, with
+the same Electron and electron-builder, and replaces only the WinShell calls in
+the installer script. The result stays on GitHub's runners.
+
+On 28 December 2026 the 1.35.0 made this way was compared with the published one:
+all 4,662 other files, inside the app and the installer, were identical. Only
+`WinShell.dll` was gone, and the uninstaller differed because it no longer holds
+it. For Meridian 1.33.0, 4,420 other files were compared: 50 of RunFex's own files
+differ only in their line endings, and `Meridian.exe` and `app-update.yml`, which
+are made in each build, differ too.
+
+What this no longer covers: the old uninstaller running WinShell itself during an
+upgrade. The published installers passed these same upgrade checks on that day
+(`main` at e61ab8b), before the change.
+
+`verify-published-update.mjs` and `public-update` still download the **latest**
+release, whichever it is, because they check what users get. They need one
+published release with an installer, and no older one.
 
 ## Interactive check
 
