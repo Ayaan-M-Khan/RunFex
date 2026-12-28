@@ -9,6 +9,8 @@ A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0, with the
 - The logo didn't closely resemble any of 7,303 pictures of known brands and symbols it was compared with.
 - Product names are used to identify services, with initials instead of logos. A few places needed correcting, mostly around Google's "G"; that is done.
 
+**Second look, 28 December 2026.** Still nothing else called RunFex. New evidence is [below](#new-evidence-on-28-december-2026): **runx** is now taken on npm, PyPI and crates.io, and the live RUNX application belongs to Sunrun. The official registers still couldn't be searched, so this isn't clearance.
+
 ## How names are compared
 
 The US Patent and Trademark Office [says](https://www.uspto.gov/trademarks/search/likelihood-confusion) marks don't need to be identical to conflict. They can be close in sound, look, meaning or overall impression. The goods or services must also be related. Earlier applications count, not only registrations. In many countries, use without registration can create rights too.
@@ -61,6 +63,22 @@ A mark that is dead on the register may still be in use.
 | Domains | `runfex.com`, `.ai`, `.app`, `.dev`, `.io`: no site seen in search | **Registration not checked** |
 
 A free package name says nothing about trademark rights.
+
+### New evidence on 28 December 2026
+
+| What | Result | Source |
+| --- | --- | --- |
+| "RunFex" on the web | Only this repository and its releases | Web search |
+| GitHub repositories called `runfex` | One, this one | GitHub search |
+| `runfex`, `run-fex`, `runfx`, `runflex` | Not taken on npm, PyPI or crates.io | The three registries |
+| `runx` | **Taken on all three.** runx.ai is an active AI agent product with a changelog and a skills registry | The registries and runx.ai |
+| `runfox` | Taken on PyPI, free on npm and crates.io | The registries |
+| RUNX, US application 98105250 | **Pending, owned by Sunrun Inc.** Filed 27 July 2023 on intent to use. Fifth extension granted 27 September 2026. Solar goods and services in classes 7, 9, 11, 35 to 37 and 39 to 42, including online software for designing solar systems | [Trademarkia](https://www.trademarkia.com/runx-98105250), a copy |
+| Track My Run & Heart Rate-RunX | An iPhone running app | App Store, in search results |
+
+**Reading.** The closest risk is still runx.ai: a similar sound in the same field. No registration for it was found, but use alone can create rights, and the registers weren't read. Sunrun's RUNX is in other fields, though it does list software. A lawyer should look at both before RunFex is promoted, sold or registered as a name.
+
+**Logos and icons since the first review.** The sign-in screens and the website (not published) use RunFex's own mark. Google's "G" appears only on "Continue with Google" buttons. No other provider logo was added.
 
 ### What could not be checked
 

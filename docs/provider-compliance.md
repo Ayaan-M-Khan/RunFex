@@ -1,6 +1,6 @@
 # AI provider terms
 
-**Last reviewed: 26 December 2026**, against RunFex 1.34.0 and the corrections listed at the end.
+**Last reviewed: 26 December 2026**, against RunFex 1.34.0 and the corrections listed at the end. The Anthropic, OpenAI, Google and Cursor pages that decide scheduled, plan and team use were [read again on 28 December](#second-look-on-28-december-2026).
 
 This is an engineering review of the providers' published terms and documentation. It is not legal advice, and it does not promise that RunFex, or your use of it, meets anyone's terms. No provider was contacted, and none has reviewed or approved RunFex. Your own agreement with each provider decides what you may do.
 
@@ -41,6 +41,29 @@ That something works is never counted as support for it.
 | Personal, Google AI Pro or Ultra account | **Unsupported** by Google since 18 June 2026 | Doesn't apply | Supported with conditions | Doesn't apply | Doesn't apply |
 
 Each chat turn through an app on your computer is a run of that app's non-interactive mode, so the rules for that mode apply to chat too. The daily summary, when an AI writes it, is an unattended run: read it as a scheduled one.
+
+## Safer ways to run each one
+
+A row marked "requires clarification" or "unsupported" above has an official route here. This is a recommendation, not a finding that the current way breaks a rule.
+
+| Provider | Least settled in RunFex | Official alternative | Works in RunFex today? |
+| --- | --- | --- | --- |
+| Anthropic | Scheduled, chained and team runs on a plan | An API key from the Console, in Claude Code or as RunFex's Claude API key. Max, Ultra and Team plans have included monthly API credits since 7 October 2026† | Yes |
+| OpenAI | Scheduled and team runs on a ChatGPT plan | Codex signed in with an API key, "the recommended default for automation".† Access tokens for schedulers exist for Enterprise workspaces† | API key: yes. Access tokens: not tested |
+| Google, Gemini CLI | Google sign-in of any kind; personal accounts are unsupported | A Gemini API key or Vertex AI | Yes |
+| Google, Antigravity | Scheduled runs and text-only chat | Gemini CLI with a Gemini API key | Yes |
+| GitHub Copilot | Nothing marked unclear | Copilot's Agent Client Protocol is the clearest permission for another app | No, RunFex uses `copilot -p` |
+| Cursor, now Grok Build | Every use of the original CLI | The new `grok -p`, documented for "scripts, bots, and CI",† with `XAI_API_KEY`; or the official `@cursor/sdk` with `CURSOR_API_KEY`† | No, it would need new work |
+| Perplexity | Nothing is connected | | |
+
+**Recommended for RunFex itself**
+
+1. Tell people, where they turn on a schedule or an AI team, when the app they chose is signed in with a plan whose terms don't settle it. Today the Automations page and the README say this in general.
+2. Consider scheduling only on API keys by default. This changes what works today, so it is the owner's choice.
+3. Add Grok Build's own CLI or SDK, and stop offering the original Cursor CLI for schedules if Cursor gives no answer.
+4. Don't add ways round a provider's sign-in, limits or automation rules.
+
+Commercial use: people using RunFex at work need an account that allows it. Selling RunFex or hosting it for others still **requires legal review** for every provider.
 
 ## What RunFex does with every app
 
@@ -233,9 +256,19 @@ The questions for each provider, and those for a lawyer, are in
 - The app and README say that some plans limit use through other apps or on a schedule, and point to API keys for automations.
 - Usage requests to Anthropic name RunFex, as its documentation asks.
 
+## Second look on 28 December 2026
+
+| Provider | What was read again | Result |
+| --- | --- | --- |
+| Anthropic | Claude Code legal page (raw text), Consumer and Commercial Terms, plan and Agent SDK article† | No change to the statuses. The article still describes how plan use is counted and says nothing on schedules. It adds the monthly API credits above |
+| OpenAI | Codex authentication†, Terms of Use† | No change. API keys are named for "programmatic Codex CLI workflows" |
+| Google | Antigravity terms†, Gemini API terms† | No change. Headless mode and third-party interfaces are allowed; schedules aren't mentioned |
+| Cursor | Terms of Service†, SpaceXSI policy and terms†, Grok Build's [headless](https://docs.grok.com/build/cli/headless-scripting.md)† and [SDK](https://docs.grok.com/build/agents-window/sdk/typescript)† pages | Cursor's own headless page now leads to Grok Build's, which doesn't mention the original CLI. Every use of it stays unclear |
+| GitHub Copilot, Perplexity | Not read again | As on 26 December |
+
 ## Sources
 
-All reviewed on 26 December 2026. "Not shown" means the page gave no date.
+All reviewed on 26 December 2026, and some again on 28 December. "Not shown" means the page gave no date.
 
 | Provider | Page | Date on the page |
 | --- | --- | --- |
