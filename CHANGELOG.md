@@ -12,13 +12,13 @@ What changed in each version of RunFex. Installers are on the [Releases page](ht
 
 ### Improvements
 
+- **A run you skipped stays skipped when you travel west.** If its time was still to come in the new time zone, the automation could run again the same day.
 - Waiting for the browser has its own screen, with **Open browser again**, **Cancel** and a clear reason when it doesn't work.
 - Signing in with Google uses a return address on this computer that exists only for that sign-in, and a maintained library checks Google's answer.
 - Unlinking or changing Google signs out the sessions it opened, and linking raises an alert.
 - **Alerts about your account stay on this computer.** No AI is shown them, and backups, cloud copies and the alerts CSV leave them out. Restoring a backup keeps the ones you have.
 - **Usage counts no longer keep folder paths.** 1.35.0 kept the path of each task's folder for limits, also after you deleted the task, and put it in backups. RunFex now keeps a scrambled ID, and replaces stored paths when you update. Backups made earlier still have them: [what to check](docs/data-flow.md#copies-made-earlier).
 - Those counts go after 62 days even when you start no new task.
-- **A run you skipped stays skipped when you travel west.** If its time was still to come in the new time zone, the automation could run again the same day.
 - Clients you added yourself, linked accounts, passwords and two-step codes keep working. RunFex keeps a recovery point before it updates the database.
 
 ## 1.35.0
