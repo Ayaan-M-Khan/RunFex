@@ -102,7 +102,7 @@ What [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt) asks for
 - Terms that let people change the library and reverse engineer to debug that change. MIT does.
 - The library's source, by one of the ways in sections 4 and 6. For a download, that is "equivalent access" to the source from the same place. RunFex currently links to the author's own release page. Attaching `StdUtils.2018-10-27.zip` to each RunFex release would follow the wording more closely. That is a decision for the owner.
 
-**Nsis7z.** The same duties apply. Its page says it follows the 7-Zip licence. The exact source for this build was not found, because the plug-in's download could not be opened during the review. No RAR code was seen in the DLL's strings, so 7-Zip's unRAR restriction does not appear to matter, but that was not proved.
+**Nsis7z.** The same duties apply. Its page says it follows the 7-Zip licence. The author's 19.00 download was opened on 28 December 2026: it holds this exact DLL and the plug-in's source, which is built inside 7-Zip 19.00's own. Its project lists no RAR code, so 7-Zip's unRAR restriction does not appear to matter. The DLL was not built again to compare.
 
 **FFmpeg.** `ffmpeg.dll` comes from Electron, unchanged, as a separate file that can be replaced. `LICENSES.chromium.html` states LGPL 2.1 or later. The same source question applies.
 

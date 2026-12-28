@@ -80,12 +80,18 @@
       "license": "LGPL-2.1-or-later AND BSD-3-Clause",
       "in_uninstaller": false,
       "sha256": "b393f05e8ff919ef071181050e1873c9a776e1a0ae8329aefff7007d0cadf592",
-      "matches": "nsis-resources-3.4.1.7z",
+      "matches": "Plugins/x86-unicode/nsis7z.dll in the author's Nsis7z_19.00.7z, and nsis-resources-3.4.1.7z",
       "source": {
-        "status": "not-found",
+        "status": "found",
         "url": "https://nsis.sourceforge.io/mediawiki/images/6/69/Nsis7z_19.00.7z",
-        "sha256": null,
-        "note": "The author's 19.00 download has not been opened (the site refuses automated downloads), so it is not known whether it holds the plug-in's source or this same DLL. The page marks only its 4.64 download as having source. The 7-Zip 19.00 library source is at https://www.7-zip.org/a/7z1900-src.7z (sha256 9ba70a5e8485cf9061b30a2a84fe741de5aeb8dd271aab8889da0e9b3bf1868e), which is not enough: the plug-in's own code and project files are separate."
+        "sha256": "6f2f3730049926f40442ee0c8b7d3e3dee7ace544d82467ff8059ea3f4201c58",
+        "inside": "Contrib/nsis7z",
+        "also_needed": {
+          "url": "https://www.7-zip.org/a/7z1900-src.7z",
+          "sha256": "9ba70a5e8485cf9061b30a2a84fe741de5aeb8dd271aab8889da0e9b3bf1868e",
+          "why": "The plug-in is built inside the 7-Zip 19.00 source: its C and CPP folders."
+        },
+        "note": "The author published the DLL and this source together, with a Visual Studio 2017 project. The author's notes name lzma1900.7z for the C and CPP folders. 7z1900-src.7z has every file the project lists except IMyUnknown.h, which no source file includes. The project lists no RAR code. It was not compiled again to compare."
       }
     },
     "WinShell.dll": {
@@ -94,12 +100,12 @@
       "license": "LicenseRef-WinShell-Freeware",
       "in_uninstaller": true,
       "sha256": "9be85b986ea66a6997dde658abe82b3147ed2a1a3dcb784bb5176f41d22815a6",
-      "matches": "nsis-resources-3.4.1.7z",
+      "matches": "Plugins/x86-unicode/WinShell.dll in the author's WinShell.zip, and nsis-resources-3.4.1.7z",
       "source": {
         "status": "not-required",
         "url": "https://nsis.sourceforge.io/mediawiki/images/5/54/WinShell.zip",
-        "sha256": null,
-        "note": "The author's 2 KB download has not been opened (the site refuses automated downloads). The page says \"Freeware\" and gives no terms for passing the file on."
+        "sha256": "34e111f8aacf64c540d848fd06b9d6f3e2c10cb825ec9329a01d1141973e749b",
+        "note": "The author's download holds two DLLs and nothing else: no licence, no readme and no source. The page says \"Freeware\" and gives no terms for passing the file on."
       }
     },
     "ffmpeg.dll@45.8.2": {

@@ -20,8 +20,8 @@ yet.
    under sections 4 and 6 of LGPL 2.1, or should the source sit beside each
    RunFex release? The same for `ffmpeg.dll`.
    ([licensing-audit.md](licensing-audit.md))
-4. **Nsis7z.** What is needed when the exact source of the shipped build was not
-   found?
+4. **Nsis7z.** Its source is in two files, the plug-in's and 7-Zip 19.00's. Is
+   offering both, beside each release, enough?
 5. **WinShell.** Does "Freeware", with no licence text, let RunFex pass on
    `WinShell.dll` in its installer?
 6. **`d3dcompiler_47.dll`.** Which Microsoft terms cover it when it arrives with

@@ -258,5 +258,5 @@ test('the source record for the installer names the same files as the licence in
     for (const c of r.components) assert.ok(components[c], `${r.version}: ${c}`);
     assert.ok(components[`ffmpeg.dll@${r.electron}`].source.patches.length, 'Electron’s changes to FFmpeg are part of its source');
   }
-  for (const c of Object.values(components)) if (c.source.status !== 'found') assert.equal(c.source.sha256, null, `${c.file}: no hash for a file nobody opened`);
+  for (const c of Object.values(components)) if (c.source.status === 'identified') assert.equal(c.source.sha256, null, `${c.file}: no hash for a source that isn’t one file`);
 });
