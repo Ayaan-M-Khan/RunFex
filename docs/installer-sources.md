@@ -23,9 +23,9 @@ The 61 releases before 1.33.4 lock the same Electron and electron-builder as 1.3
 | File | Source or terms | Still needed |
 | --- | --- | --- |
 | **StdUtils** (LGPL) | **Source found.** The author's release holds this exact DLL and its source | Put that file beside each affected download |
-| **FFmpeg** (LGPL) | **Source identified, not collected.** One Chromium commit, plus Electron's patches: 9 for 45.8.2 and 4 for 45.3.4. So the plain Chromium or FFmpeg source isn't the matching one | Download the commit, patches and build files, and put them beside each affected download |
-| **Nsis7z** (LGPL) | **Matching source not found.** 7-Zip 19.00's source is available, but not the plug-in's own code for this build | Open the author's 19.00 download. If it has no source, ask the author, or replace the plug-in before the next build |
-| **WinShell** ("Freeware") | **No written permission found.** The word alone proves neither permission nor a breach | Open the author's download for a licence, ask the author for written permission covering the installer and uninstaller, or replace it |
+| **FFmpeg** (LGPL) | **Source identified.** One Chromium commit, plus Electron's patches: 9 for 45.8.2 and 4 for 45.3.4. All were downloaded and apply cleanly, and the Windows settings there leave out FFmpeg's GPL parts. The plain Chromium or FFmpeg source isn't the matching one. The DLL wasn't built again to compare | Put the commit, patches and build files beside each affected download |
+| **Nsis7z** (LGPL) | **Matching source not found.** 7-Zip 19.00's source is available, but not the plug-in's own code for this build | Open [the author's 19.00 download](https://nsis.sourceforge.io/mediawiki/images/6/69/Nsis7z_19.00.7z) in a browser; the site refuses automated downloads. If it has no source, ask the author, or replace the plug-in before the next build |
+| **WinShell** ("Freeware") | **No written permission found.** The word alone proves neither permission nor a breach | Open [the author's download](https://nsis.sourceforge.io/mediawiki/images/5/54/WinShell.zip) the same way, look for a licence, ask the author for written permission covering the installer and uninstaller, or replace it |
 | **d3dcompiler_47.dll** (Microsoft) | Lower priority. [Microsoft's guidance](https://learn.microsoft.com/en-us/windows/win32/directx-sdk--august-2009-) lets apps carry the SDK's copy | Confirm that Electron's copy is the SDK's, and which SDK terms cover it |
 
 ## Choices for the owner

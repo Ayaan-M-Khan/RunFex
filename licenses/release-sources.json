@@ -85,7 +85,7 @@
         "status": "not-found",
         "url": "https://nsis.sourceforge.io/mediawiki/images/6/69/Nsis7z_19.00.7z",
         "sha256": null,
-        "note": "The author's 19.00 download has not been opened, so it is not known whether it holds the plug-in's source or this same DLL. The page marks only its 4.64 download as having source. The 7-Zip 19.00 library source is at https://sourceforge.net/projects/sevenzip/files/7-Zip/19.00/7z1900-src.7z, which is not enough: the plug-in's own code and project files are separate."
+        "note": "The author's 19.00 download has not been opened (the site refuses automated downloads), so it is not known whether it holds the plug-in's source or this same DLL. The page marks only its 4.64 download as having source. The 7-Zip 19.00 library source is at https://www.7-zip.org/a/7z1900-src.7z (sha256 9ba70a5e8485cf9061b30a2a84fe741de5aeb8dd271aab8889da0e9b3bf1868e), which is not enough: the plug-in's own code and project files are separate."
       }
     },
     "WinShell.dll": {
@@ -99,7 +99,7 @@
         "status": "not-required",
         "url": "https://nsis.sourceforge.io/mediawiki/images/5/54/WinShell.zip",
         "sha256": null,
-        "note": "The author's 2 KB download has not been opened. The page says \"Freeware\" and gives no terms for passing the file on."
+        "note": "The author's 2 KB download has not been opened (the site refuses automated downloads). The page says \"Freeware\" and gives no terms for passing the file on."
       }
     },
     "ffmpeg.dll@45.8.2": {
@@ -113,7 +113,7 @@
         "status": "identified",
         "url": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f",
         "sha256": null,
-        "note": "The commit is ffmpeg_revision in the DEPS file of Chromium 156.0.8078.159. Electron changes it with the patches listed. The build configuration is chromium/config/Chrome/win/x64 in that commit, with the build files of Chromium 156.0.8078.159 and Electron v45.8.2. It was not downloaded or built here.",
+        "note": "The commit is ffmpeg_revision in the DEPS file of Chromium 156.0.8078.159. Electron changes it with the patches listed. The build configuration is chromium/config/Chrome/win/x64 in that commit, with the build files of Chromium 156.0.8078.159 and Electron v45.8.2. The commit was downloaded and all the patches apply to it. Its Windows x64 config.h says \"LGPL version 2.1 or later\", with the GPL, version 3 and nonfree parts off. It was not built here to compare.",
         "patches_url": "https://github.com/electron/electron/tree/v45.8.2/patches/ffmpeg",
         "patches": [
           "link_with_loader_path.patch",
@@ -125,7 +125,9 @@
           "cherry-pick-14908894b769.patch",
           "cherry-pick-878e4c23c639.patch",
           "cherry-pick-69fcec9338cd.patch"
-        ]
+        ],
+        "git_tree": "92494155280ad804b8f3da29425fb0b32b6c27e4",
+        "git_tree_with_patches": "5fc4517b8561107cc732e6ce71a7308e534cf49f"
       }
     },
     "ffmpeg.dll@45.3.4": {
@@ -139,14 +141,16 @@
         "status": "identified",
         "url": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f",
         "sha256": null,
-        "note": "The commit is ffmpeg_revision in the DEPS file of Chromium 156.0.8078.100. Electron changes it with the patches listed. The build configuration is chromium/config/Chrome/win/x64 in that commit, with the build files of Chromium 156.0.8078.100 and Electron v45.3.4. It was not downloaded or built here.",
+        "note": "The commit is ffmpeg_revision in the DEPS file of Chromium 156.0.8078.100. Electron changes it with the patches listed. The build configuration is chromium/config/Chrome/win/x64 in that commit, with the build files of Chromium 156.0.8078.100 and Electron v45.3.4. The commit was downloaded and all the patches apply to it. Its Windows x64 config.h says \"LGPL version 2.1 or later\", with the GPL, version 3 and nonfree parts off. It was not built here to compare.",
         "patches_url": "https://github.com/electron/electron/tree/v45.3.4/patches/ffmpeg",
         "patches": [
           "link_with_loader_path.patch",
           "cherry-pick-f4bee18dadeb.patch",
           "cherry-pick-5eed87f44b0a.patch",
           "cherry-pick-fb424c4f78d1.patch"
-        ]
+        ],
+        "git_tree": "92494155280ad804b8f3da29425fb0b32b6c27e4",
+        "git_tree_with_patches": "25a8c7bb1dfbc4c48364d8f750a977a63f90e711"
       }
     }
   }
