@@ -104,7 +104,7 @@ What [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt) asks for
 
 **Nsis7z.** The same duties apply. Its page says it follows the 7-Zip licence. The author's 19.00 download was opened on 28 December 2026: it holds this exact DLL and the plug-in's source, which is built inside 7-Zip 19.00's own. Its project lists no RAR code, so 7-Zip's unRAR restriction does not appear to matter. The DLL was not built again to compare.
 
-**FFmpeg.** `ffmpeg.dll` comes from Electron, unchanged, as a separate file that can be replaced. `LICENSES.chromium.html` states LGPL 2.1 or later. The same source question applies.
+**FFmpeg.** `ffmpeg.dll` comes from Electron, unchanged, as a separate file that can be replaced. Builds after 1.35.0 use the one Electron publishes without H.264 and AAC. `LICENSES.chromium.html` states LGPL 2.1 or later. The same source question applies.
 
 ## Licences that needed a closer look
 

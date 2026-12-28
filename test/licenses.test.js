@@ -254,7 +254,9 @@ test('the source record for the installer names the same files as the licence in
     assert.equal(components[file].license, checked.find((c) => c.id === id).license, file);
   }
   assert.equal(at('licenses/release-sources.json').earlier_releases.installers.length + releases.length, 64);
-  assert.ok(components[`ffmpeg.dll@${at('package-lock.json').packages['node_modules/electron'].version}`], 'the source of this Electron’s FFmpeg is recorded');
+  const electron = at('package-lock.json').packages['node_modules/electron'].version;
+  assert.ok(Object.values(components).some((c) => c.file === 'ffmpeg.dll' && c.electron === electron && !c.not_after), 'the source of this Electron’s FFmpeg is recorded');
+  assert.equal(at('package.json').build.downloadAlternateFFmpeg, true, 'the app is packed with Electron’s FFmpeg without H.264 and AAC');
   assert.ok(!checked.some((c) => /winshell/i.test(c.id)), 'published installers hold WinShell, new ones don’t');
   for (const r of releases) {
     assert.match(r.sha256, /^[0-9a-f]{64}$/);
@@ -273,11 +275,12 @@ test('the installer check stops an unknown, changed or withdrawn file, and an El
     file('installer', '$PLUGINSDIR/StdUtils.dll', c['StdUtils.dll'].sha256), file('installer', '$PLUGINSDIR/nsis7z.dll', c['nsis7z.dll'].sha256),
     file('installer', '$PLUGINSDIR/System.dll', o['System.dll'].sha256), file('installer', '$R0/Uninstall Meridian.exe', 'x'),
     file('uninstaller', '$PLUGINSDIR/UAC.dll', o['UAC.dll'].sha256),
-    file('app', 'Meridian.exe', 'x'), file('app', 'ffmpeg.dll', c['ffmpeg.dll@45.8.2'].sha256), file('app', 'resources/elevate.exe', o['elevate.exe'].sha256),
+    file('app', 'Meridian.exe', 'x'), file('app', 'ffmpeg.dll', c['ffmpeg.dll@45.8.2+no-h264-aac'].sha256), file('app', 'resources/elevate.exe', o['elevate.exe'].sha256),
   ];
   const failed = (files, electron = '45.8.2') => checkFiles(files, record, electron).join('\n');
   assert.equal(failed(good), '');
-  assert.match(failed([...good, file('uninstaller', '$PLUGINSDIR/WinShell.dll', c['WinShell.dll'].sha256)]), /uninstaller holds .*WinShell\.dll, which may not be/);
+  assert.match(failed([...good, file('uninstaller', '$PLUGINSDIR/WinShell.dll', c['WinShell.dll'].sha256)]), /uninstaller holds .*WinShell\.dll \(.*\), which may not be/);
+  assert.match(failed(good.map((f) => (f.file === 'ffmpeg.dll' ? { ...f, sha256: c['ffmpeg.dll@45.8.2'].sha256 } : f))), /ffmpeg\.dll .*may not be in versions after 1\.35\.0/);
   assert.match(failed([...good, file('installer', '$PLUGINSDIR/New.dll', 'x')]), /nobody has recorded its licence/);
   assert.match(failed(good.map((f) => (f.file.endsWith('StdUtils.dll') ? { ...f, sha256: 'x' } : f))), /not the file that was reviewed/);
   assert.match(failed(good, '46.0.0'), /source of ffmpeg\.dll for Electron 46\.0\.0/);

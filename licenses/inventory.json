@@ -2977,9 +2977,9 @@
       "vendored": [],
       "checked": {
         "source": "https://github.com/electron/electron/releases/tag/v45.8.2",
-        "reason": "Supplied by Electron. Name, version and copyright are read from the file's own details, which call it 'Direct3D HLSL Compiler for Redistribution'. LICENSES.chromium.html does not name it.",
+        "reason": "Supplied by Electron. Name, version and copyright are read from the file's own details, which call it 'Direct3D HLSL Compiler for Redistribution'. LICENSES.chromium.html does not name it. Chromium's build copies it from Redist/D3D in the Windows SDK, and Microsoft's list of redistributable SDK files names it: https://learn.microsoft.com/en-us/legal/windows-sdk/redist",
         "date": "2026-12-26",
-        "open_question": "Which Microsoft terms let Electron and apps built on it pass on d3dcompiler_47.dll, and whether they ask anything of RunFex."
+        "open_question": "Whether RunFex takes on the Windows SDK's Distributable Code terms for d3dcompiler_47.dll, and whether a notice is enough for what they ask about end users."
       }
     },
     {
@@ -3047,9 +3047,9 @@
       "vendored": [],
       "checked": {
         "source": "https://github.com/electron/electron/releases/tag/v45.8.2",
-        "reason": "ffmpeg.dll comes with Electron and is copied unchanged as a separate, replaceable file. LICENSES.chromium.html gives FFmpeg's own statement: LGPL 2.1 or later unless GPL parts are switched on. The version shown is the Chromium version it was built with.",
+        "reason": "ffmpeg.dll is the build Electron publishes without H.264 and AAC, copied unchanged as a separate, replaceable file. LICENSES.chromium.html gives FFmpeg's own statement: LGPL 2.1 or later unless GPL parts are switched on. The version shown is the Chromium version it was built with.",
         "date": "2026-12-26",
-        "open_question": "Whether a link to Electron's and Chromium's source is enough to meet the LGPL source duty for ffmpeg.dll, and whether its video and audio decoders need patent licences."
+        "open_question": "Whether the source package beside each release meets the LGPL source duty for ffmpeg.dll."
       }
     },
     {

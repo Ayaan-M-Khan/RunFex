@@ -321,7 +321,7 @@ export async function runTool(tools, block, { engine = null } = {}) {
     return { result: { type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) }, label, ok: true };
   } catch (err) {
     const message = err instanceof ToolInputError ? err.message : `The app could not do this: ${err.message}`;
-    if (!(err instanceof ToolInputError)) console.error(`[acc] tool ${block.name}:`, err);
+    if (!(err instanceof ToolInputError)) console.error('[acc] tool %s:', block.name, err);
     return { result: { type: 'tool_result', tool_use_id: block.id, content: message, is_error: true }, label, ok: false, error: message };
   }
 }
