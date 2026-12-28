@@ -165,8 +165,8 @@ including its Limited Use requirements.
 - Your password is kept only as a hash, which can't be turned back into it.
   Recovery codes are hashed too.
 - API keys, the Cloud Runner's key, the two-step secret and the secret of a Google
-  client you add yourself are encrypted. The first 7 and last 4 characters of a key are kept readable, so you can tell keys
-  apart.
+  client you add yourself are encrypted. The first 7 and last 4 characters of a
+  key are kept readable, so you can tell keys apart.
 - A key goes only to the service it is for. RunFex doesn't show your saved keys
   to an AI or put them in a backup file.
 - You sign in to AI apps such as Claude Code or Codex in those apps. RunFex
