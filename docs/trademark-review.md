@@ -1,6 +1,6 @@
 # Name, logo and provider branding
 
-A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0, with the corrections made since marked. It is an engineering review, not legal advice and not a trademark clearance search. **Nothing here means that the name RunFex is free to use or can be registered.** The official databases could not be read (see [What could not be checked](#what-could-not-be-checked)), so conflicts may exist that this page misses.
+A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0, with the corrections made since marked. It is an engineering review, not legal advice and not a trademark clearance search. **Nothing here means that the name RunFex is free to use or can be registered.** Only a few searches of the US register were made, on 28 December, and other registers could not be read (see [What could not be checked](#what-could-not-be-checked)), so conflicts may exist that this page misses.
 
 ## In short
 
@@ -9,7 +9,7 @@ A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0, with the
 - The logo didn't closely resemble any of 7,303 pictures of known brands and symbols it was compared with.
 - Product names are used to identify services, with initials instead of logos. A few places needed correcting, mostly around Google's "G"; that is done.
 
-**Second look, 28 December 2026.** Still nothing else called RunFex. New evidence is [below](#new-evidence-on-28-december-2026): **runx** is now taken on npm, PyPI and crates.io, and the live RUNX application belongs to Sunrun. The official registers still couldn't be searched, so this isn't clearance.
+**Second look, 28 December 2026.** Still nothing else called RunFex. New evidence is [below](#new-evidence-on-28-december-2026): **runx** is now taken on npm, PyPI and crates.io, and the US register has no RUNFEX but does have a **registered RUNX for fitness software** and Sunrun's RUNX applications. Five searches of one register aren't clearance.
 
 ## How names are compared
 
@@ -73,10 +73,20 @@ A free package name says nothing about trademark rights.
 | `runfex`, `run-fex`, `runfx`, `runflex` | Not taken on npm, PyPI or crates.io | The three registries |
 | `runx` | **Taken on all three.** runx.ai is an active AI agent product with a changelog and a skills registry | The registries and runx.ai |
 | `runfox` | Taken on PyPI, free on npm and crates.io | The registries |
-| RUNX, US application 98105250 | **Pending, owned by Sunrun Inc.** Filed 27 July 2023 on intent to use. Fifth extension granted 27 September 2026. Solar goods and services in classes 7, 9, 11, 35 to 37 and 39 to 42, including online software for designing solar systems | [Trademarkia](https://www.trademarkia.com/runx-98105250), a copy |
+| RUNX, US applications 98105243 and 98105250 | **Live, owned by Sunrun Inc.** Filed 27 July 2023 on intent to use. For the second, a fifth extension was granted on 27 September 2026. Solar goods and services in classes 7, 9, 11, 35 to 37 and 39 to 42, including online software for designing solar systems | US register; extension from [Trademarkia](https://www.trademarkia.com/runx-98105250), a copy |
 | Track My Run & Heart Rate-RunX | An iPhone running app | App Store, in search results |
 
-**Reading.** The closest risk is still runx.ai: a similar sound in the same field. No registration for it was found, but use alone can create rights, and the registers weren't read. Sunrun's RUNX is in other fields, though it does list software. A lawyer should look at both before RunFex is promoted, sold or registered as a name.
+**US register.** Searched on 28 December 2026 at [tmsearch.uspto.gov](https://tmsearch.uspto.gov/):
+
+| Search | Results |
+| --- | --- |
+| `CM:runfex` | None, live or dead |
+| `CM:"run fex" OR CM:"run flex" OR CM:"run fx"` | Two: RUNFLEX 98564426, live, treadmills (registration 8255323), and RUNFLEX 85368906, dead, class 25 |
+| `CM:run*f*x* AND LD:true AND (IC:009 OR IC:042)` | None |
+| `CM:runx` | Seven. **RUNX 86980297 is live: registration 5070256, 25 October 2016, Thomas C. Chuang**, software for tracking and planning fitness and training (class 9) and training services (class 41). Sunrun's two are live. RUNX 90720962 and 86512477, K-RUNX and RUNX1 RESEARCH PROGRAM are dead |
+| `CM:*fex* AND LD:true AND (IC:009 OR IC:042)` | 106, and the first 100 were looked through by name. None is close to RunFex as a whole. FEX (registration 3593231, Baumer, measuring instruments and computer hardware) and FEX DIGITAL (application 50216091, insurance software) use "fex" alone |
+
+**Reading.** The closest risk is still runx.ai: a similar sound in the same field. No US filing in its owner's name turned up under RUNX, but use alone can create rights. The registered RUNX covers software, though for fitness. Sunrun's covers other fields, though it does list software. A lawyer should look at all three before RunFex is promoted, sold or registered as a name.
 
 **Logos and icons since the first review.** The sign-in screens and the website (not published) use RunFex's own mark. Google's "G" appears only on "Continue with Google" buttons. No other provider logo was added.
 
@@ -84,8 +94,8 @@ A free package name says nothing about trademark rights.
 
 | Source | Why |
 | --- | --- |
-| USPTO [Trademark Search](https://tmsearch.uspto.gov/) | The page needs a browser; only an empty shell could be read |
-| WIPO [Global Brand Database](https://branddb.wipo.int/) | The same |
+| USPTO [Trademark Search](https://tmsearch.uspto.gov/) | Five searches made on 28 December. `run?x` in classes 9 and 42, design codes and sound-alike spellings were not |
+| WIPO [Global Brand Database](https://branddb.wipo.int/) | It asks each visitor to pass a check for robots, so a person has to search it |
 | EUIPO [eSearch plus](https://euipo.europa.eu/eSearch/) and [TMview](https://www.tmdn.org/tmview/) | eSearch gave an error. TMview was not tried |
 | UK, Canadian and other national registers | Not searched directly |
 | US state registers, company registers, social media names | Not searched |
@@ -93,7 +103,7 @@ A free package name says nothing about trademark rights.
 
 ### Searches for you to run
 
-They are free and need no account. Save the results as PDFs with the date.
+They are free and need no account. Save the results as PDFs with the date. The USPTO ones without `run?x` were run on 28 December, so repeating them only gives you a dated copy.
 
 | Where | What to enter |
 | --- | --- |
