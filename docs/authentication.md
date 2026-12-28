@@ -42,6 +42,7 @@ name, optional password ───▶ makes the account and a session
 ```
 
 - The window holds a random **flow key**. Only its holder can collect the result, so the browser tab never gets a session, and two sign-ins at once don't mix.
+- Each attempt has its own ID in the window from the moment you press the button. Cancelling, or trying again, ends it at once: a late answer opens no page and changes nothing, and the server ends the sign-in, with any session it had just made. `test/google-cancel.test.js` covers all four purposes.
 - The state works once. A second copy of the same answer, a changed one, or one after 10 minutes is refused.
 - The account is made by one SQL statement that does nothing if there is an account by then.
 - The setup code stops another device or web page from claiming a new RunFex. The desktop app fills it in by itself.

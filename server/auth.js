@@ -126,12 +126,13 @@ function setCookie(req, res, value, maxAgeSec) {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-const FLOW_COOKIE = 'acc_google_flow';
+/** One cookie for each sign-in, so a late answer to an abandoned one can't replace the cookie of the next. */
+const flowCookie = (state) => `acc_google_flow_${sha256(String(state ?? '')).slice(0, 16)}`;
 /** Answers with Google's address; the browser that started keeps a cookie to finish with (Lax: Google sends it back). */
 function sendGoogleFlow(req, res, { browser, ...flow }) {
   if (browser) {
     const secure = req.secure || process.env.ACC_SECURE_COOKIE === '1' || /^https:/i.test(process.env.ACC_PUBLIC_URL ?? '');
-    res.setHeader('Set-Cookie', `${FLOW_COOKIE}=${browser}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600${secure ? '; Secure' : ''}`);
+    res.setHeader('Set-Cookie', `${flowCookie(new URL(flow.url).searchParams.get('state'))}=${browser}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=600${secure ? '; Secure' : ''}`);
   }
   res.json(flow);
 }
@@ -160,6 +161,23 @@ export function startSession(req, res, userId, { method = 'password', remember =
   setCookie(req, res, token, remember ? LONG_DAYS * 86_400 : null);
   const where = deviceOf(req.get('user-agent'));
   notify({ kind: 'security', severity: 'info', title: 'New sign-in', body: `${method === 'google' ? 'With Google' : method === 'google+2fa' ? 'With Google and a verification code' : method === 'password+2fa' ? 'With your password and a verification code' : 'With your password'}, from ${where}. If this wasn’t you, change your password and sign out other sessions in Sign-in & security.`, dedupe: `signin:${sha256(token).slice(0, 12)}` });
+  return sha256(token);
+}
+
+/** Sign-ins with Google whose result was just collected: flow key hash -> the session or two-step challenge it made. */
+const collected = new Map();
+function noteCollected(flow, made) {
+  for (const [k, c] of collected) if (Date.now() - c.at > 60_000) collected.delete(k);
+  collected.set(sha256(String(flow)), { ...made, at: Date.now() });
+}
+/** Cancelled while its result was on the way to the window: what it had made is taken back. */
+function undoCollected(flow) {
+  const key = sha256(String(flow ?? ''));
+  const c = collected.get(key);
+  collected.delete(key);
+  if (!c || Date.now() - c.at > 60_000) return;
+  if (c.session) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(c.session);
+  if (c.challenge) challenges.delete(c.challenge);
 }
 
 const tokenOf = (req) => parseCookies(req.headers.cookie)[COOKIE];
@@ -463,15 +481,19 @@ export function authRoutes(app) {
     res.json({ ok: true });
   });
   app.get('/api/auth/google/callback', async (req, res) => {
-    const out = await finishGoogleFlow({ state: req.query.state, code: req.query.code, error: req.query.error, iss: req.query.iss, browser: parseCookies(req.headers.cookie)[FLOW_COOKIE] });
+    const out = await finishGoogleFlow({ state: req.query.state, code: req.query.code, error: req.query.error, iss: req.query.iss, browser: parseCookies(req.headers.cookie)[flowCookie(req.query.state)] });
     res.status(out.ok ? 200 : 400).type('html').send(callbackPage(out));
   });
   app.post('/api/auth/google/poll', (req, res) => {
     const r = pollGoogleFlow(req.body?.flow);
     if (r.status === 'done' && r.purpose === 'login') {
       // Two-step verification is asked for after Google too: Google proves who you are to Google, not your second factor here.
-      if (userRow(r.userId)?.totp_secret_enc) return res.json({ status: 'two_factor', challenge: newChallenge(r.userId, r.remember, 'google') });
-      startSession(req, res, r.userId, { method: 'google', remember: r.remember });
+      if (userRow(r.userId)?.totp_secret_enc) {
+        const challenge = newChallenge(r.userId, r.remember, 'google');
+        noteCollected(req.body.flow, { challenge: sha256(challenge) });
+        return res.json({ status: 'two_factor', challenge });
+      }
+      noteCollected(req.body.flow, { session: startSession(req, res, r.userId, { method: 'google', remember: r.remember }) });
       return res.json({ status: 'done' });
     }
     if (r.status === 'done' && r.purpose === 'register') return res.json({ status: 'register', email: r.email, name: r.name, picture: r.picture, username: usernameFrom(r.email) });
@@ -480,6 +502,7 @@ export function authRoutes(app) {
   });
   app.post('/api/auth/google/cancel', (req, res) => {
     cancelGoogleFlow(req.body?.flow);
+    undoCollected(req.body?.flow);
     res.json({ ok: true });
   });
 }

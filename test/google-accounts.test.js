@@ -189,6 +189,31 @@ test('cancelling, in the browser or in the app, leaves nothing behind and can be
   await register(b);
 });
 
+test('cancelled while the result was on its way to the window: that session ends, and no other', async () => {
+  const b = browser();
+  await register(b);
+  await b.post('/api/auth/logout');
+  const first = await signIn(b, ALEX);
+  assert.equal(first.poll.status, 'done');
+  const other = browser();
+  assert.equal((await signIn(other, ALEX)).poll.status, 'done');
+  await other.post('/api/auth/google/cancel', { flow: 'made-up' });
+  await other.post('/api/auth/google/cancel', { flow: first.start.flow });
+  assert.equal((await b.get('/api/security')).status, 401);
+  assert.equal((await other.get('/api/security')).status, 200);
+});
+
+test('a new attempt works while an older one is still open, and cancelling the older one leaves it alone', async () => {
+  const b = browser();
+  const old = (await b.post('/api/auth/google/start', { setupCode: code })).body;
+  const next = (await b.post('/api/auth/google/start', { setupCode: code })).body;
+  const back = google.choose(next.url, ALEX);
+  await b.post('/api/auth/google/cancel', { flow: old.flow });
+  await assert.rejects(fetch(google.choose(old.url, SAM)), 'the older return address is closed');
+  assert.equal((await page(back)).status, 200);
+  assert.equal((await b.post('/api/auth/google/poll', { flow: next.flow })).body.email, ALEX.email);
+});
+
 test('trying many times doesn’t lock you out of setting up; wrong setup codes do', async () => {
   const b = browser();
   for (let i = 0; i < 12; i += 1) {
@@ -529,7 +554,7 @@ test('which client is used: yours, then the server’s, then the build’s; and 
     process.env.ACC_PUBLIC_URL = 'https://runfex.example/';
     const web = await b.post('/api/security/google/link', { password: PASSWORD });
     assert.equal(new URL(web.body.url).searchParams.get('redirect_uri'), 'https://runfex.example/api/auth/google/callback');
-    assert.match(web.headers.get('set-cookie'), /acc_google_flow=.*HttpOnly; SameSite=Lax.*Secure/);
+    assert.match(web.headers.get('set-cookie'), /acc_google_flow_[0-9a-f]{16}=.*HttpOnly; SameSite=Lax.*Secure/);
     delete process.env.ACC_GOOGLE_CLIENT_ID;
     assert.equal(googleClient(), null, 'a desktop client can’t serve a public address');
     delete process.env.ACC_PUBLIC_URL;

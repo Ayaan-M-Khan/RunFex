@@ -115,9 +115,10 @@ async function changing(work) {
   }
 }
 
-async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0 } = {}) {
+/** `dropped()`: true once nobody waits for the answer, so its "signed out" doesn't change the page. */
+async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30_000 : 0, dropped } = {}) {
   if (method !== 'GET' && method !== 'DELETE') await sending.before(path, body);
-  const read = async (b) => (await request(path, { method, body: b, timeout })).json;
+  const read = async (b) => (await request(path, { method, body: b, timeout, dropped })).json;
   if (method === 'GET') return read(body);
   try {
     return await changing(() => read(body));
@@ -129,7 +130,7 @@ async function api(path, { method = 'GET', body, timeout = method === 'GET' ? 30
   }
 }
 
-async function request(path, { method = 'GET', body, timeout = 30_000, etag = null } = {}) {
+async function request(path, { method = 'GET', body, timeout = 30_000, etag = null, dropped } = {}) {
   const headers = { 'x-acc-request': '1', ...(etag ? { 'if-none-match': etag } : {}) };
   if (body !== undefined) headers['content-type'] = 'application/json';
   let res;
@@ -146,7 +147,7 @@ async function request(path, { method = 'GET', body, timeout = 30_000, etag = nu
   } catch {
     /* empty body */
   }
-  if (res.status === 401 && !path.startsWith('/api/auth')) {
+  if (res.status === 401 && !path.startsWith('/api/auth') && !dropped?.()) {
     S.user = null;
     await showAuth();
     throw new Error(json.error || 'Sign in to continue.');

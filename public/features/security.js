@@ -262,6 +262,10 @@ export function createSecurity({ S, api, renderPage, ACTIONS, googleFlow, stopGo
     },
     /** For an account without a password: Google confirms it’s you, wherever a form asks. What you typed there stays. */
     async 'google-confirm'() {
+      if (S.secLinking) { // this ends linking, so its form stops waiting
+        S.secLinking = false;
+        renderPage();
+      }
       const draw = (state) => document.querySelectorAll('.confirm-google').forEach((el) => (el.innerHTML = confirmHtml(state)));
       draw('waiting');
       try {
@@ -302,11 +306,13 @@ export function createSecurity({ S, api, renderPage, ACTIONS, googleFlow, stopGo
         throw err;
       }
     },
-    'sec-link-cancel'() {
-      stopGoogleFlow();
+    async 'sec-link-cancel'() {
+      const ended = stopGoogleFlow();
       S.secLinking = false;
       S.secForm = null;
       renderPage();
+      await ended;
+      if (S.user && !S.secLinking) await loadSecurity(); // Google may have answered just before: show what is linked now
     },
   };
 

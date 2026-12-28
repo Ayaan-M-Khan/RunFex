@@ -34,6 +34,10 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
     S.mapInst?.destroy();
     S.mapInst = null;
     const st = await fetch('/api/auth/status').then((r) => r.json()).catch(() => ({ setupRequired: false }));
+    if (S.googleFlow) {
+      if ($('.si-wait')) return; // Continue with Google was pressed meanwhile: that attempt goes on, not this older step
+      stopGoogleFlow();
+    }
     S.desktop = Boolean(st.desktop);
     S.auth = {
       setup: Boolean(st.setupRequired), google: Boolean(st.google), googleReason: st.google_reason ?? null, googleOnly: Boolean(st.google_only), version: st.version ?? '',
@@ -181,14 +185,37 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
     return true;
   }
 
-  /** Opens Google's sign-in page in the browser and waits for the result. One at a time: a new one ends the last. */
+  const cancelOnServer = (flow) => api('/api/auth/google/cancel', { method: 'POST', body: { flow } }).catch(() => {});
+  let attempts = 0;
+
+  /**
+   * Opens Google's sign-in page in the browser and waits for the result, for making an account, signing in, linking and
+   * confirming it's you. One at a time: a new attempt ends the last.
+   *
+   * The attempt is S.googleFlow, with its own id, from before the first request is sent until it ends. Cancelling, or a
+   * newer attempt, takes its place at once; anything that still arrives for the old one is dropped, an error too. Its
+   * page isn't opened, onDone isn't called, and a sign-in the server had started for it is ended there.
+   */
   async function googleFlow(path, body, onDone) {
     stopGoogleFlow();
-    const r = await api(path, { method: 'POST', body });
-    const g = { flow: r.flow, url: r.url, started: Date.now() };
+    const g = { id: ++attempts, flow: null, url: null };
     S.googleFlow = g;
+    const over = () => S.googleFlow?.id !== g.id;
+    let r;
+    try {
+      r = await api(path, { method: 'POST', body, dropped: over });
+    } catch (err) {
+      if (over()) return;
+      S.googleFlow = null;
+      throw err;
+    }
+    if (over()) {
+      await cancelOnServer(r.flow);
+      return;
+    }
+    Object.assign(g, { flow: r.flow, url: r.url, started: Date.now() });
     const tick = async () => {
-      if (S.googleFlow !== g) return;
+      if (over()) return;
       if (Date.now() - g.started > 10 * 60_000) {
         S.googleFlow = null;
         return onDone({ status: 'expired' });
@@ -197,10 +224,10 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
       try {
         p = await api('/api/auth/google/poll', { method: 'POST', body: { flow: g.flow } });
       } catch {
-        g.timer = setTimeout(tick, 3000);
+        if (!over()) g.timer = setTimeout(tick, 3000);
         return;
       }
-      if (S.googleFlow !== g) return;
+      if (over()) return;
       if (p.status === 'pending') {
         g.timer = setTimeout(tick, 1500);
         return;
@@ -209,17 +236,19 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
       onDone(p);
     };
     g.timer = setTimeout(tick, 1500);
-    if (await openGoogle(g) || S.googleFlow !== g) return;
+    if (await openGoogle(g) || over()) return;
     const box = S.auth?.view === 'google-wait' && $('.si-error');
     if (box) box.textContent = NOT_OPENED;
     else toast('Your browser didn’t open. Set a default browser in Windows, then try again.', true);
   }
-  function stopGoogleFlow() {
+  /** Ends the attempt under way, if any. Resolves once the server has ended it too. */
+  async function stopGoogleFlow() {
     const g = S.googleFlow;
     if (!g) return;
     clearTimeout(g.timer);
     S.googleFlow = null;
-    api('/api/auth/google/cancel', { method: 'POST', body: { flow: g.flow } }).catch(() => {});
+    // Still being started: the server's key for it isn't here yet, so googleFlow ends it when the answer comes.
+    if (g.flow) await cancelOnServer(g.flow);
   }
 
   /** The strength bar and rule ticks under a new password. */
@@ -255,13 +284,17 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
     async 'google-register'(fd) {
       const password = fd.with_password === '1' ? fd.password : undefined;
       if (password && password !== fd.confirm) throw new Error('The two passwords don’t match.');
+      const g = S.googleFlow;
       try {
-        await api('/api/auth/google/register', { method: 'POST', body: { flow: S.googleFlow?.flow, display_name: fd.display_name, username: password && fd.username, password, use_picture: fd.use_picture === '1', remember: fd.remember === '1' } });
+        await api('/api/auth/google/register', { method: 'POST', body: { flow: g?.flow, display_name: fd.display_name, username: password && fd.username, password, use_picture: fd.use_picture === '1', remember: fd.remember === '1' } });
       } catch (err) {
+        if (S.googleFlow !== g) return; // cancelled meanwhile
         if (err.status === 401) return go('google-failed', err.message);
         if (err.status === 409) return showAuth('login', err.message);
         throw err;
       }
+      // The account is made, even if you pressed cancel as it was. Another attempt begun since has nothing left to do.
+      if (S.googleFlow !== g) stopGoogleFlow();
       S.googleFlow = null;
       await boot();
     },
@@ -326,12 +359,13 @@ export function createSignIn({ S, api, closeModal, about, boot, closePalette, re
       }
     },
     async 'google-reopen'() {
-      if (!S.googleFlow) return;
-      const ok = await openGoogle(S.googleFlow);
-      if (S.auth.view === 'google-wait') $('.si-error').textContent = ok ? '' : NOT_OPENED;
+      const g = S.googleFlow;
+      if (!g?.url) return;
+      const ok = await openGoogle(g);
+      if (S.googleFlow === g && S.auth.view === 'google-wait') $('.si-error').textContent = ok ? '' : NOT_OPENED;
     },
     async 'google-copy'() {
-      if (!S.googleFlow) return;
+      if (!S.googleFlow?.url) return;
       await navigator.clipboard.writeText(S.googleFlow.url);
       toast('Link copied. Open it in a browser on this computer.');
     },
