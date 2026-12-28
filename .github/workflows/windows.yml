@@ -55,6 +55,9 @@ jobs:
           if ($metadata -cnotmatch "(?m)^path: $([regex]::Escape($filename))\r?$") { throw 'Wrong installer in latest.yml' }
           $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash "dist/$filename" -Algorithm SHA512).Hash))
           if ($metadata -cnotmatch "(?m)^sha512: $([regex]::Escape($hash))\r?$") { throw 'Installer digest does not match latest.yml' }
+      - name: Check the program files in the installer and uninstaller
+        shell: pwsh
+        run: npm run licenses:verify-installer -- (Get-Item dist/RunFex-Setup-*.exe).FullName
       - uses: actions/upload-artifact@v4
         with:
           name: RunFex-Windows-x64-check

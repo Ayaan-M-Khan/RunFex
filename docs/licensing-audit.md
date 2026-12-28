@@ -80,7 +80,7 @@ The files are WOFF2 subsets. The [OFL FAQ](https://openfontlicense.org/ofl-faq/)
 
 ## Installer and LGPL
 
-**Update, 28 December 2026.** The installers of 1.35.0, 1.34.0 and 1.33.4 were unpacked and compared again, and FFmpeg's exact source was identified. What was found, what is still open and the choices are in [installer-sources.md](installer-sources.md).
+**Update, 28 December 2026.** All 64 published installers were unpacked and compared, and FFmpeg's exact source was identified. What was found, what is still open and the choices are in [installer-sources.md](installer-sources.md).
 
 The installer and uninstaller are NSIS 3.0.4.1. Both use Deflate, so the zlib licence applies. NSIS's COPYING also describes bzip2 and LZMA modules, the latter under the Common Public License; neither is in use.
 
@@ -129,6 +129,7 @@ npm run licenses:generate      # write the files again
 npm run licenses:check         # compare them and apply the rules
 npm run dist -- --dir          # build the unpacked app
 npm run licenses:verify-package
+npm run licenses:verify-installer -- dist/RunFex-Setup-<version>.exe
 ```
 
 Add `-- --report report.json` to the check for a report that keeps confirmed violations apart from items for a person to decide. CI runs both checks on every pull request.
