@@ -18,6 +18,18 @@ Anyone can read the client out of an installed app. That is how desktop apps wor
 
 Development uses `.env` and another Google Cloud project. `npm run dist` doesn't read `.env`.
 
+## A release without Google sign-in
+
+This is safe to publish while the list below isn't done, and is what every release up to 1.35.0 was.
+
+- **Nobody is locked out.** Without a client the first run offers a local account only, so every account made there has a password. Accounts, sessions and two-step codes carry on.
+- **Your own client carries on.** People who added one and linked Google keep both, and a later release with a client doesn't replace theirs.
+- **The one exception** is an account made in a test build with Google and no password. It needs a build with Google sign-in, so set a password there first. Its data stays.
+
+Tests cover this (`test/google-accounts.test.js`). For the release: have no `.env.release` and neither variable set, check that the build prints `no client set, so this build has local accounts only`, and say in the release notes that Google sign-in isn't in it.
+
+Before the next release with a client, do the whole list.
+
 ## Before a release with Google sign-in
 
 Don't publish a build that carries a Google client until every line is done. A build without one (local accounts only) needs none of this. Keep the evidence named in each line, such as a dated screenshot, somewhere private: it can show addresses and project names.
