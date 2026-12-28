@@ -6,7 +6,7 @@ What changed in each version of RunFex. Installers are on the [Releases page](ht
 
 ### New features
 
-- **Continue with Google on the first run.** Your browser opens Google's page, you choose an account, and RunFex comes back ready to use. It's optional: a local account does everything, offline too. It needs a build that carries a Google client.
+- **Continue with Google on the first run,** in a build that carries a Google client. Your browser opens Google's page, you choose an account, and RunFex comes back ready to use. It's optional: a local account does everything, offline too.
 - **Your account** in Sign-in & security: the name shown, your Google picture if you want it, dates, a copy of your account data, changing the linked Google account, and signing out everywhere.
 - **RunFex asks before an AI billed per use.** That's one signed in with an API key or a cloud account. You can turn the question off for each AI, in Settings under AIs billed per use. AI teams and Ask all ask every time, and each automation has its own switch.
 - **Accounts without a password.** One made with Google can go without. RunFex then asks Google to confirm it's you where it would ask for a password, and won't let you unlink Google until you set one.

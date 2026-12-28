@@ -566,6 +566,48 @@ test('which client is used: yours, then the server’s, then the build’s; and 
   }
 });
 
+test('a release without a Google client, then one with: passwords, your own client and the link all carry on', async () => {
+  const mine = { client_id: '777777-mine.apps.googleusercontent.com', client_secret: 'GOCSPX-my-own-secret' };
+  setBuiltInClientForTests(null); // as every release up to 1.35.0, and any later one without a client
+  assert.equal((await browser().get('/api/auth/status')).body.google, false, 'the first run offers a local account only');
+  assert.equal((await browser().post('/api/auth/google/start', { setupCode: code })).status, 400, 'so no account without a password can be made there');
+  const b = browser();
+  await localAccount(b);
+  assert.equal((await b.call('PUT', '/api/security/google-client', { ...mine, password: PASSWORD })).status, 200);
+  assert.equal((await signIn(b, ALEX, { path: '/api/security/google/link', body: { password: PASSWORD } })).poll.status, 'linked');
+  const before = user();
+
+  const signsIn = async (client, source) => {
+    assert.deepEqual([googleClient().id, googleClient().source], [client, source]);
+    assert.equal((await signIn(browser(), ALEX)).poll.status, 'done');
+    resetThrottleForTests();
+    assert.equal((await browser().post('/api/auth/login', { username: 'owner', password: PASSWORD })).status, 200);
+  };
+  await signsIn(mine.client_id, 'own');
+  setBuiltInClientForTests(TEST_CLIENT); // an update that carries one
+  await signsIn(mine.client_id, 'own');
+  assert.equal((await b.call('DELETE', '/api/security/google-client', { password: PASSWORD })).status, 200);
+  await signsIn(TEST_CLIENT.client_id, 'built-in');
+  assert.deepEqual([user().id, user().google_sub, user().pass_hash], [before.id, before.google_sub, before.pass_hash], 'the same account throughout');
+});
+
+test('an account without a password, in a build without Google: it says why, keeps everything, and works again after', async () => {
+  const b = browser();
+  await register(b);
+  const before = user();
+  setBuiltInClientForTests(null);
+  const { body } = await browser().get('/api/auth/status');
+  assert.deepEqual([body.setupRequired, body.google, body.google_only], [false, false, true]);
+  assert.match(body.google_reason, /built without Google/);
+  assert.equal((await b.get('/api/security')).status, 200, 'a window that is signed in stays so');
+  assert.equal((await b.post('/api/security/password', { next: PASSWORD })).status, 200, 'and can set a password while its Google sign-in is recent');
+  resetThrottleForTests();
+  assert.equal((await browser().post('/api/auth/login', { username: before.username, password: PASSWORD })).status, 200);
+  setBuiltInClientForTests(TEST_CLIENT);
+  assert.equal((await signIn(browser(), ALEX)).poll.status, 'done');
+  assert.equal(user().google_sub, before.google_sub);
+});
+
 test('a client without a secret sends none', async () => {
   setBuiltInClientForTests({ client_id: TEST_CLIENT.client_id });
   await register(browser());
