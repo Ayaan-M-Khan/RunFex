@@ -128,6 +128,10 @@ yet.
 
 ## For the providers
 
+RunFex no longer uses unclear plan sign-ins for schedules, chains, AI teams or Ask
+all ([what it uses each for](provider-compliance.md#what-runfex-uses-each-sign-in-for)).
+The questions about those ask whether it could.
+
 **Anthropic**
 
 1. May a free, open-source desktop app start a user's own unmodified Claude Code

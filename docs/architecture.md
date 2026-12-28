@@ -15,7 +15,7 @@ A short map for finding your way. [Developing RunFex](guide/developing.md#what-e
 You type "review this folder" in the command bar and press Enter:
 
 1. **Page.** `onSubmit` in `public/app.js` passes the text to `features/assistant.js`, or to `features/new-task.js` and `/api/team-tasks` for a team.
-2. **Before it's sent.** `api()` in `app.js` lets `features/disclosure.js` show what goes to which company, if you haven't seen it. A run past a limit you set asks first (`features/budgets.js`).
+2. **Before it's sent.** `api()` in `app.js` lets `features/disclosure.js` show what goes to which company, if you haven't seen it. A run past a limit you set asks first (`features/budgets.js`), and so does one on an AI billed per use (`features/billing.js`).
 3. **Server.** `server/app.js` checks the request's header and your session, then `server/routes.js` handles it.
 4. **Who does it.** `assistant.js` (chat), `runner.js` (background task) or `team.js` (several AIs) asks `router.js` which AI suits it, among those `sending.js` allows.
 5. **Running it.** `engines.js` starts the AI app through `local/cli.js`, without a shell. `claude.js` is used with an API key. The AI can call RunFex's own functions (`assistant-tools.js`) through `local/mcp-bridge.cjs`.
@@ -34,6 +34,7 @@ You type "review this folder" in the command bar and press Enter:
 | Folders | `changes.js`, `hunks.js`, `workspaces.js`, `workspace-review.js`, `projects.js`, `profiles.js` |
 | Figures | `usage.js`, `run-usage.js`, `stats.js`, `period.js`, `months.js`, `ratings.js`, `budgets.js` |
 | Tools you connect | `adapters/` (one file per kind), `sync.js` (once a minute: syncs, alerts, automations) |
+| What sign-ins may be used for, and paid use | `provider-rules.js` |
 | What leaves the computer | `sending.js`, `disclosure.js`, `privacy.js`, `cloud-sync.js`, `cloud-stats.js` |
 
 `server/db.js` opens the database when it's imported, so tests set `ACC_DATA_DIR` first and import server files after.

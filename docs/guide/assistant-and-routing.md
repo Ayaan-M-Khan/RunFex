@@ -8,7 +8,7 @@ The **Assistant** page, the command bar on the overview, and **Ask** on each too
 
 - **The chat.** It reads your tools, tasks, spending and alerts through the app's own functions and answers from what they return. It can also set budgets and the monthly ceiling, mark alerts read, sync tools, and start, cancel or rerun background tasks, but only when you ask. It can't add or remove tools, change keys, or control tasks or sessions that other tools run.
 - **Background tasks.** Choose **New assistant task** on the Tasks page, or ask for one in the chat. It works through the task on its own and reports its progress, so the Tasks page shows a live progress bar, the current step and an expected finish. The result is saved on the task. Two run at a time; others wait in the queue. They stop if you close the app.
-- **The daily summary** on the overview.
+- **The daily summary** on the overview. It's written by itself, so only an AI whose sign-in covers that writes it; otherwise it's built from your data without AI. **Settings → AIs billed per use** decides whether a paid one may.
 
 **Follow-ups.** A finished or failed assistant task, AI team task or Ask all has **Continue from here** on its panel: write what to do next (“make it shorter”, “now add tests”) and a new task starts that runs the same way, in the same folder for an AI team, and gets the earlier request and result to build on. The earlier result is passed as material, not as instructions. The new task links back to the one it continues.
 
@@ -49,7 +49,8 @@ With the assistant on **Automatic** (Settings → Assistant), every request goes
 
    Only connected, signed-in AIs count: with Codex not connected, debugging goes to Gemini.
 3. **Credits:**
-   - Plans you already pay for come before a pay-per-use API key.
+   - Plans you already pay for are preferred to an AI billed per use, whichever app that is.
+   - RunFex asks before it uses an AI billed per use, unless you turned that off for it in **Settings → AIs billed per use**. It never moves work from a plan to one by itself.
    - An AI near its plan limit is used less, and one at its limit is skipped. Codex reports its limits; the others don't.
    - Among equally good AIs, the one used least today goes first, so no plan sits idle.
 4. **Reliability:** an AI whose recent runs here failed (signed out, blocked, timing out) is tried after the others.
