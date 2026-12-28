@@ -11,6 +11,7 @@ import { usualWay } from './profiles.js';
 import { standingFor } from './standing.js';
 import { whyNone } from './sending.js';
 import { cleanFolder, teamLineup } from './team.js';
+import { nobody } from './provider-rules.js';
 import { GIT_WORK, isolationProblem } from './workspaces.js';
 import { BudgetError, checkBudgets } from './budgets.js';
 import { isUpdateInstalling } from './update-state.js';
@@ -19,28 +20,31 @@ const RUNS = 5;
 const ALLOWED = { name: 'x', prompt: 'x', mode: 'task', schedule: { every: 'manual' }, folder: null };
 
 /** Who would take it if it ran now, as startClaudeTask and startTeamTask choose. Throws the reason nobody can. */
-function whoWouldRun(mode, text, folder, isolation) {
+function whoWouldRun(mode, text, folder, isolation, { uses, billed }) {
+  const terms = { uses: mode === 'task' ? uses : [...uses, 'team'], billed };
   // Your own settings come before "connect an AI", as when it starts.
   const held = () => {
     const why = whyNone(listEngines({ folder }).filter((e) => (e.ready || e.held) && (!folder || e.kind === 'cli')).map((e) => e.id), folder);
     if (why) throw new Error(why);
+    const rules = nobody(listEngines({ folder, ...terms }).filter((e) => !folder || e.kind === 'cli'));
+    if (rules) throw rules;
   };
-  const one = (e, part = null) => ({ id: e.id, label: e.label, part, paid: e.kind === 'api' });
+  const one = (e, part = null) => ({ id: e.id, label: e.label, part, paid: Boolean(e.per_use) });
   if (mode === 'compare') {
-    const ready = listEngines().filter((e) => e.ready).slice(0, 6);
+    const ready = listEngines(terms).filter((e) => e.ready).slice(0, 6);
     if (!ready.length) held();
     if (!ready.length) throw new Error('Connect at least one AI first: an app signed in with your account, or a Claude API key.');
     return { engines: ready.map((e) => one(e)), why: null, access: 'none' };
   }
   if (mode === 'team') {
-    const l = teamLineup({ folder: Boolean(folder), dir: folder, text, isolation });
+    const l = teamLineup({ folder: Boolean(folder), dir: folder, text, isolation, ...terms });
     if (!l) held();
     if (!l) throw new Error(folder ? 'Working in a folder needs an AI app on this computer, connected and signed in.' : 'Connect at least one AI first: an app signed in with your account, or a Claude API key.');
     return { engines: ['planner', 'builder', 'tester', 'writer', 'reviewer', 'debugger'].filter((k) => l[k]).map((k) => one(l[k], k)), why: null, access: folder ? 'edit' : 'none' };
   }
   const git = Boolean(folder) && isolation !== 'read' && classify(text).category === 'git';
   if (git && isolation) throw new Error(GIT_WORK);
-  const e = chooseEngine(undefined, { text, needsTools: true, needsFiles: Boolean(folder), needsGit: git, folder, isolation });
+  const e = chooseEngine(undefined, { text, needsTools: true, needsFiles: Boolean(folder), needsGit: git, folder, isolation, ...terms });
   const unsafe = folder ? isolationProblem(e, isolation) : null;
   if (unsafe) throw new Error(`${unsafe} Choose another AI in Settings, or “Apply directly”.`);
   if (folder && e.kind !== 'cli') throw new Error('Working in a folder needs an AI app on this computer, not the Claude API.');
@@ -89,9 +93,12 @@ export function previewAutomation(input, now = new Date()) {
     at = n.then_id;
   }
 
-  const who = prompt && mode ? check('ai', () => whoWouldRun(mode, prompt, folder, isolation)) : null;
+  // It runs by itself on a schedule, or after another automation: then its AI's sign-in has to cover that.
+  const alone = (schedule && schedule.every !== 'manual') || Boolean(cur && db.prepare('SELECT 1 FROM automations WHERE then_id = ?').get(cur.id));
+  const who = prompt && mode ? check('ai', () => whoWouldRun(mode, prompt, folder, isolation, alone ? { uses: ['scheduled'], billed: input.may_bill === true } : { uses: [], billed: null })) : null;
   if (db.prepare("SELECT enabled FROM integrations WHERE adapter = 'claude-assistant'").get()?.enabled === 0) problems.push({ field: 'ai', message: 'The built-in assistant tool is turned off on the AI Tools page.' });
-  if (who?.engines.some((e) => e.paid)) warnings.push('This would use your Claude API key, which is billed per request.');
+  const paid = [...new Set((who?.engines ?? []).filter((e) => e.paid).map((e) => e.label))];
+  if (paid.length) warnings.push(`${paid.join(' and ')} ${paid.length === 1 ? 'is' : 'are'} billed per use, so each run costs money in your account with that provider.`);
   const scheduled = schedule && schedule.every !== 'manual';
   if (scheduled && settings.automations_paused) warnings.push('Automations are paused, so none of these runs happens until you resume them.');
   if (cur && !cur.enabled && scheduled && !used) warnings.push('This automation is off. Turn it on for these runs to happen.');

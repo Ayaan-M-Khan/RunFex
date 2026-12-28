@@ -18,6 +18,7 @@ process.env.FAKE_CLAUDE_LOG = path.join(tmp, 'claude-calls.log');
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 
 const { db, getRaw } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { claudeCode, copilotCli, cursorCli, antigravityCli } = await import('../server/adapters/local.js');
 const { setClaudeClientForTests } = await import('../server/claude.js');
 const { startServer } = await import('../server/app.js');
@@ -213,7 +214,7 @@ test('every step of an AI team gets the same ones, with its own part after them;
     },
   });
   try {
-    const team = startTeamTask({ goal: 'Build a page', folder: api });
+    const team = startTeamTask({ goal: 'Build a page', folder: api, billingAgreed: true });
     assert.equal((await done(team.id)).status, 'completed', row(team.id).error);
     assert.ok(seen.length >= 4, String(seen.length));
     for (const s of seen) {
@@ -222,7 +223,7 @@ test('every step of an AI team gets the same ones, with its own part after them;
     }
     assert.match(row(team.id).standing, /British/);
     seen.length = 0;
-    const all = startTeamTask({ goal: 'Name a colour', mode: 'compare' });
+    const all = startTeamTask({ goal: 'Name a colour', mode: 'compare', billingAgreed: true });
     await done(all.id);
     assert.equal(seen.length, 3, 'two answers and the combining');
     assert.ok(seen.every((s) => s.includes('Changed halfway.') && !s.includes('Site rules')));

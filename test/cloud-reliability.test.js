@@ -16,6 +16,7 @@ process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
 process.env.CODEX_HOME = path.join(tmp, 'codex');
 
 const { db, getRaw, setRaw } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { encrypt } = await import('../server/crypto.js');
 const cs = await import('../server/cloud-sync.js');
 

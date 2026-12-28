@@ -66,7 +66,7 @@ export function checkCloud() {
 export const stoppedLocally = (error) => /Cancelled because local-only mode was turned on|Local-only mode is on, so/.test(String(error ?? ''));
 
 /** Whether a failed run failed because of these settings rather than anything the AI or your prompt did. */
-export const stoppedByYou = (error) => /Cancelled because local-only mode|Local-only mode is on|isn’t on your list of allowed AIs|This project doesn’t allow /.test(String(error ?? ''));
+export const stoppedByYou = (error) => /Cancelled because local-only mode|Local-only mode is on|isn’t on your list of allowed AIs|This project doesn’t allow |so RunFex doesn’t use it there|so RunFex didn’t run it/.test(String(error ?? ''));
 
 // ── What's saved ──
 /** A list of AIs in a fixed order, or null for all of them (AIs added in later versions included). */

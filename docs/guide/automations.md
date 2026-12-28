@@ -22,7 +22,8 @@ Each one runs as an assistant task or an AI team task (either optionally in a pr
 - **Pause automations at the ceiling** (Settings → Budgets) does the same by itself when reported spending passes your monthly ceiling, with an alert saying so. It does it once a month: turn automations back on and they keep running.
 - **History** on its card lists its runs, newest first, back to its first, with how each went, how long it took and how you rated it, and a line on how they went overall ("9 of 10 finished runs succeeded · usually takes 3 min").
 - Runs happen while the app is open or in the tray. A run that was due while the app was closed is skipped and noted, instead of starting late or several times at once.
-- Some plans limit use through other apps or on a schedule. If yours does, use an API key for automations.
+- **Which AIs it can use.** A scheduled or chained run happens without you there, so RunFex uses only a sign-in that covers that: an API key, a cloud provider, or GitHub Copilot. It doesn't use a Claude or ChatGPT plan, a Google account or Cursor for it, because their terms don't clearly allow it. A run with no such AI is skipped: the automation stays on, one alert says why, and **Run now** still works. [The list](../provider-compliance.md#what-runfex-uses-each-sign-in-for).
+- **May use AIs billed per use**, in the form, is off until you turn it on. Until then a run waits rather than cost money by itself.
 - The overview's **Up next** lists the next runs. Start from one of the ideas on the page or write your own.
 
 ## Checking one before you save it

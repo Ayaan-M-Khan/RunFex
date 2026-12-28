@@ -15,6 +15,7 @@ process.env.CODEX_HOME = path.join(tmp, 'codex');
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 const { db } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { antigravityCli, claudeCode, codex, cursorCli } = await import('../server/adapters/local.js');
 const { syncIntegration } = await import('../server/sync.js');
 const { listEngines } = await import('../server/engine-list.js');

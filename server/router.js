@@ -176,11 +176,11 @@ function metasByEngine() {
  * which comes before your choice for the kind of task. Returns { category, label, ranking: [{ engine,
  * score, reasons, notes }] }.
  */
-export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null, folder = null, prefer = null } = {}) {
+export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null, folder = null, prefer = null, uses = [], billed = null } = {}) {
   const c = category ? { category, label: CATEGORIES[category] } : classify(text);
   const mix = blend ?? [[c.category, 1]];
   // Running git commands needs an AI app that can be limited to git alone (GitHub Copilot, Claude Code).
-  const ready = listEngines({ folder }).filter((e) => e.ready && !exclude.includes(e.id) && (!needsFiles || e.kind === 'cli') && (!needsGit || e.git));
+  const ready = listEngines({ folder, uses, billed }).filter((e) => e.ready && !exclude.includes(e.id) && (!needsFiles || e.kind === 'cli') && (!needsGit || e.git));
   const metas = metasByEngine();
   const rel = reliabilityByEngine();
   const today = usageToday();
@@ -200,9 +200,9 @@ export function rankEngines(text, { needsTools = false, needsFiles = false, need
     const liked = preference(e.id, rateBlend ?? mix, rated);
     score *= liked.factor;
     if (liked.note) notes.push(liked.note);
-    if (e.kind === 'api') {
+    if (e.per_use) {
       score *= 0.85;
-      notes.push('pay-per-use API key, used after your plans');
+      notes.push('billed per use, so your plans are preferred');
     }
     if (needsTools && e.tools === false) {
       score *= 0.85;
@@ -224,8 +224,8 @@ export function rankEngines(text, { needsTools = false, needsFiles = false, need
       let missed = null;
       const i = ranking.findIndex((x) => x.engine.id === want);
       if (i < 0) {
-        const e = listEngines({ folder }).find((x) => x.id === want);
-        const skipped = e?.held ? 'it isn’t allowed here' : !e?.ready ? 'it isn’t ready' : needsGit && !e.git ? 'it can’t be limited to git commands, so it can’t run git here'
+        const e = listEngines({ folder, uses, billed }).find((x) => x.id === want);
+        const skipped = e?.held ? 'it isn’t allowed here' : e?.unagreed ? 'it’s billed per use, which isn’t allowed yet for this' : e?.rule ? 'its sign-in isn’t used for this kind of work' : !e?.ready ? 'it isn’t ready' : needsGit && !e.git ? 'it can’t be limited to git commands, so it can’t run git here'
           : needsFiles && e.kind !== 'cli' ? 'it can’t work in a folder' : 'it isn’t available for this';
         missed = { id: want, label: e?.label ?? want, skipped, by };
       }

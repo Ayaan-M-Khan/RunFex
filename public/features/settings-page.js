@@ -32,10 +32,10 @@ const QUIET_HOURS = ['off', '21-7', '22-7', '23-8', '22-9'];
 const hour12 = (h) => (h === 0 ? '12 am' : h === 12 ? '12 pm' : h < 12 ? `${h} am` : `${h - 12} pm`);
 
 // Settings sections, in page order, for the "On this page" links.
-export const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-limits', 'Limits'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
+export const SETTINGS_JUMPS = [['set-assistant', 'Assistant'], ['set-sending', 'What’s sent'], ['set-billing', 'Billed per use'], ['set-standing', 'Instructions'], ['set-routing', 'Routing'], ['set-team', 'AI team'], ['set-key', 'API key'], ['set-budgets', 'Budgets'], ['set-limits', 'Limits'], ['set-alerts', 'Alerts'], ['set-desktop', 'Desktop'], ['updates', 'Updates'], ['set-backup', 'Backup'], ['cloud-sync', 'Sync'], ['set-account', 'Account']];
 
 export function createSettingsPage({
-  S, api, load, renderPage, openPanel, closeModal, afterRestore, budgets, cloudSyncCard, lineupStrip, loadCloudSync,
+  S, api, load, renderPage, openPanel, closeModal, afterRestore, billed, budgets, cloudSyncCard, lineupStrip, loadCloudSync,
   loadLocal, localBackups, sending, standing, teams, updates,
 }) {
   /** Scrolls Settings to one of its sections and moves focus there, opening Settings first if need be. */
@@ -206,7 +206,7 @@ export function createSettingsPage({
       // The reasons say "in Settings"; here the key box is further down this page.
       const here = (r) => String(r ?? '').replace(/ in Settings\.$/, ' below.');
       const engineNote = (e) => {
-        if (e.ready) return `Ready · ${e.via}`;
+        if (e.ready) return `Ready · ${e.via}${e.per_use ? ' · billed per use' : ''}`;
         const l = onPc(e);
         if (!l) return here(e.reason);
         if (l.installed && l.signed_in) return 'Signed in on this computer. One click connects it.';
@@ -226,10 +226,12 @@ export function createSettingsPage({
                 ${engineLogo(e, 'sm')}<span class="min0"><b>${esc(e.label)}</b><span class="faint small block">${esc(engineNote(e))}</span></span>
                 ${!e.ready && e.kind === 'cli' && !d.demo ? (e.integration_id ? `<a class="btn small" href="#tool-${e.integration_id}">Set up</a>` : `<button class="btn small ${onPc(e)?.installed && onPc(e)?.signed_in ? 'primary' : ''}" type="button" data-action="connect-local" data-id="${e.id}">Connect</button>`) : ''}</label>`).join('')}
             </div>
-            <label class="switch summary-switch"><span><span class="switch-label">Write the daily summary with AI</span><span class="faint small">One short request to the AI above every ${esc(st.summary_interval_hours)} hours. Off: the summary is built from your data by fixed rules, with no AI use.</span></span><input type="checkbox" data-summary-mode ${st.summary_mode !== 'rules' ? 'checked' : ''} ${dis}></label>
+            <label class="switch summary-switch"><span><span class="switch-label">Write the daily summary with AI</span><span class="faint small">One short request every ${esc(st.summary_interval_hours)} hours, to an AI whose sign-in covers work that runs by itself. With none, or off: the summary is built from your data by fixed rules, with no AI use.</span></span><input type="checkbox" data-summary-mode ${st.summary_mode !== 'rules' ? 'checked' : ''} ${dis}></label>
           </section>
 
           ${sending.settingsCard(d, dis)}
+
+          ${billed.settingsCard(d, dis)}
 
           ${standing.settingsCard(d, dis)}
 

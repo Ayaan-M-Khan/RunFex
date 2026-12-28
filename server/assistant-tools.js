@@ -14,6 +14,7 @@ import { evaluateAlerts } from './alerts.js';
 import { cancelClaudeTask, retryClaudeTask, startClaudeTask } from './runner.js';
 import { startTeamTask } from './team.js';
 import { BudgetError } from './budgets.js';
+import { BillingError } from './provider-rules.js';
 import { listEngines } from './engine-list.js';
 import { hiddenFolders, mayKnow, mayRead, visibleTo } from './disclosure.js';
 import { read as sendingRules } from './sending.js';
@@ -179,7 +180,7 @@ export const READ_TOOLS = [
 
 /** With "Ask before sending to several AIs" on, an AI can't start that by itself: the question is on the page (features/disclosure.js). */
 function askedFirst() {
-  if (sendingRules().confirm_many && listEngines().filter((e) => e.ready).length > 1) {
+  if (sendingRules().confirm_many && listEngines({ uses: ['team'] }).filter((e) => e.ready).length > 1) {
     throw new ToolInputError('The person chose to be asked before something goes to several AIs, and you can’t ask for them here. Suggest starting it from the Overview or the Tasks page, where RunFex asks.');
   }
 }
@@ -297,7 +298,7 @@ export const ACTION_TOOLS = [
       try {
         return retryClaudeTask(taskId, { by: 'ai' });
       } catch (err) {
-        throw err instanceof BudgetError ? new ToolInputError(err.message) : err;
+        throw err instanceof BudgetError || err instanceof BillingError ? new ToolInputError(err.message) : err;
       }
     },
   },

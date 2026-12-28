@@ -13,6 +13,7 @@ process.env.ACC_MASTER_KEY = crypto.randomBytes(32).toString('hex');
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
 process.env.CODEX_HOME = path.join(tmp, 'codex');
 const { db, setRaw } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { setClaudeClientForTests } = await import('../server/claude.js');
 const { createAutomation, listAutomations, resumeAutomations, runAutomation, runDueAutomations, skipNextRun, updateAutomation } = await import('../server/automations.js');
 const { previewAutomation } = await import('../server/automation-preview.js');
@@ -27,7 +28,7 @@ after(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 const claude = () => setClaudeClientForTests({ messages: { stream: () => ({ on() { return this; }, finalMessage: async () => ({ model: 'x', stop_reason: 'end_turn', usage: {}, content: [{ type: 'text', text: 'Done.' }] }) }) } });
-const base = { name: 'Report', prompt: 'Summarize', mode: 'task', schedule: { every: 'day', at: '09:00' } };
+const base = { name: 'Report', prompt: 'Summarize', mode: 'task', may_bill: true, schedule: { every: 'day', at: '09:00' } };
 const counts = () => JSON.stringify(['automations', 'automation_runs', 'automation_log', 'tasks', 'routing_log', 'integrations', 'notifications'].map((t) => db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n));
 const settle = async () => {
   for (let i = 0; i < 100 && db.prepare("SELECT 1 FROM tasks WHERE status IN ('queued', 'running')").get(); i++) await new Promise((r) => { setTimeout(r, 10); });
@@ -54,7 +55,7 @@ test('preview: upcoming times, who would do it, what it may change, and what app
   assert.deepEqual(p.problems, []);
   assert.deepEqual(p.runs.map((x) => new Date(x).getDate()), [31, 28, 31, 30, 31]);
   assert.deepEqual([p.engines[0].id, p.engines[0].paid, p.access, p.chain, p.ceiling], ['claude-api', true, 'none', ['Then this'], { usd: 50, pauses: true }]);
-  assert.match(p.warnings.join(' '), /billed per request/);
+  assert.match(p.warnings.join(' '), /billed per use/);
   assert.equal(previewAutomation({ ...base, mode: 'team' }, now).engines.length, 4);
   assert.deepEqual(previewAutomation({ ...base, schedule: { every: 'manual' } }).runs, []);
   setRaw('settings', { automations_paused: true });

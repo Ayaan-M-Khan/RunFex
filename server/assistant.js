@@ -14,6 +14,7 @@ import { classify, logRoute, routeTask } from './router.js';
 import { engineHasTools, runCliEngine } from './engines.js';
 import { standingFor, withStanding } from './standing.js';
 import { DisclosureError, STAYED, companyOf, mayMove, movedNote, sameCompanyOnly } from './sending.js';
+import { NOT_BILLED, checkBilling, notByItself } from './provider-rules.js';
 import { replyRatings, saveReplyRating } from './ratings.js';
 import { adapters } from './adapters/index.js';
 import { ARG_LIMIT, FAKE_CALLS, argLength } from './adapters/local.js';
@@ -353,7 +354,7 @@ export function stopThread(id) {
 }
 
 /** Sends one message and streams the reply. Keeps going after the browser disconnects, so the reply is saved either way. */
-export async function sendMessage(id, text, emit, { engine: engineId, tried = [], handoff = null, files = [], again = false } = {}) {
+export async function sendMessage(id, text, emit, { engine: engineId, tried = [], handoff = null, files = [], again = false, billingAgreed = false } = {}) {
   assertTaskStartAllowed(); // the app is about to close for an update
   const row = threadRow(id);
   if (running.has(row.id)) throw new HttpError(409, 'The assistant is still answering in this conversation.');
@@ -367,6 +368,9 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
   // On Automatic, files too long for an AI app's command line go to one that can take them, when there is one.
   const cramped = !files.length ? [] : listEngines().filter((e) => e.ready && takesArgument(e.id) && argLength(withFiles(text, files)) > argRoom(`${system}\n\n${NO_TOOLS_NOTE}`) - 800).map((e) => e.id);
   let skip = listEngines().some((e) => e.ready && !cramped.includes(e.id) && !tried.includes(e.id)) ? [...tried, ...cramped] : tried;
+  // One that couldn't take it doesn't hand it to an AI billed per use by itself.
+  const paid = tried.length ? notByItself(tried.at(-1)) : [];
+  skip = [...skip, ...paid];
   // On Automatic, each new piece of work goes to the AI best suited to it: building to Claude Code, debugging to Codex
   // or Gemini, git to GitHub Copilot. A conversation stays with the AI already answering when that AI is about as good
   // for the new message, or the message is a quick follow-up, so it doesn't hop between AIs for "thanks".
@@ -375,7 +379,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
   // another company's AI: you can still choose one yourself.
   const was = tried.at(-1) ?? (messages.length ? row.engine : null) ?? null;
   if (auto && was && sameCompanyOnly()) {
-    const others = listEngines().filter((e) => !mayMove(was, e.id)).map((e) => e.id);
+    const others = listEngines().filter((e) => !mayMove(was, e.id) || paid.includes(e.id)).map((e) => e.id);
     if (!listEngines().some((e) => e.ready && !tried.includes(e.id) && !others.includes(e.id)) && listEngines().some((e) => e.ready && others.includes(e.id))) {
       throw new DisclosureError(`This conversation has gone to ${companyOf(was)}, and none of its AIs is ready. You chose not to move work to another company by itself: pick an AI above the chat to go on with it, or start a new chat.`);
     }
@@ -396,6 +400,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
     // `tried`: AIs this message already went to that couldn't take it (see the hand-over below).
     engine = chooseEngine(engineId, { text, needsTools: true, exclude: skip });
   }
+  checkBilling({ agreed: billingAgreed, engines: [engine.id] });
   const before = messages.length;
   const history = messages.slice(0, repeat ? repeat.at : before);
   // Built first: files this AI can't take are refused before anything is logged or saved.
@@ -458,6 +463,14 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
         handOver = false;
         err.message += STAYED;
       }
+      if (handOver) {
+        const able = listEngines().filter((e) => e.ready && e.id !== engine.id && !tried.includes(e.id));
+        const paid = notByItself(engine.id);
+        if (able.length && able.every((e) => paid.includes(e.id))) {
+          handOver = false;
+          err.message += NOT_BILLED;
+        }
+      }
       failure = err;
       if (isAbort(err)) emit({ type: 'notice', text: 'Stopped.', unsent });
       else if (handOver) emit({ type: 'notice', handoff: true, text: `${engine.label} couldn’t answer: ${err.message} Asking the next best AI.` });
@@ -471,7 +484,7 @@ export async function sendMessage(id, text, emit, { engine: engineId, tried = []
     if (handOver) {
       try {
         const note = `${handoff ? `${handoff} ` : ''}${engine.label} couldn’t answer: ${String(failure?.message ?? '').slice(0, 160)}`;
-        return await sendMessage(id, text, emit, { engine: engineId, tried: [...tried, engine.id], handoff: note, files });
+        return await sendMessage(id, text, emit, { engine: engineId, tried: [...tried, engine.id], handoff: note, files, billingAgreed });
       } catch (err) {
         emit({ type: 'error', message: err.message, unsent: text });
       }

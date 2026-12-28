@@ -5,6 +5,7 @@
  * app.js passes in its helpers (`h`) and adds the actions below to its own.
  */
 
+import { teamReady } from './billing.js';
 import { keepTabIn } from './shell.js';
 
 /** Requests that send something to an AI. The one-time notice comes before the first of them. */
@@ -20,6 +21,7 @@ export function createDisclosure(h) {
   const label = (id) => S.data?.engines.find((e) => e.id === id)?.label ?? companies()[id]?.label ?? id;
   const company = (id) => companies()[id]?.company ?? label(id);
   const readyIds = () => (S.data?.engines ?? []).filter((e) => e.ready).map((e) => e.id);
+  const teamIds = () => teamReady(S.data?.engines).map((e) => e.id);
   const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
   /** ", now part of …", for a company that belongs to another. */
@@ -120,7 +122,7 @@ export function createDisclosure(h) {
       if (t?.kind !== 'team' || body?.engine) return []; // "Go on with" one of them
       [mode, folder, text, way] = [t.team?.mode ?? 'team', t.folder, body?.text ?? t.description, t.isolation ?? null];
     } else if (path !== '/api/team-tasks') return [];
-    if (mode === 'compare') return uniq([...readyIds().slice(0, 6), team?.builder.id].filter(Boolean));
+    if (mode === 'compare') return uniq([...teamIds().slice(0, 6), team?.builder.id].filter(Boolean));
     if (mode !== 'team') return [];
     const q = new URLSearchParams({ ...(folder ? { folder: '1', dir: folder, ...(way === undefined ? {} : { isolation: way ?? '' }) } : {}), ...(text ? { text: String(text).slice(0, 1000) } : {}) });
     const { lineup } = await h.api(`/api/team?${q}`);
@@ -169,7 +171,8 @@ export function createDisclosure(h) {
   /** In the automation form. It follows the choice of how it runs (see the listener below). */
   function automationNote(mode) {
     const d = S.data;
-    const ids = readyIds();
+    // Only the AIs whose sign-in covers it: an automation may run without you there.
+    const ids = (mode === 'compare' ? teamReady(d.engines).map((e) => e.id) : readyIds()).filter((id) => !d.engines.find((e) => e.id === id)?.not_for?.scheduled);
     const team = d.team?.lineup;
     const fixed = d.engine_choice !== 'auto' ? d.engine?.id : null;
     const what = 'Each run sends this prompt, any dashboard data the AI asks for, and files it reads in the folder you choose';

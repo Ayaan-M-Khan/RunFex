@@ -15,6 +15,7 @@ process.env.ACC_MASTER_KEY = crypto.randomBytes(32).toString('hex');
 for (const [k, d] of [['CLAUDE_CONFIG_DIR', 'claude'], ['CODEX_HOME', 'codex'], ['GEMINI_CLI_HOME', 'gemini'], ['COPILOT_HOME', 'copilot']]) process.env[k] = path.join(tmp, d);
 
 const { db, getSettings, setRaw } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { startServer } = await import('../server/app.js');
 const { setClaudeClientForTests } = await import('../server/claude.js');
 const { codex, copilotCli, antigravityCli, cursorCli, argLength, ARG_LIMIT } = await import('../server/adapters/local.js');

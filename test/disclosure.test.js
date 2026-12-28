@@ -18,6 +18,7 @@ process.env.FAKE_CLAUDE_LOG = path.join(tmp, 'claude-calls.log');
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 
 const { db, getRaw, getSettings, setRaw } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const { claudeCode, codex } = await import('../server/adapters/local.js');
 const { readFeed } = await import('../server/adapters/cloud-runner.js');
 const { claudeClient, setClaudeClientForTests } = await import('../server/claude.js');
@@ -417,7 +418,7 @@ test('turning local-only mode on stops what’s under way at once, and it isn’
 
 test('scheduled runs in local-only mode are skipped with a reason, not failed or switched off', () => {
   const past = new Date(Date.now() - 60_000).toISOString();
-  const a = createAutomation({ name: 'Daily', prompt: 'Report', mode: 'task', schedule: { every: 'hour', at: '00:30' } });
+  const a = createAutomation({ name: 'Daily', prompt: 'Report', mode: 'task', may_bill: true, schedule: { every: 'hour', at: '00:30' } });
   const soon = new Date(Date.now() + 86_400_000);
   const once = createAutomation({ name: 'One time', prompt: 'Report', mode: 'task', schedule: { every: 'once', date: `${soon.getFullYear()}-${String(soon.getMonth() + 1).padStart(2, '0')}-${String(soon.getDate()).padStart(2, '0')}`, at: '09:00' } });
   const get = (id) => db.prepare('SELECT * FROM automations WHERE id = ?').get(id);
@@ -493,7 +494,7 @@ test('the summary waits for the notice on an existing install too, while your au
     assert.deepEqual([s.source, s.error], ['rules', undefined]);
     await maybeRefreshSummary();
   });
-  const a = createAutomation({ name: 'Mine', prompt: 'Report', mode: 'task', schedule: { every: 'hour', at: '00:30' } });
+  const a = createAutomation({ name: 'Mine', prompt: 'Report', mode: 'task', may_bill: true, schedule: { every: 'hour', at: '00:30' } });
   db.prepare('UPDATE automations SET next_run_at = ? WHERE id = ?').run(new Date(Date.now() - 60_000).toISOString(), a.id);
   runDueAutomations();
   const task = db.prepare('SELECT last_task_id AS id FROM automations WHERE id = ?').get(a.id).id;

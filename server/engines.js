@@ -19,6 +19,7 @@ const bridgeFailures = failureLimiter({ max: 50 });
 import { markUnusable } from './blocked.js';
 import { LOCAL_ONLY_STOPPED, checkSend, cutSignal, localOnly, withCut } from './sending.js';
 import { projectModel } from './profiles.js';
+import { checkRun, signInOf } from './provider-rules.js';
 import { gitGuardEnv } from './local/git-guard.js';
 
 /** Where RunFex ran an AI app (app_runs in db.js) is kept 40 days. Called by the scheduler, and before a new one. */
@@ -135,6 +136,12 @@ export async function bridgeHandler(req, res) {
   res.json({ text: r.result.content, isError: !r.ok });
 }
 
+/** How an app is signed in now, asking it unless it was asked in the last minute. When it doesn't answer, as last known. */
+async function signInNow(adapter) {
+  const st = await adapter.status().catch(() => null);
+  return st?.signed_in ? st.account?.method ?? null : signInOf(adapter.id);
+}
+
 /**
  * Runs one prompt to completion through a CLI engine. Resolves { text }: the final reply.
  * emit receives {type:'text', delta} {type:'turn'} {type:'notice', text} and, for app functions it calls,
@@ -142,9 +149,11 @@ export async function bridgeHandler(req, res) {
  * `folder` runs the CLI in a folder of yours instead of the app's own, with `access` 'read' or 'edit' there. `confine`:
  * it's a separate copy (workspaces.js), so folders you've allowed in the app's own settings aren't writable either.
  * `project`: your own folder that copy was made from, whose list of allowed AIs applies.
+ * `uses`: 'scheduled' and 'team', for work its sign-in has to cover; `billed`: the AIs billed per use that you agreed to for
+ * it, checked against how the app is signed in now (provider-rules.js).
  * onUsage(usage | null) is told what the AI reported using once it has run, however that ended (run-usage.js).
  */
-export async function runCliEngine(engineId, { system, prompt, tools = [], emit = () => {}, signal, timeoutMs = 10 * 60_000, access = 'none', folder = null, confine = false, project = folder, onUsage = null }) {
+export async function runCliEngine(engineId, { system, prompt, tools = [], emit = () => {}, signal, timeoutMs = 10 * 60_000, access = 'none', folder = null, confine = false, project = folder, onUsage = null, uses = [], billed = null }) {
   // Every run of an AI app comes through here, whatever started it: the AIs you allow, and local-only mode (disclosure.js).
   checkSend(engineId, project);
   const cut = cutSignal();
@@ -152,6 +161,7 @@ export async function runCliEngine(engineId, { system, prompt, tools = [], emit 
   if (!adapter?.engine) throw new EngineError('That assistant isn’t available.');
   const cli = adapter.resolve();
   if (!cli) throw new EngineError(`${adapter.name} isn’t installed on this computer.`, { unusable: true });
+  checkRun(engineId, { uses, billed }, uses.length ? await signInNow(adapter) : signInOf(engineId));
   const refused = folder ? adapter.engine.refuseFolder?.(folder) : null;
   if (refused) throw new EngineError(refused, { unusable: true });
   const cwd = folder ?? workspaceDir(DATA_DIR);

@@ -108,7 +108,8 @@ Add a module in `server/adapters/` and list it in `server/adapters/index.js`. Th
 - `server/folders.js`: which folders have work running in them, so tasks run side by side but never two in the same folder.
 - `server/backup.js`: backups as a JSON file (tools, tasks, conversations, alerts, automations and settings), without secrets, and restoring them.
 - `server/automations.js`: saved prompts that run on a schedule, once, or when you start them, and pausing them all; the scheduler in `server/sync.js` starts the ones that are due every minute. `server/blanks.js`: the fill-in blanks in their prompts. `server/coming-up.js`: the next 7 days of runs. `public/features/automations.js`: the form, dialog and list for these.
-- `public/features/billing.js`: how an AI app is signed in and whether that's a plan or billed per use. `public/features/stored.js`: what the window remembers, and forgetting it.
+- `server/provider-rules.js`: what each sign-in may be used for, and asking before an AI billed per use.
+- `public/features/billing.js`: how an AI app is signed in, whether that's a plan or billed per use, and the question before one that is. `public/features/stored.js`: what the window remembers, and forgetting it.
 - `server/local-backups.js`: backups on this computer, their schedule and checks. `server/recovery.js`: recovery points, and going back to one at the next start.
 - `server/sending.js`: what may leave this computer (allowed AIs, local-only mode), checked before each request. `server/disclosure.js`: those settings and the one-time notice.
 - `server/diagnostics.js`: the Diagnostics page and its report. `server/route-preview.js`: where a request would go, worked out without sending it.

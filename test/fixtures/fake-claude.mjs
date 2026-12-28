@@ -15,7 +15,7 @@ if (args[0] === '--version') {
   process.exit(0);
 }
 if (args[0] === 'auth' && args[1] === 'status') {
-  out({ loggedIn: process.env.FAKE_CLAUDE_SIGNED_OUT !== '1', authMethod: 'claude.ai', email: 'test@example.com', subscriptionType: 'max' });
+  out({ loggedIn: process.env.FAKE_CLAUDE_SIGNED_OUT !== '1', authMethod: process.env.FAKE_CLAUDE_AUTH ?? 'claude.ai', email: 'test@example.com', subscriptionType: 'max' });
   process.exit(process.env.FAKE_CLAUDE_SIGNED_OUT === '1' ? 1 : 0);
 }
 

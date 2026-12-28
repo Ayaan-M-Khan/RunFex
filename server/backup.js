@@ -171,6 +171,7 @@ function restoredDetail(v, shown, kind) {
   if (out.previous) out.previous = { task_id: Number.isSafeInteger(out.previous.task_id) ? out.previous.task_id : null, name: String(out.previous.name ?? '').slice(0, 80) };
   for (const k of ['mode', 'folder', 'access', 'why', 'handoff']) if (out[k] != null && typeof out[k] !== 'string') out[k] = null;
   if (isNetworkPath(out.folder)) out.folder = null;
+  delete out.billed; // a file can't agree to costs for you
   delete out.workspace; // a separate copy on this computer isn't this task's
   if (out.isolation !== undefined && !Object.hasOwn(ISOLATION, out.isolation)) delete out.isolation;
   if (out.rounds !== undefined) out.rounds = cleanRounds(out.rounds);
