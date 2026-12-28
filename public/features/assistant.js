@@ -57,7 +57,7 @@ function assistantSetup(d) {
   </div>`;
 }
 
-export function createAssistant({ S, api, load, renderPage, openPanel, closeModal, CHAT, sending, shell, writes }) {
+export function createAssistant({ S, api, load, renderPage, openPanel, closeModal, CHAT, billed, sending, shell, writes }) {
   function routeNote(r) {
     return `<div class="route-note" title="${esc(r.why ?? '')}">${engineById(r.engine, r.engine_label)}<span>Automatic: ${esc(r.category_label ?? 'this request')} → <b>${esc(r.engine_label)}</b>${r.from ? ` <span class="faint">(switched from ${esc(r.from)})</span>` : ''}${r.handoff ? ` <span class="faint">· ${esc(r.handoff)}</span>` : ''}${sending.routeCompany(r)}</span></div>`;
   }
@@ -135,7 +135,7 @@ export function createAssistant({ S, api, load, renderPage, openPanel, closeModa
    * Sends a message, with any files attached to it, and reads the reply as it streams in. `again` (an AI's id) sends the
    * last message once more, to that AI, instead of new text. `engine`: the AI picked for this message alone.
    */
-  async function sendChat(text, { files = [], again = null, engine = null } = {}) {
+  async function sendChat(text, { files = [], again = null, engine = null, billingOk = false } = {}) {
     const c = S.chat;
     text = text.trim();
     if ((!text && !again) || c.streaming) return;
@@ -159,6 +159,7 @@ export function createAssistant({ S, api, load, renderPage, openPanel, closeModa
     c.draft = '';
     c.why = null; // a reply's 'Why?' chips close when you send the next message
     let current = null; // the assistant bubble being written
+    let bill = null; // an AI billed per use that you're asked about before anything is sent
     let turnEngine = again ?? engine; // the AI this request went to, once the server says
     const assistantBubble = () => {
       if (!current) {
@@ -185,7 +186,7 @@ export function createAssistant({ S, api, load, renderPage, openPanel, closeModa
       const res = await fetch(`/api/assistant/threads/${thread.id}/messages`, {
         method: 'POST',
         headers: { 'x-acc-request': '1', 'content-type': 'application/json' },
-        body: JSON.stringify(again ? { again: true, engine: again } : { text, ...(engine ? { engine } : {}), ...(files.length ? { files: files.map(({ name, text: t }) => ({ name, text: t })) } : {}) }),
+        body: JSON.stringify(again ? { again: true, engine: again, billing_ok: billingOk } : { text, billing_ok: billingOk, ...(engine ? { engine } : {}), ...(files.length ? { files: files.map(({ name, text: t }) => ({ name, text: t })) } : {}) }),
       });
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -224,6 +225,10 @@ export function createAssistant({ S, api, load, renderPage, openPanel, closeModa
           } else if (ev.type === 'turn') {
             if (current?.text) current = null;
             assistantBubble();
+          } else if (ev.type === 'billing') {
+            dropEmpty();
+            bill = ev;
+            giveBack(ev.unsent ?? text);
           } else if (ev.type === 'notice' || ev.type === 'error') {
             dropEmpty();
             thread.items.push({ role: ev.type === 'error' ? 'error' : 'notice', text: ev.type === 'error' ? ev.message : ev.text, handoff: Boolean(ev.handoff) });
@@ -253,6 +258,14 @@ export function createAssistant({ S, api, load, renderPage, openPanel, closeModa
         $('#chat-input')?.focus();
       }
       load({ force: true }); // the assistant may have changed budgets or started tasks
+    }
+    // Asked once it's back in the composer, so saying no, or closing the question, loses nothing.
+    if (bill && !billingOk && (await billed.confirm(bill)) && S.chat.thread === thread && !c.streaming) {
+      const sent = new Set(files);
+      c.files = (c.files ?? []).filter((f) => !sent.has(f));
+      const box = $('#chat-input');
+      if (box && !again) box.value = ''; // it's on its way, so it isn't your next message too
+      await sendChat(text, { files, again, engine, billingOk: true });
     }
   }
 

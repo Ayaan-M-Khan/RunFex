@@ -4,7 +4,7 @@ import { adapters } from './adapters/index.js';
 import { estimate, pastDurations, progressHistory } from './eta.js';
 import { listEngines } from './engine-list.js';
 import { EXTRA_ROLES, MAX_ROUNDS } from './team-roles.js';
-import { ROLES, lineupView, recentFolders, resumePoint, teamView } from './team.js';
+import { ROLES, lineupView, recentFolders, resumePoint, teamView, whyNoTeam } from './team.js';
 import { CATEGORIES } from './router.js';
 import { finishedRate, listAutomations } from './automations.js';
 import { comingUp } from './coming-up.js';
@@ -13,6 +13,7 @@ import { resumeInfo } from './projects.js';
 import { isRateReason, rateable } from './ratings.js';
 import { standingUsed } from './standing.js';
 import { localOnly } from './sending.js';
+import { billingView, signInRefusal } from './provider-rules.js';
 import { countedOnce } from './usage.js';
 import { listBudgets } from './budgets.js';
 import { attention } from './attention.js';
@@ -49,7 +50,8 @@ export function publicSettings() {
 
 /** The assistant engines and which one is in use, as the UI shows them. */
 export function engineState(settings = getSettings()) {
-  const engines = listEngines();
+  // Why each one that's ready isn't used for what runs by itself, or for AI teams and Ask all (provider-rules.js).
+  const engines = listEngines().map((e) => ({ ...e, not_for: e.ready ? { scheduled: signInRefusal(e.id, ['scheduled']), team: signInRefusal(e.id, ['team']) } : null }));
   const want = settings.assistant_engine ?? 'auto';
   const current = want === 'auto' ? engines.find((e) => e.ready) ?? null : engines.find((e) => e.id === want && e.ready) ?? null;
   return { engines, engine: current, engine_choice: want };
@@ -332,6 +334,7 @@ export function buildState(now = new Date()) {
   const budgets = listBudgets(now);
   const update = updateView();
   const backup = localBackupBrief();
+  const lineup = lineupView({ settings });
   return {
     demo: false,
     generated_at: nowIso(),
@@ -350,8 +353,9 @@ export function buildState(now = new Date()) {
     desktop_app: Boolean(globalThis.accDesktop),
     shortcut: globalThis.accShortcutState ?? null,
     ...engineState(settings),
-    team: { lineup: lineupView({ settings }), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])),
+    team: { lineup, why: lineup ? null : whyNoTeam(), roles: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])),
       extras: Object.fromEntries(Object.entries(EXTRA_ROLES).map(([k, r]) => [k, { title: r.title, does: r.does }])), max_rounds: MAX_ROUNDS },
+    billing: billingView(),
     task_kinds: CATEGORIES,
     automations,
     coming_up: comingUp(automations, { paused: Boolean(settings.automations_paused) || localOnly(), now }),

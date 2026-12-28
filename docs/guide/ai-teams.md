@@ -4,9 +4,11 @@ Several AIs on one goal: split the work, or compare their answers.
 
 The overview's command bar has three modes: **Ask** (the assistant), **AI team** (split the work) and **Ask all** (compare answers).
 
-**Ask all** sends one request to every connected AI (up to six) at the same time. Each answers on its own, then the builder (Claude Code first) combines the answers into one, saying where they disagreed. The task keeps every AI's answer, so you can compare them. If combining fails, the separate answers are still saved.
+**Ask all** sends one request to every connected AI that can take part (up to six) at the same time. Each answers on its own, then the builder (Claude Code first) combines the answers into one, saying where they disagreed. The task keeps every AI's answer, so you can compare them. If combining fails, the separate answers are still saved.
 
 - **One slow AI doesn't hold it up.** Once two AIs have answered, the rest get as long again as that took (at least a minute). Any still answering then are left out, the answers in hand are combined, and the task says who was left out.
+- **Which AIs take part.** AI teams and Ask all use AIs signed in with an API key or a cloud provider, GitHub Copilot, and Gemini through Antigravity. Claude and ChatGPT plans, Gemini CLI with a Google account and Cursor are left out, because their terms don't clearly allow it. Those still work for one task at a time. [The list](../provider-compliance.md#what-runfex-uses-each-sign-in-for).
+- **What it costs.** If one of them is billed per use, RunFex asks each time before it starts.
 - **Who gets it.** The command bar names each AI and its company before you send. **Settings → What leaves this computer** can also ask you first each time one request goes to several AIs (scheduled runs don't ask), and keep work from moving to another company by itself when an AI can't finish.
 - **Go on with one AI.** **Continue from here** on an Ask all task can ask them all again, or **Go on with** one of the AIs that answered: it continues from its own answer, as an assistant task with that AI.
 

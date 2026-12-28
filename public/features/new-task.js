@@ -12,8 +12,9 @@ export function createNewTask({
 }) {
   /** Who does each part of an AI team task, as a row of steps. */
   function lineupStrip(l) {
-    if (!l) return '<p class="fine">Connect an AI to use the team.</p>';
-    return `<div class="lineup">${teams.parts(l).map(([, label, who], i) => `${i ? '<span class="lineup-arrow" aria-hidden="true">→</span>' : ''}<span class="lineup-step">${engineById(who.id, who.label)}<span><b>${label}</b> ${esc(who.label)}</span></span>`).join('')}</div>`;
+    if (!l) return `<p class="fine">${esc(S.data?.team?.why ?? 'Connect an AI to use the team.')}</p>`;
+    const paid = [...new Set(teams.parts(l).filter(([, , who]) => who.per_use).map(([, , who]) => who.label))];
+    return `<div class="lineup">${teams.parts(l).map(([, label, who], i) => `${i ? '<span class="lineup-arrow" aria-hidden="true">→</span>' : ''}<span class="lineup-step">${engineById(who.id, who.label)}<span><b>${label}</b> ${esc(who.label)}</span></span>`).join('')}</div>${paid.length ? `<p class="faint small">Billed per use: ${esc(paid.join(', '))}. You’re asked before it starts.</p>` : ''}`;
   }
 
   /** The same, with which companies get the work. */
@@ -74,7 +75,7 @@ export function createNewTask({
       try {
         const way = reviews.modeOf('tt-way').isolation;
         const r = await api(`/api/team${folder ? `?folder=1&dir=${encodeURIComponent(folder)}${way === undefined ? '' : `&isolation=${way ?? ''}`}` : ''}`);
-        box.innerHTML = r.lineup ? teamStrip(r.lineup) : '<p class="fine err-text">Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor.</p>';
+        box.innerHTML = r.lineup ? teamStrip(r.lineup) : `<p class="fine err-text">${esc(r.why ?? 'Working in a folder needs an AI app on this computer: Claude Code, Codex, Gemini CLI, GitHub Copilot or Cursor.')}</p>`;
       } catch {
         /* keep the last lineup */
       }

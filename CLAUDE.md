@@ -42,6 +42,7 @@ If git tests fail in a cloud session, unset the `GIT_CONFIG_*` variables it sets
 - **CLIs run without a shell** through `server/local/cli.js`. Keep it that way for anything carrying user text.
 - **Don't loosen the limits on a run**: the allowlist of git commands, Claude Code with user settings only, and no Cursor in folders with hooks.
 - **Routing defaults are a choice.** Keep `STRENGTHS` in `server/router.js` unless asked to change it.
+- **What a sign-in may be used for** is in `server/provider-rules.js`: work that runs by itself (`uses: ['scheduled']`) and AI teams (`['team']`) need a sign-in that covers it, and an AI billed per use needs a yes. Pass `uses` and `billed` along with new kinds of run, and never hand work from a plan to a paid AI.
 - **Provider terms** are in [docs/provider-compliance.md](docs/provider-compliance.md). Several uses are still unclear. Never work around a provider's restriction, and never call one of those uses approved.
 
 ### Accounts and sign-in

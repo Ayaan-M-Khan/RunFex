@@ -169,7 +169,7 @@ export const claudeCode = local({
   description: 'Runs the Claude Code app you installed, with the sign-in you set up in it: a Claude plan, an API key or a cloud provider.',
   capabilities: { usage: 'local', cost: 'none', limits: 'none', tasks: 'local', control: 'none' },
   notes: [
-    'Uses the Claude Code app on this computer and the sign-in you set up in it. The assistant, background tasks and the daily summary can run through it. On a Claude plan they count toward that plan; with an API key or cloud provider they’re billed per use. If an API key is set in your environment, the app may use that instead, billed per use.',
+    'Uses the Claude Code app on this computer and the sign-in you set up in it. The chat and tasks you start can run through it. On a Claude plan they count toward that plan; with an API key or cloud provider they’re billed per use, and RunFex asks first. Schedules, AI teams and the automatic daily summary need the API key or cloud provider. If an API key is set in your environment, the app may use that instead of your plan.',
     'Usage comes from Claude Code’s own session logs on this computer, including sessions from the Claude desktop app. Token counts are the ones Claude Code recorded. Its log format isn’t a published interface, so an update to Claude Code can change what can be read. Cost is not shown because plan usage isn’t priced per token.',
     'Your Claude plan’s remaining limits aren’t written to those logs, so they are not shown.',
     'Sessions active in the last few minutes show as running tasks. They have no finish estimate because an interactive session has no set end.',
@@ -187,7 +187,10 @@ export const claudeCode = local({
     const j = tryJson(r.stdout.trim());
     if (typeof j?.loggedIn !== 'boolean') return unknownSignIn('Claude Code', r);
     const signedIn = j.loggedIn;
-    const method = j.authMethod && j.authMethod !== 'none' ? String(j.authMethod) : null;
+    // It calls every token passed to it "oauth_token". One meant for a gateway comes first when both are set, and is told
+    // apart by its variable (Claude Code's authentication page, "Authentication precedence").
+    const method = j.authMethod === 'oauth_token' && process.env.ANTHROPIC_AUTH_TOKEN && process.env.ANTHROPIC_BASE_URL ? 'gateway'
+      : j.authMethod && j.authMethod !== 'none' ? String(j.authMethod) : null;
     return {
       signed_in: signedIn,
       account: signedIn
@@ -283,7 +286,7 @@ export const codex = local({
   description: 'Runs the Codex CLI you installed, with the sign-in you set up in it: a ChatGPT plan or an API key.',
   capabilities: { usage: 'local', cost: 'none', limits: 'local', tasks: 'local', control: 'none' },
   notes: [
-    'Uses the Codex CLI on this computer and the sign-in you set up in it. The assistant and background tasks can run through it. If an API key is set in your environment, the app may use that instead, billed per use.',
+    'Uses the Codex CLI on this computer and the sign-in you set up in it. The chat and tasks you start can run through it. Schedules and AI teams need an API key, which is billed per use; RunFex asks first. If an API key is set in your environment, the app may use that instead of your plan.',
     'Usage and your plan’s usage limits come from Codex’s own session logs. Limits are as of the last Codex session, so they can be out of date until Codex runs again.',
     'Cost is not shown because plan usage isn’t priced per token.',
     'Codex runs read-only here, except in a task you give a folder: there it may change files in that folder (its workspace-write sandbox). It never gets git work, which goes to GitHub Copilot or Claude Code.',
@@ -299,10 +302,12 @@ export const codex = local({
   async statusCheck(cli) {
     const r = await runCli(cli, ['login', 'status'], { timeoutMs: 20_000 });
     const text = `${r.stdout}\n${r.stderr}`.trim();
+    // codex exec uses this key before any sign-in, and login status doesn't mention it.
+    if (process.env.CODEX_API_KEY?.trim()) return { signed_in: true, account: { email: null, plan: null, method: 'API key', org: null }, detail: null };
     const signedOut = /not logged in/i.test(text);
     if (r.code !== 0 && !signedOut) return unknownSignIn('Codex', r);
     const signedIn = !signedOut;
-    const method = /chatgpt/i.test(text) ? 'ChatGPT' : /api key/i.test(text) ? 'API key' : null;
+    const method = /bedrock/i.test(text) ? 'Amazon Bedrock' : /using (personal )?access token/i.test(text) ? 'access token' : /using chatgpt/i.test(text) ? 'ChatGPT' : /api key/i.test(text) ? 'API key' : null;
     return {
       signed_in: signedIn,
       account: signedIn ? { email: null, plan: null, method, org: null } : null,
@@ -370,8 +375,6 @@ export const codex = local({
 
 // ── Gemini CLI (Google account) ────────────────────────────────────────────
 function geminiSignIn() {
-  if (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) return { method: 'API key' };
-  if (process.env.GOOGLE_GENAI_USE_VERTEXAI || process.env.GOOGLE_CLOUD_PROJECT) return { method: 'Vertex AI' };
   const home = geminiHome();
   let settings = null;
   try {
@@ -387,9 +390,16 @@ function geminiSignIn() {
   } catch {
     email = null;
   }
+  // As Gemini CLI decides it: the way chosen in its settings, else these variables, in this order. GOOGLE_CLOUD_PROJECT
+  // isn't one of them, since organisations' Google accounts need it too.
+  if (selected) return selected === 'oauth-personal' ? { method: 'Google account', email } : { method: String(selected) };
+  const env = process.env;
+  if (env.GOOGLE_GENAI_USE_GCA === 'true') return { method: 'Google account', email };
+  if (env.GOOGLE_GENAI_USE_VERTEXAI === 'true') return { method: 'Vertex AI' };
+  if (env.GOOGLE_GEMINI_BASE_URL) return { method: 'gateway' };
+  if (env.GEMINI_API_KEY) return { method: 'API key' };
   if (fs.existsSync(path.join(home, 'oauth_creds.json'))) return { method: 'Google account', email };
-  if (selected) return { method: String(selected), email };
-  return null;
+  return env.GOOGLE_API_KEY ? { method: 'API key' } : null;
 }
 
 /** Google stopped serving personal accounts through Gemini CLI in June 2026; they use Antigravity CLI instead. */
@@ -412,7 +422,7 @@ export const geminiCli = local({
   description: 'For organisations with Gemini Code Assist Standard or Enterprise: sign in through the Gemini CLI. No API key. Personal, Google AI Pro and Ultra accounts use “Gemini (Antigravity)” instead.',
   capabilities: { usage: 'local', cost: 'none', limits: 'none', tasks: 'local', control: 'none' },
   notes: [
-    'Uses the Gemini CLI on this computer and the Google account it is signed in with. The assistant, background tasks and the AI team can run through it.',
+    'Uses the Gemini CLI on this computer and the sign-in you set up in it. The chat and tasks you start can run through it. Schedules and AI teams need a Gemini API key or Vertex AI, which are billed per use; RunFex asks first.',
     'Since June 2026, Google serves Gemini CLI only to organisations with Gemini Code Assist (Standard, Enterprise or for GitHub), and to paid API keys. Free, Google AI Pro and Ultra accounts get an error saying to move to Antigravity: connect “Gemini (Antigravity)” for those.',
     'Usage comes from Gemini CLI’s saved chats on this computer. Cost and plan limits are not in those files, so they are not shown.',
   ],
@@ -502,7 +512,7 @@ export const antigravityCli = local({
   notes: [
     'Uses Google’s Antigravity CLI (agy) on this computer and the Google account it is signed in with. Since June 2026 it replaces Gemini CLI for free, Google AI Pro and Ultra accounts.',
     'Google may use what you send through Antigravity to improve its products, and people may review it, unless your organisation’s plan or your Antigravity settings say otherwise. Don’t send anything confidential. You must be 18 or over.',
-    'In the chat it gets a read-only snapshot of your dashboard instead of the app’s functions, so it can answer questions but can’t change budgets or start tasks. It works fully as a member of the AI team.',
+    'In the chat it gets a read-only snapshot of your dashboard instead of the app’s functions, so it can answer questions but can’t change budgets or start tasks. It works fully as a member of the AI team. It isn’t used for schedules, which Google’s terms don’t mention.',
     'Antigravity doesn’t save usage on disk, so usage and sessions aren’t shown here.',
   ],
   cli: {
@@ -732,7 +742,7 @@ export const cursorCli = local({
   description: 'Sign in with your Cursor account through the Cursor CLI (agent). No API key.',
   capabilities: { usage: 'none', cost: 'none', limits: 'none', tasks: 'none', control: 'none' },
   notes: [
-    'Uses the Cursor CLI on this computer and the Cursor account it is signed in with. The assistant, background tasks and the AI team can run through it.',
+    'Uses the Cursor CLI on this computer and the Cursor account it is signed in with. The chat and tasks you start can run through it, but not schedules or AI teams: Cursor’s terms don’t clearly allow those.',
     'The Cursor CLI doesn’t write usage or request counts to disk, so usage and sessions aren’t shown here. Prompts run from this app count toward your Cursor plan.',
     'This is the Cursor CLI, not the Cursor editor. The editor’s own usage isn’t available outside Cursor.',
     'Cursor was renamed Grok Build in November 2026. RunFex works with the original Cursor CLI (cursor-agent). It hasn’t been tested with the new Grok Build CLI (grok).',

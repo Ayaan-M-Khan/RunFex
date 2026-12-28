@@ -15,7 +15,7 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
   checks go to GitHub.
 - Your content leaves the computer when an AI you connected works on it. That
   includes the daily summary, which an AI writes by itself every few hours
-  unless you switch it to fixed rules, and only once you have pressed OK or Continue on the
+  unless you switch it to fixed rules, if an AI's sign-in covers that, and only once you have pressed OK or Continue on the
   notice about what is sent.
 - The **Cloud Runner** is an optional app in your own Google AI Studio account.
   Once connected, usage stats (counts) are on by default; cloud sync (encrypted
@@ -68,6 +68,7 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
 | 18 | Task details | To show status, search, sort and remind | From runs, your scripts, the Cloud Runner feed and you | `tasks`, `task_progress`, `automation_runs`, `ratings`: name, status, times, error, tags, note, reminder, rating | No | With the task |
 | 19 | Token counts | To show usage | From AI app logs, provider APIs, the runner's feed, API replies, your scripts or your entry | `usage_daily`: one row a day, tool and model | No | Until you remove the tool or erase; the retention setting doesn't touch it |
 | 20 | Spending and budgets | To show cost and warn you | From provider cost APIs, your scripts or your entry | `usage_daily.cost_usd`, `integrations.budget_usd`, `settings` | No | As above |
+| 20a | What you agreed to pay for | To ask before an AI billed per use is used | You answer the question, or use the switches | `settings` (`billing_ok`: which AIs, since when, and the daily summary), `automations.billed_ok`, and on a task the AIs agreed to for it | No | Until you turn it off or erase; on a task, with the task |
 | 21 | Cloud copies | To restore on another computer | Made only with cloud sync on | In your Cloud Runner's Google Cloud project. Here: the key made from your passphrase (encrypted), salt, device name and status in `settings` | Yes, before upload. The passphrase isn't stored | The runner is designed to keep the newest five and one a day for the week before; its code isn't in this repository |
 | 22 | Device name and ID | To tell your computers apart on the runner | A general name ("Windows PC") or one you type; the ID is derived from `master.key` | `settings` for the name; the ID isn't stored | No | Until cloud sync is turned off |
 | 23 | Diagnostics | To find problems | Errors are printed to the process console. The Diagnostics page reads what is already stored, and checks a connection when you press the button (`server/diagnostics.js`) | No log file is written. The last error for a tool or task is kept in the database. The report is made when the page opens and isn't saved | No | Replaced or deleted with the item |
@@ -106,6 +107,7 @@ you restore.
 | 18 | Task details | Names, status, times and errors can go to an AI that looks at your tasks. RunFex leaves out your notes and tags. The runner gets counts | The AI; your runner | CSV, Markdown, backup | Delete the task | Yes; reminders aren't restored |
 | 19 | Token counts | Totals can go to an AI that looks at usage. The runner gets daily and monthly totals | The AI; your runner | CSV | Remove the tool or erase | Only what you logged, your scripts sent or the Claude API assistant used. The rest is read again, as far back as a sync goes |
 | 20 | Spending and budgets | Spend and budgets can go to an AI that writes the summary or looks at usage. Not sent to the runner | The AI | CSV | As above | Budgets and settings, and spending under the same rule as tokens |
+| 20a | What you agreed to pay for | No | No one | No | The switches in Settings and on the automation, or erase | Not included: a file can't agree for you. A restored automation comes back without it |
 | 21 | Cloud copies | Yes, already encrypted. The runner can see the device name, app version, time, size and checksum | Your runner, on Google's servers | Restore on any computer with the passphrase | "Delete all" in Settings → Cloud sync, or in the runner. Turning sync off doesn't delete copies | This is the backup |
 | 22 | Device name and ID | Yes, if you use the runner | Your runner | Not separately | Turn off usage stats, revoke the key, and delete copies | Not included |
 | 23 | Diagnostics | RunFex sends no crash or error reports. The Diagnostics report goes to your clipboard only when you press Copy. The last cloud sync error is part of usage stats | Whoever you give the report to; your runner, for that one error | Copy diagnostics | Erase | Errors on tasks are included |
@@ -211,7 +213,8 @@ snapshot of it instead.
 The daily summary sends tool names, status, errors and budgets, the names of
 running, upcoming and failed tasks, and spending (`buildFacts` in
 `server/summary.js`). By default an AI writes it every six hours while the app
-runs, but not before you have pressed OK or Continue on the notice about what is sent
+runs, if one's sign-in covers work that runs by itself
+(`server/provider-rules.js`), but not before you have pressed OK or Continue on the notice about what is sent
 (`mayAct` in `server/disclosure.js`). Automations don't wait for that notice.
 Settings → Assistant can build it from fixed rules, which sends nothing.
 

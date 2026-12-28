@@ -26,6 +26,7 @@ import { usualWay, wayLabel } from './profiles.js';
 import { BudgetError, askFirst, checkBudgets } from './budgets.js';
 import { noteRun, noteTask } from './run-usage.js';
 import { packStanding, standingFor, withStanding } from './standing.js';
+import { BillingError, NOT_BILLED, checkBilling, notByItself } from './provider-rules.js';
 import { DisclosureError, STAYED, companyOf, mayMove, stoppedLocally, movedNote, sameCompanyOnly } from './sending.js';
 import { CANCELLED, CLOSED, NOT_STARTED, throwIfStopped } from './outcome.js';
 import { HttpError, addUsage, cleanUsage, nowIso } from './util.js';
@@ -113,9 +114,12 @@ function otherCompanies(from, { folder, git }) {
 /**
  * Creates the task and starts it, or queues it when two are already running. `from`: the AI whose work it carries on,
  * or that asked for it. `by`: who started it, and `agreed`: you said yes to passing a limit (budgets.js).
+ * `billingAgreed`: you said yes to an AI billed per use, and `mayBill`: the automation may use one (provider-rules.js).
  */
-export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null, from = null, isolation: wanted = undefined, includeChanges = true, workspace = null, by = from ? 'ai' : 'you', agreed = false, automationId = null }) {
+export function startClaudeTask({ name, instructions, engine: engineId, previous = null, folder = null, from = null, isolation: wanted = undefined, includeChanges = true, workspace = null, by = from ? 'ai' : 'you', agreed = false, automationId = null, billingAgreed = false, mayBill = false }) {
   assertTaskStartAllowed();
+  // Nobody is there for what a schedule or a chain starts, so its AI's sign-in has to cover that.
+  const uses = by === 'schedule' || by === 'chain' ? ['scheduled'] : [];
   // With a folder, git requests may run git there (GitHub Copilot or Claude Code), and other work may change files.
   const dir = cleanFolder(folder);
   // How it may change the folder (workspaces.js): directly, or in a separate copy you review first, or not at all.
@@ -127,7 +131,7 @@ export function startClaudeTask({ name, instructions, engine: engineId, previous
   if (isolation === 'branch' && !workspace) quickBranchCheck(dir);
   // On Automatic, the task goes to the best AI for it. Fails early, with a readable message, when nothing is ready.
   const auto = (engineId ?? (projectEngine(dir) ? 'auto' : getSettings().assistant_engine ?? 'auto')) === 'auto';
-  const engine = chooseEngine(engineId, { exclude: auto ? otherCompanies(from, { folder: dir, git }) : [], text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git, folder: dir, isolation });
+  const engine = chooseEngine(engineId, { exclude: auto ? otherCompanies(from, { folder: dir, git }) : [], text: `${name}\n${instructions}`, needsTools: true, needsFiles: Boolean(dir), needsGit: git, folder: dir, isolation, uses, billed: mayBill });
   if (dir && engine.kind !== 'cli') throw new HttpError(400, 'Working in a folder needs an AI app on this computer, not the Claude API.');
   if (git && !engine.git) throw new HttpError(400, `${engine.label} can’t be limited to git commands. Use Automatic, GitHub Copilot or Claude Code for git work.`);
   const unsafe = dir ? isolationProblem(engine, isolation) : null;
@@ -136,16 +140,19 @@ export function startClaudeTask({ name, instructions, engine: engineId, previous
   if (engine.route) logRoute('task', { engine, category: engine.route.category, why: engine.route.why }, name);
   const integ = assistantIntegration();
   if (!integ.enabled) throw new HttpError(409, 'The built-in assistant tool is turned off on the AI Tools page.');
+  const billed = checkBilling({ by, agreed: billingAgreed, engines: [engine.id], automation: mayBill });
   checkBudgets({ by, agreed, engines: [engine.id], folder: dir, automationId });
   const now = nowIso();
   const copy = isolation && isolation !== 'read' ? workspace ?? createWorkspace({ folder: dir, isolation, include: includeChanges, name }) : null;
-  const detail = previous?.result || dir || engine.route
+  const detail = previous?.result || dir || engine.route || uses.length || billed.length
     ? JSON.stringify({
         ...(previous?.result ? { previous: { task_id: previous.task_id ?? null, name: String(previous.name ?? '').slice(0, 80), request: previous.request ?? null, result: previous.result } } : {}),
         ...(dir ? { folder: dir, access } : {}),
         ...(isolation ? { isolation } : {}),
         ...(copy ? { workspace: copy } : {}),
         ...(engine.route ? { routed: true, why: engine.route.why } : {}),
+        ...(uses.length ? { uses } : {}),
+        ...(billed.length ? { billed } : {}), // the AIs billed per use that you agreed to for it
       })
     : null;
   const key = `task-${randomToken(6)}`;
@@ -230,6 +237,8 @@ async function execute(id, lock) {
         access: work.access ?? 'none',
         confine: Boolean(work.workspace),
         project: work.folder,
+        uses: work.uses ?? [],
+        billed: work.billed ?? [],
         onUsage: (u) => noteRun(task.external_id, task.runner, u),
       });
       const finalText = out.text.trim();
@@ -240,6 +249,7 @@ async function execute(id, lock) {
       const stopped = isAbort(err) || ctrl.signal.aborted;
       const moved = !stopped && err.unusable ? handOver(task, work, err.message) : null;
       if (moved?.stayed) err.message += STAYED;
+      if (moved?.billed) err.message += NOT_BILLED;
       if (moved?.limited) err.message += ' It wasn’t handed over: the other AIs that could take it have reached a limit you set.';
       const next = moved?.engine ? moved : null;
       if (next) {
@@ -316,7 +326,7 @@ const viaTeam = (fn, id) => {
   try {
     return fn(id);
   } catch (err) {
-    if (err instanceof BudgetError) throw err; // you're asked first (budgets.js)
+    if (err instanceof BudgetError || err instanceof BillingError) throw err; // you're asked first
     throw new ToolInputError(err.message);
   }
 };
@@ -343,15 +353,15 @@ export function cancelClaudeTask(id) {
  * Runs a finished task again: the same way, or (an assistant task only) with the AI you pick this time. An AI team
  * that stopped partway can `resume`: keep the steps it finished and pick up from the one that stopped.
  */
-export function retryClaudeTask(id, { engine, resume = false, by = 'you', agreed = false } = {}) {
+export function retryClaudeTask(id, { engine, resume = false, by = 'you', agreed = false, billingAgreed = false } = {}) {
   const t = ownTask(id);
-  if (t.runner === 'team') return viaTeam((x) => retryTeamTask(x, { resume, by, agreed }), id);
+  if (t.runner === 'team') return viaTeam((x) => retryTeamTask(x, { resume, by, agreed, billingAgreed }), id);
   if (t.status === 'running' || t.status === 'queued') throw new ToolInputError(`“${t.name}” is still ${t.status}.`);
   let next;
   try {
-    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined, from: t.runner, by, agreed, ...sameWay(readWork(t)) });
+    next = startClaudeTask({ name: t.name, instructions: t.description ?? '', previous: previousAgain(readPrevious(t)), folder: readWork(t).folder, engine: engine ?? undefined, from: t.runner, by, agreed, billingAgreed, ...sameWay(readWork(t)) });
   } catch (err) {
-    throw err instanceof BudgetError ? err : new ToolInputError(err.message);
+    throw err instanceof BudgetError || err instanceof BillingError ? err : new ToolInputError(err.message);
   }
   return { ok: true, task_id: next.id, status: next.status, runner: next.runner };
 }
@@ -389,19 +399,21 @@ const save = (id, cols) => db.prepare(`UPDATE tasks SET ${Object.keys(cols).map(
 /**
  * When the AI that Automatic picked for a task can't take it at all (not installed, or its account can't use it),
  * the next best ready AI for the same work gets it, at most twice. { stayed } when only
- * another company's could, and you chose against that; { limited } when only AIs past a limit that asks you could. A task you sent to a specific AI isn't moved.
+ * another company's could, and you chose against that; { billed } when only one billed per use could; { limited } when only AIs past a limit that asks you could. A task you sent to a specific AI isn't moved.
  */
 function handOver(task, work, message) {
   if (!work.routed) return null;
   const tried = [...(work.tried ?? []), task.runner];
   if (tried.length > 2) return null;
-  const ask = (exclude) => routeTask(`${task.name}\n${task.description}`, { needsTools: true, needsFiles: Boolean(work.folder), needsGit: work.access === 'git', exclude, folder: work.folder });
+  const ask = (exclude) => routeTask(`${task.name}\n${task.description}`, { needsTools: true, needsFiles: Boolean(work.folder), needsGit: work.access === 'git', exclude, folder: work.folder, uses: work.uses ?? [] });
   // With "Stay with the same company" on, only that company's other AIs may take it (disclosure.js).
   const limited = askFirst(listEngines({ folder: work.folder }).filter((e) => e.ready).map((e) => e.id));
-  const r = ask([...tried, ...limited, ...notFor(work.isolation), ...(sameCompanyOnly() ? listEngines().filter((e) => !mayMove(task.runner, e.id)).map((e) => e.id) : [])]);
+  const paid = notByItself(task.runner, work.billed);
+  const r = ask([...tried, ...paid, ...limited, ...notFor(work.isolation), ...(sameCompanyOnly() ? listEngines().filter((e) => !mayMove(task.runner, e.id)).map((e) => e.id) : [])]);
   if (!r) {
-    if (sameCompanyOnly() && ask([...tried, ...limited, ...notFor(work.isolation)])) return { stayed: true };
-    return limited.length && ask([...tried, ...notFor(work.isolation)]) ? { limited: true } : null;
+    if (sameCompanyOnly() && ask([...tried, ...paid, ...limited, ...notFor(work.isolation)])) return { stayed: true };
+    if (paid.length && ask([...tried, ...limited, ...notFor(work.isolation)])) return { billed: true };
+    return limited.length && ask([...tried, ...paid, ...notFor(work.isolation)]) ? { limited: true } : null;
   }
   const was = listEngines().find((e) => e.id === task.runner)?.label ?? task.runner;
   const note = `${work.handoff ? `${work.handoff} ` : ''}${was} couldn’t take it (${String(message).slice(0, 160)}), so ${r.engine.label} took over.${movedNote(task.runner, r.engine.id)}`;
@@ -443,7 +455,7 @@ const RESULT_CONTEXT_LIMIT = 24_000;
  * the same way: an assistant task, an AI team (in the same folder) or Ask all. After Ask all you can instead go on with
  * one of the AIs that answered (`engine`): an assistant task with that AI, building on its own answer.
  */
-export function followUpTask(id, text, { engine = null, agreed = false } = {}) {
+export function followUpTask(id, text, { engine = null, agreed = false, billingAgreed = false } = {}) {
   const t = ownTask(id);
   if (typeof text !== 'string' || !text.trim() || text.length > 2000) throw new HttpError(400, 'Write what to do next, up to 2,000 characters.');
   if (t.status !== 'completed' && t.status !== 'failed') throw new HttpError(400, `“${t.name}” is still ${t.status}. Follow up when it finishes.`);
@@ -469,13 +481,13 @@ export function followUpTask(id, text, { engine = null, agreed = false } = {}) {
     const own = detail.stages?.find((s) => s.key === `answer-${engine}` && s.status === 'done' && s.output);
     if (!own) throw new HttpError(400, 'Pick one of the AIs that answered.');
     const mine = own.output.length > RESULT_CONTEXT_LIMIT ? `${own.output.slice(0, RESULT_CONTEXT_LIMIT)}\n\n[…the rest is left out for length]` : own.output;
-    const next = startClaudeTask({ name, instructions: text.trim(), previous: { ...previous, name: `${t.name} (${own.engine_label}’s answer)`.slice(0, 80), result: mine }, engine, agreed });
+    const next = startClaudeTask({ name, instructions: text.trim(), previous: { ...previous, name: `${t.name} (${own.engine_label}’s answer)`.slice(0, 80), result: mine }, engine, agreed, billingAgreed });
     return { ok: true, task_id: next.id, status: next.status, kind: 'task', runner: next.runner };
   }
   const way = { ...sameWay(readWork(t)), ...followedCopy(t, readWork(t), text) };
   const next = team
-    ? startTeamTask({ goal: text.trim(), folder: detail.folder ?? null, mode: detail.mode ?? 'team', name, previous, agreed, ...way })
-    : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same, from: t.runner, by: 'you', agreed, ...way });
+    ? startTeamTask({ goal: text.trim(), folder: detail.folder ?? null, mode: detail.mode ?? 'team', name, previous, agreed, billingAgreed, ...way })
+    : startClaudeTask({ name, instructions: text.trim(), previous, folder: readWork(t).folder, engine: same, from: t.runner, by: 'you', agreed, billingAgreed, ...way });
   return { ok: true, task_id: next.id, status: next.status, kind: team ? 'team' : 'task' };
 }
 

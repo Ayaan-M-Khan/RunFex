@@ -19,6 +19,7 @@ import { HttpError, median, notCancelledSql, nowIso, runMs } from './util.js';
 import { ISOLATION, cleanIsolation, quickBranchCheck } from './workspaces.js';
 import { usualWay } from './profiles.js';
 import { BudgetError } from './budgets.js';
+import { BillingError, SignInError } from './provider-rules.js';
 import { mainRateable, ratingOf } from './ratings.js';
 import { adapters } from './adapters/index.js';
 import { skippedAutomation } from './disclosure.js';
@@ -224,6 +225,7 @@ const view = (r, ratings = runRatings(r.id)) => {
     enabled: Boolean(r.enabled), next_run_at: r.enabled ? r.next_run_at : null, last_run_at: r.last_run_at, last_error: r.last_error,
     last_task: last ? { id: last.id, status: last.status, outcome: last.outcome ?? null, finished_at: last.finished_at, rate } : null, created_at: r.created_at,
     skipped: isSkipped(r, schedule),
+    may_bill: r.billed_ok === 1, // when it runs by itself, it may use AIs billed per use (provider-rules.js)
     run_ratings: ratings.get(r.id) ?? { good: 0, poor: 0, to_rate: 0 },
     run_record: runRecord(r.id),
     // Chained: the automation that runs when one of this one's runs completes.
@@ -269,10 +271,13 @@ export function createAutomation(input) {
     const { lastInsertRowid } = db
       .prepare('INSERT INTO automations(name, prompt, mode, folder, isolation, schedule, enabled, next_run_at, created_at) VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?)')
       .run(a.name, a.prompt, a.mode, a.folder, a.isolation, JSON.stringify(a.schedule), next, now);
+    if (input.may_bill === true) setBilling(lastInsertRowid, true);
     if ('then_id' in input) setChain(lastInsertRowid, input.then_id);
     return view(row(lastInsertRowid));
   });
 }
+
+const setBilling = (id, on) => db.prepare('UPDATE automations SET billed_ok = ? WHERE id = ?').run(on ? 1 : 0, id);
 
 const CHAIN_MAX = 5; // automations one finished run can set off in a row
 
@@ -383,6 +388,7 @@ export function updateAutomation(id, patch) {
   return tx(() => {
     db.prepare('UPDATE automations SET name = ?, prompt = ?, mode = ?, folder = ?, isolation = ?, schedule = ?, enabled = ?, next_run_at = ?, last_error = CASE WHEN ? THEN NULL ELSE last_error END WHERE id = ?')
       .run(a.name, a.prompt, a.mode, a.folder, a.isolation, JSON.stringify(a.schedule), enabled, next, enabled && !cur.enabled ? 1 : 0, cur.id);
+    if (typeof patch.may_bill === 'boolean') setBilling(cur.id, patch.may_bill);
     if ('then_id' in patch) setChain(cur.id, patch.then_id);
     return view(row(cur.id));
   });
@@ -436,7 +442,7 @@ export function deleteAutomation(id) {
  * scheduled or chained run has nobody to ask: only the date is filled in, and any other {{…}} (in a prompt saved before
  * blanks existed) stays as you wrote it.
  */
-export function runAutomation(id, { scheduled = false, chained = false, values = null, agreed = false, now = new Date() } = {}) {
+export function runAutomation(id, { scheduled = false, chained = false, values = null, agreed = false, billingAgreed = false, now = new Date() } = {}) {
   assertTaskStartAllowed();
   const r = row(id);
   const schedule = JSON.parse(r.schedule);
@@ -456,7 +462,7 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
   if (scheduled) db.prepare('UPDATE automations SET next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?').run(next, done, r.id);
   try {
     const prompt = filled?.text ?? fillBuiltIns(r.prompt, now);
-    const by = { by: scheduled ? 'schedule' : chained ? 'chain' : 'you', agreed, automationId: r.id };
+    const by = { by: scheduled ? 'schedule' : chained ? 'chain' : 'you', agreed, automationId: r.id, billingAgreed, mayBill: r.billed_ok === 1 };
     const t = r.mode === 'task'
       ? startClaudeTask({ name: r.name, instructions: prompt, folder: r.folder ?? null, isolation: r.isolation ?? null, ...by })
       : startTeamTask({ goal: prompt, mode: r.mode, name: r.name, folder: r.mode === 'team' ? r.folder : null, isolation: r.mode === 'team' ? r.isolation ?? null : null, ...by });
@@ -467,6 +473,11 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
       .run(r.id, t.id, scheduled ? r.next_run_at : null, scheduled ? 'schedule' : chained ? 'chain' : 'you');
     return { ok: true, task_id: t.id, status: t.status };
   } catch (err) {
+    if (err instanceof BillingError) throw err; // you're asked first
+    if (err instanceof SignInError && (scheduled || chained)) {
+      heldBySignInRules(r, err, { next, done, due: scheduled ? r.next_run_at : null, now });
+      return { ok: false, skipped: true };
+    }
     if (err instanceof BudgetError) {
       if (!scheduled && !chained) throw err; // you're asked first
       heldBack(r, err, { next, done, due: scheduled ? r.next_run_at : null, now });
@@ -479,6 +490,18 @@ export function runAutomation(id, { scheduled = false, chained = false, values =
     if (!scheduled) throw err;
     return { ok: false, error: err.message };
   }
+}
+
+/**
+ * A run that would have started by itself, held back because no AI's sign-in covers that or because its AI is billed per
+ * use and you haven't allowed it here (provider-rules.js). It isn't a failure: the automation stays as you set it, and
+ * you can still run it yourself. One alert until it runs again or the reason changes; every time is in its History.
+ */
+function heldBySignInRules(r, err, { next, done, due, now }) {
+  const note = `${err.message} ${done ? 'You can still run it yourself with Run now.' : 'It stays on, and you can still run it yourself with Run now.'}`;
+  db.prepare('UPDATE automations SET last_error = ?, next_run_at = ?, enabled = CASE WHEN ? THEN 0 ELSE enabled END WHERE id = ?').run(note, next, done, r.id);
+  logMiss(r.id, 'paused', err.message, { due, now });
+  if (r.last_error !== note) notify({ kind: 'my_task_done', severity: 'warn', title: `Automation didn’t run: ${r.name}`, body: note, dedupe: `auto:${r.id}:${now.toISOString().slice(0, 16)}` });
 }
 
 /**

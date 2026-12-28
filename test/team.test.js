@@ -15,6 +15,7 @@ process.env.CLAUDE_CONFIG_DIR = path.join(tmp, 'claude');
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url));
 const { db, getSettings, setRaw } = await import('../server/db.js');
+await (await import('./fixtures/sign-ins.mjs')).anySignIn(); // the sign-in rules have their own tests
 const saveSettings = (s) => setRaw('settings', s);
 const { claudeCode, codex } = await import('../server/adapters/local.js');
 const { syncIntegration } = await import('../server/sync.js');

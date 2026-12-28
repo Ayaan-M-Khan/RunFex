@@ -1,6 +1,6 @@
 # AI provider terms
 
-**Last reviewed: 26 December 2026**, against RunFex 1.34.0 and the corrections listed at the end. The Anthropic, OpenAI, Google and Cursor pages that decide scheduled, plan and team use were [read again on 28 December](#second-look-on-28-december-2026).
+**Last reviewed: 26 December 2026**, against RunFex 1.34.0 and the corrections listed at the end. The Anthropic, OpenAI, Google and Cursor pages that decide scheduled, plan and team use were [read again on 28 December](#second-look-on-28-december-2026). What RunFex does about the unclear ones is in [What RunFex uses each sign-in for](#what-runfex-uses-each-sign-in-for).
 
 This is an engineering review of the providers' published terms and documentation. It is not legal advice, and it does not promise that RunFex, or your use of it, meets anyone's terms. No provider was contacted, and none has reviewed or approved RunFex. Your own agreement with each provider decides what you may do.
 
@@ -49,7 +49,7 @@ A row marked "requires clarification" or "unsupported" above has an official rou
 | Provider | Least settled in RunFex | Official alternative | Works in RunFex today? |
 | --- | --- | --- | --- |
 | Anthropic | Scheduled, chained and team runs on a plan | An API key from the Console, in Claude Code or as RunFex's Claude API key. Max, Ultra and Team plans have included monthly API credits since 7 October 2026† | Yes |
-| OpenAI | Scheduled and team runs on a ChatGPT plan | Codex signed in with an API key, "the recommended default for automation".† Access tokens for schedulers exist for Enterprise workspaces† | API key: yes. Access tokens: not tested |
+| OpenAI | Scheduled and team runs on a ChatGPT plan | Codex signed in with an API key, "the recommended default for automation".† Access tokens for schedulers exist for Enterprise workspaces† | API key: yes. Access tokens: accepted for schedules, not tested with a real one |
 | Google, Gemini CLI | Google sign-in of any kind; personal accounts are unsupported | A Gemini API key or Vertex AI | Yes |
 | Google, Antigravity | Scheduled runs and text-only chat | Gemini CLI with a Gemini API key | Yes |
 | GitHub Copilot | Nothing marked unclear | Copilot's Agent Client Protocol is the clearest permission for another app | No, RunFex uses `copilot -p` |
@@ -58,12 +58,47 @@ A row marked "requires clarification" or "unsupported" above has an official rou
 
 **Recommended for RunFex itself**
 
-1. Tell people, where they turn on a schedule or an AI team, when the app they chose is signed in with a plan whose terms don't settle it. Today the Automations page and the README say this in general.
-2. Consider scheduling only on API keys by default. This changes what works today, so it is the owner's choice.
-3. Add Grok Build's own CLI or SDK, and stop offering the original Cursor CLI for schedules if Cursor gives no answer.
-4. Don't add ways round a provider's sign-in, limits or automation rules.
+1. Keep unclear plan sign-ins out of schedules and AI teams. Done after 1.35.0: see the next section.
+2. Add Grok Build's own CLI or SDK, which has a documented way to run in scripts. Until then no Cursor sign-in is used for schedules or AI teams.
+3. Don't add ways round a provider's sign-in, limits or automation rules.
+4. Ask the providers. Letters are drafted; sending them is the owner's choice.
 
 Commercial use: people using RunFex at work need an account that allows it. Selling RunFex or hosting it for others still **requires legal review** for every provider.
+
+## What RunFex uses each sign-in for
+
+The owner decided on 28 December 2026 that schedules and AI teams need an API key or another sign-in meant for automation wherever a plan's terms are unclear. The rules are in `server/provider-rules.js`. They are RunFex's own caution. "Used" doesn't mean a provider approved it, and "not used" doesn't mean a provider forbids it.
+
+| Sign-in | Work you start, one AI | Runs by itself: schedules, chains, the daily summary | AI team, Ask all |
+| --- | --- | --- | --- |
+| Claude Code with an API key, key helper, cloud provider or gateway | Used | Used | Used |
+| Claude Code with a plan, or a token from `claude setup-token` | Used | Not used | Not used |
+| Codex with an API key or Amazon Bedrock | Used | Used | Used |
+| Codex with an access token, described by OpenAI for "trusted scripts, schedulers, and private CI runners"† | Used | Used | Not used |
+| Codex with a ChatGPT plan | Used | Not used | Not used |
+| Gemini CLI with a Gemini API key or Vertex AI | Used | Used | Used |
+| Gemini CLI with a Google account | Used | Not used | Not used |
+| Antigravity | Used | Not used | Used |
+| GitHub Copilot | Used | Used | Used |
+| Cursor's original CLI | Used | Not used | Not used |
+| Claude API key | Used | Used | Used |
+
+- A sign-in RunFex can't recognise counts as a plan. **Run now** on an automation is work you start.
+- `claude setup-token` makes a token for scripts, but it draws on the plan and the legal page's limits still apply, so it isn't treated as an API key.
+- The sign-in is checked when work starts and again just before each scheduled or team run. The app's answer can be up to a minute old.
+- A scheduled run that no sign-in covers is skipped. The automation stays on as you set it, raises one alert, and its History says why.
+- **Work you start with one AI on a plan still works.** Several of those uses are marked "requires clarification" above. They have the stronger case, and RunFex doesn't claim they are settled.
+
+**Before a run that may cost money.** API keys, cloud accounts and gateways are billed for each use.
+
+- RunFex asks before it uses one for something you start. You can choose not to be asked again for that AI. AI teams and Ask all ask every time.
+- Each automation has its own switch for it, and so has the daily summary. Both are off until you turn them on.
+- Work is never handed from a plan to an AI billed per use unless you agreed to that AI for that work. If an app has become billed per use since the work was started, the run stops before it begins.
+- RunFex can't tell the price beforehand, and it can't see extra charges a provider adds to a plan.
+
+**When you update.** Tools, sign-ins, automations and their schedules stay as they were. If you had picked an AI billed per use for everything, you aren't asked about it again. An automation whose last run used only AIs billed per use may go on using them.
+
+**How each app reports its sign-in.** Checked with the real apps on 28 December 2026, without an account: Claude Code 2.1.358 (`claude auth status --json`) and Codex 0.180.0 (`codex login status`), and Gemini CLI's source. Claude Code reports an API key when one is set, even next to a plan sign-in. `codex login status` leaves out `CODEX_API_KEY`, which `codex exec` uses first, so RunFex looks for that itself.
 
 ## What RunFex does with every app
 
@@ -264,7 +299,8 @@ The questions for each provider, and those for a lawyer, are in
 | OpenAI | Codex authentication†, Terms of Use† | No change. API keys are named for "programmatic Codex CLI workflows" |
 | Google | Antigravity terms†, Gemini API terms† | No change. Headless mode and third-party interfaces are allowed; schedules aren't mentioned |
 | Cursor | Terms of Service†, SpaceXSI policy and terms†, Grok Build's [headless](https://docs.grok.com/build/cli/headless-scripting.md)† and [SDK](https://docs.grok.com/build/agents-window/sdk/typescript)† pages | Cursor's own headless page now leads to Grok Build's, which doesn't mention the original CLI. Every use of it stays unclear |
-| GitHub Copilot, Perplexity | Not read again | As on 26 December |
+| GitHub Copilot | Running the CLI programmatically† | No change. `copilot -p` is documented for "scripts, CI/CD pipelines, and automation workflows" |
+| Perplexity | Not read again | As on 26 December |
 
 ## Sources
 

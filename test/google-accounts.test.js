@@ -654,7 +654,7 @@ test('a database from 1.35 gets the new columns, a copy is kept first, and its a
   d = new DatabaseSync(file);
   const u = d.prepare('SELECT * FROM users').get();
   assert.deepEqual([u.username, u.pass_hash, u.google_sub, u.google_iss, u.totp_secret_enc], ['owner', 'scrypt$x$y', '42', 'https://accounts.google.com', 'v1:kept']);
-  assert.equal(d.prepare('PRAGMA user_version').get().user_version, 3);
+  assert.equal(d.prepare('PRAGMA user_version').get().user_version, 4);
   d.close();
   const points = fs.readdirSync(dir, { recursive: true }).filter((f) => /before-update|recovery/i.test(String(f)));
   assert.ok(points.length > 0, 'an exact copy from before is there to go back to');
