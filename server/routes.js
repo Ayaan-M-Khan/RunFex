@@ -718,8 +718,10 @@ export function apiRoutes(app) {
 
   // ── AI team ──
   app.get('/api/team', (req, res) => {
-    const lineup = lineupView({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir), isolation: req.query.isolation === undefined ? usualWay(usableFolder(req.query.dir), { team: true }) : cleanIsolation(req.query.isolation), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null });
-    res.json({ lineup, why: lineup ? null : whyNoTeam({ folder: req.query.folder === '1', dir: usableFolder(req.query.dir) }) });
+    const dir = usableFolder(req.query.dir);
+    const folder = req.query.folder === '1';
+    const lineup = lineupView({ folder, dir, isolation: req.query.isolation === undefined ? usualWay(dir, { team: true }) : cleanIsolation(req.query.isolation), text: typeof req.query.text === 'string' && req.query.text.trim() ? req.query.text.slice(0, 4000) : null });
+    res.json({ lineup, why: lineup ? null : whyNoTeam({ folder, dir }) });
   });
 
   /** Where a request would go, for the live hint under the command bar. Costs nothing: no AI is asked. */
