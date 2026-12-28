@@ -155,7 +155,13 @@ db.close();
       $first = Start-Process -FilePath $candidate -ArgumentList '/S --updated --force-run' -WindowStyle Hidden -PassThru
       Start-Sleep -Seconds 4
       if ($first.HasExited) { Write-Host "First attempt already finished ($($first.ExitCode)); the retry still has to succeed." }
-      else { taskkill /PID $first.Id /T /F | Out-Null; Write-Host 'Stopped the first installer attempt part-way.' }
+      else {
+        taskkill /PID $first.Id /T /F | Out-Null
+        # taskkill reports an error when a child process ends before its turn. What counts is that the installer stopped.
+        if (!$first.WaitForExit(15000)) { throw 'The first installer attempt could not be stopped.' }
+        $global:LASTEXITCODE = 0
+        Write-Host 'Stopped the first installer attempt part-way.'
+      }
       Stop-FixtureApp
       # The new version may already have started and moved the profile; either way it must be whole, in one folder.
       $whole = @(@($legacyProfile, $profilePath) | Where-Object {

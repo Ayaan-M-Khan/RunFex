@@ -84,6 +84,25 @@ test('after the computer’s time zone changes, runs keep their local time, and 
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 0);
 });
 
+test('going west after the day’s run, before its time there, brings back neither that run nor a skipped one', { ...zoned }, (t) => {
+  // 10:20 in New York is 07:20 in Los Angeles: today's 09:00 run is done, and 09:00 is still to come.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-28T15:20:00Z') });
+  runDueAutomations(new Date());
+  const a = createAutomation(daily);
+  const b = createAutomation(daily);
+  skipNextRun(b.id);
+  process.env.TZ = 'America/Los_Angeles';
+  for (let minute = 0; minute < 3; minute++) {
+    runDueAutomations(new Date());
+    assert.equal(local(new Date(get(a.id).next_run_at)), '2026-12-29 09:00');
+    assert.equal(local(new Date(get(b.id).next_run_at)), '2026-12-30 09:00');
+    t.mock.timers.tick(60_000);
+  }
+  t.mock.timers.setTime(Date.parse('2026-12-28T17:01:00Z'));
+  runDueAutomations(new Date());
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 0, 'nothing runs a second time today');
+});
+
 test('a clock that was wrongly set ahead and then corrected doesn’t hold runs back for years', () => {
   const a = createAutomation(daily);
   const usual = a.next_run_at;

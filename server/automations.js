@@ -503,6 +503,7 @@ function clockIn(zone, iso) {
  * Keeps the next runs right when the computer's clock moved. In a new time zone each run keeps its time of day (09:00
  * stays 09:00), and a run you skipped stays skipped. A clock that was set far ahead and then corrected would leave a
  * repeating automation waiting for a date that's years away, so one further off than a skip explains starts over.
+ * Going west, the day's run can already be done though its time is still to come here, so all but hourly runs get a day more.
  */
 function followClock(now) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -522,7 +523,10 @@ function followClock(now) {
           logMiss(r.id, 'missed', 'The computer’s time zone changed, and its time had already passed there.', { now });
         }
       }
-      if (repeats(schedule) && next > nextRun(schedule, nextRun(schedule, now))) next = nextRun(schedule, now);
+      if (repeats(schedule)) {
+        const from = schedule.every === 'hour' ? now : new Date(now.getTime() + 86_400_000);
+        if (next > nextRun(schedule, nextRun(schedule, from))) next = nextRun(schedule, now);
+      }
       if (next.toISOString() !== r.next_run_at) save.run(next.toISOString(), r.id);
     } catch (err) {
       console.error(`[acc] automation ${r.id}:`, err.message);

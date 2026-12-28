@@ -64,8 +64,9 @@ after(() => {
 });
 const base = `http://127.0.0.1:${srv.port}`;
 let cookie = '';
+// A new connection each time: the server shares this process, so a slow test can outlast a kept one.
 const call = async (method, url, body) => {
-  const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', 'x-acc-request': '1', cookie }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(base + url, { method, headers: { 'content-type': 'application/json', 'x-acc-request': '1', cookie, connection: 'close' }, body: body ? JSON.stringify(body) : undefined });
   const set = r.headers.get('set-cookie');
   if (set) cookie = set.split(';')[0];
   const text = await r.text();
