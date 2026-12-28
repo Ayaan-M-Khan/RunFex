@@ -291,6 +291,9 @@ const RECENT_MS = 10 * 60_000;
 const viaGoogleRecently = (user) => ['google', 'google+2fa'].includes(user.method) && Date.now() - user.started < RECENT_MS && Boolean(userRow(user.id)?.google_sub);
 /** For an account without a password: signed in, or confirmed it's them, with Google in the last 10 minutes. */
 const confirmedRecently = (user) => viaGoogleRecently(user) || Date.now() - user.confirmed < RECENT_MS;
+/** How much longer each of those counts, in ms, so the page stops saying so in time. */
+const resetLeft = (user) => (viaGoogleRecently(user) ? user.started + RECENT_MS - Date.now() : 0);
+const confirmedLeft = (user) => Math.max(0, resetLeft(user), user.confirmed + RECENT_MS - Date.now());
 
 /** For other routes that ask for your password again: throttled, and wrong ones count toward the lockout. */
 export async function confirmPassword(user, password) {
@@ -305,7 +308,7 @@ async function requirePassword(user, password, session) {
   if (lockedOut(user.id)) throw new HttpError(429, 'This account is locked for 15 minutes after too many wrong passwords.');
   if (!hasPassword(user)) {
     if (confirmedRecently(session)) return;
-    throw new HttpError(403, 'Confirm it’s you with Google first. Your account has no password.');
+    throw Object.assign(new HttpError(403, 'Confirm it’s you with Google first. Your account has no password.'), { confirm_google: true });
   }
   if (typeof password !== 'string' || !(await verifyPassword(password, user.pass_hash))) {
     failed(user.id);
@@ -361,7 +364,7 @@ async function keepGooglePicture(userId, address) {
 // ── Public routes: status, setup, sign-in, Google ────────────────────────────────────────────────────────────────
 export function authRoutes(app) {
   /** What the page needs to ask for a password, or for Google instead, and to show your picture. */
-  const signsInWith = (u, session) => ({ has_password: hasPassword(u), confirmed: !hasPassword(u) && confirmedRecently(session), picture: Boolean(u.avatar) });
+  const signsInWith = (u, session) => ({ has_password: hasPassword(u), confirmed_ms: hasPassword(u) ? 0 : confirmedLeft(session), picture: Boolean(u.avatar) });
   app.get('/api/auth/status', (req, res) => {
     const g = googleStatus();
     const user = currentUser(req);
@@ -518,9 +521,9 @@ export function securityRoutes(app) {
       created_at: u.created_at,
       last_sign_in_at: u.last_sign_in_at,
       has_password: hasPassword(u),
-      confirmed: !hasPassword(u) && confirmedRecently(req.user), // without a password: Google said it's you just now
+      confirmed_ms: hasPassword(u) ? 0 : confirmedLeft(req.user), // without a password: how long Google's word that it's you still counts
       picture: { shown: Boolean(u.avatar), available: Boolean(u.google_picture) },
-      can_reset_without_password: viaGoogleRecently(req.user),
+      reset_ms: hasPassword(u) ? resetLeft(req.user) : 0, // how long a new password can be set without the old one
       password_changed_at: hasPassword(u) ? u.password_changed_at ?? u.created_at : null,
       two_factor: Boolean(u.totp_secret_enc),
       recovery_left: u.totp_secret_enc ? JSON.parse(u.recovery_hashes ?? '[]').length : null,
@@ -544,6 +547,8 @@ export function securityRoutes(app) {
     const { current, next } = req.body ?? {};
     // A forgotten password: right after signing in with your linked Google account, you can set a new one without it.
     const viaGoogle = viaGoogleRecently(req.user) && !current;
+    // The page thought it could still leave the old one out: not a wrong guess, so it doesn't count toward the lockout.
+    if (!viaGoogle && hasPassword(u) && !current) throw Object.assign(new HttpError(403, 'Enter your current password. Setting a new one without it only works for 10 minutes after signing in with Google.'), { need_password: true });
     if (!viaGoogle) await requirePassword(u, current, req.user);
     const problem = passwordProblem(next, u.username);
     if (problem) throw new HttpError(400, problem);

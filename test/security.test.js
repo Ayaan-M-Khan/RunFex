@@ -266,7 +266,7 @@ test('Google sign-in: client checks, linking, then signing in, with every token 
   assert.equal((await g2.call('POST', '/api/auth/login/verify', { challenge: asked.body.challenge, code: codeAt(tfSecret, currentStep()) })).status, 200);
   const g2sec = (await g2.call('GET', '/api/security')).body;
   assert.equal(g2sec.sessions.find((x) => x.current).method, 'google+2fa');
-  assert.equal(g2sec.can_reset_without_password, true);
+  assert.equal(g2sec.reset_ms > 9 * 60_000, true);
   db.prepare('UPDATE users SET totp_secret_enc = NULL, totp_last_step = NULL, recovery_hashes = NULL WHERE id = ?').run(owner.id);
 
   // Removing the Google client needs the password.

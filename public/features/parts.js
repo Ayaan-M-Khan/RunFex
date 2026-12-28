@@ -150,19 +150,32 @@ export const pwField = (id, name, label, auto, extra = '') => `<div class="field
 // ── Confirming it's you ──
 // Most accounts confirm with their password. One made with Google and no password confirms with Google instead, which
 // the server then accepts for ten minutes.
-const CONFIRM_MS = 9.5 * 60_000;
-const me = { password: true, confirmedAt: 0 };
-/** What the server said about how you sign in: { has_password, confirmed }. */
+const CONFIRM_MS = 10 * 60_000;
+const me = { password: true, until: 0, timer: null };
+/** Until when Google's confirmation counts, a little early. The forms on the page then ask again; what you typed stays. */
+function confirmedFor(ms) {
+  clearTimeout(me.timer);
+  const left = ms - 15_000;
+  me.until = left > 0 ? Date.now() + left : 0;
+  if (left > 0) me.timer = setTimeout(confirmEnded, left);
+}
+/** It wore off, or the server says it did: offers the Google button again. */
+export function confirmEnded() {
+  confirmedFor(0);
+  document.querySelectorAll('.confirm-google').forEach((el) => {
+    if (el.querySelector('.cg-ok')) el.innerHTML = confirmHtml();
+  });
+}
+/** What the server said about how you sign in: { has_password, confirmed_ms }. */
 export function setSignInWith(u) {
   me.password = u?.has_password !== false;
-  if (u?.confirmed) me.confirmedAt ||= Date.now();
-  else me.confirmedAt = 0;
+  confirmedFor(u?.confirmed_ms ?? 0);
 }
-export const noteConfirmed = () => (me.confirmedAt = Date.now());
+export const noteConfirmed = () => confirmedFor(CONFIRM_MS);
 export const hasPassword = () => me.password;
 const CONFIRMED = `<span class="cg-ok" role="status">${ICON.check}Google confirmed it’s you</span>`;
 export const confirmHtml = (state = null) => (state === 'waiting' ? '<span class="cg-wait" role="status"><span class="spin"></span>Waiting for Google in your browser…</span><button class="btn small ghost" type="button" data-action="google-confirm-cancel">Cancel</button>'
-  : Date.now() - me.confirmedAt < CONFIRM_MS ? CONFIRMED
+  : Date.now() < me.until ? CONFIRMED
     : `<button class="btn google-btn" type="button" data-action="google-confirm">${GOOGLE_G}<span>Continue with Google</span></button>`);
 
 /** The field that asks for your password before something important, or the Google button in its place. */

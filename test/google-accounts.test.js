@@ -455,7 +455,7 @@ test('an account without a password confirms with the same Google account, for t
   await register(b);
   const age = () => db.prepare('UPDATE sessions SET created_at = created_at - 3600000, confirmed_at = NULL').run();
   age();
-  assert.equal((await b.get('/api/security')).body.confirmed, false);
+  assert.equal((await b.get('/api/security')).body.confirmed_ms, 0);
   for (const [m, u, body] of [['POST', '/api/backup', {}], ['POST', '/api/privacy/erase', { confirm: 'DELETE' }], ['POST', '/api/account/export', {}], ['POST', '/api/security/google/link', {}], ['POST', '/api/security/password', { next: PASSWORD }]]) {
     assert.equal((await b.call(m, u, body)).status, 403, u);
   }
@@ -475,6 +475,37 @@ test('an account without a password confirms with the same Google account, for t
   assert.equal((await c.post('/api/account/export')).status, 403);
   db.prepare('UPDATE sessions SET confirmed_at = confirmed_at - 660000 WHERE confirmed_at IS NOT NULL').run();
   assert.equal((await b.post('/api/account/export')).status, 403, 'it wears off');
+});
+
+test('the page hears how long Google’s word still counts, and what to ask for once it doesn’t', async () => {
+  const b = browser();
+  await register(b);
+  const left = async () => (await b.get('/api/security')).body;
+  const minutes = (n) => db.prepare('UPDATE sessions SET created_at = ?, confirmed_at = NULL').run(Date.now() - n * 60_000);
+  minutes(9);
+  const late = (await left()).confirmed_ms;
+  assert.ok(late > 50_000 && late <= 60_000, `a minute is left, not ten: ${late}`);
+  assert.equal((await b.get('/api/auth/status')).body.user.confirmed_ms > 50_000, true);
+  minutes(11);
+  assert.equal((await left()).confirmed_ms, 0);
+  const refused = await b.post('/api/security/password', { next: PASSWORD });
+  assert.deepEqual([refused.status, refused.body.confirm_google], [403, true]);
+
+  minutes(0);
+  assert.equal((await b.post('/api/security/password', { next: PASSWORD })).status, 200);
+  let x = await left();
+  assert.ok(x.confirmed_ms === 0 && x.reset_ms > 9 * 60_000, 'with a password, only a forgotten one can be replaced');
+  minutes(11);
+  x = await left();
+  assert.equal(x.reset_ms, 0);
+  // The form didn't ask for the old password, so leaving it out isn't a wrong guess: it never locks the account.
+  for (let i = 0; i < 8; i += 1) {
+    resetThrottleForTests();
+    const r = await b.post('/api/security/password', { current: '', next: 'Another-Long-Password-9' });
+    assert.deepEqual([r.status, r.body.need_password], [403, true]);
+  }
+  resetThrottleForTests();
+  assert.equal((await b.post('/api/security/password', { current: PASSWORD, next: 'Another-Long-Password-9' })).status, 200);
 });
 
 test('changing the linked Google account signs the old one out and keeps the rest', async () => {

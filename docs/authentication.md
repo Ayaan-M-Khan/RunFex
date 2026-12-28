@@ -54,7 +54,7 @@ name, optional password ───▶ makes the account and a session
 | `register` | The welcome screen, with the setup code | Make the first account |
 | `login` | The sign-in page | Sign in to the account this identity is linked to |
 | `link` | Sign-in & security, after your password | Link or replace the Google account |
-| `confirm` | Sign-in & security, for an account without a password | Mark this session as confirmed for 10 minutes |
+| `confirm` | Sign-in & security, for an account without a password | Mark this session as confirmed for 10 minutes. The server says how long is left, and the page asks again after that |
 
 ## Rules that must hold
 
