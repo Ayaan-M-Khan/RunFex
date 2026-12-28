@@ -20,15 +20,33 @@ Development uses `.env` and another Google Cloud project. `npm run dist` doesn't
 
 ## Before a release with Google sign-in
 
-- [ ] Production project: **External**, **In production**, only the three basic scopes.
-- [ ] The home page, privacy policy and terms are public, on a verified domain, and match what the app does.
-- [ ] Branding verified and published. If not, know that Google shows a domain instead of the name.
+Don't publish a build that carries a Google client until every line is done. A build without one (local accounts only) needs none of this. Keep the evidence named in each line, such as a dated screenshot, somewhere private: it can show addresses and project names.
+
+What [Google's OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies) require (read 28 December 2026):
+
+- [ ] **Separate projects** for development and production. *Evidence: both project IDs, and the client ID in `.env.release` is from the production one.*
+- [ ] Production project: **External**, **In production**, only the three basic scopes. *Evidence: the Audience and Data access pages.*
+- [ ] **A public home page on a domain you own and have verified**, with links to the privacy policy and terms. *Evidence: Search Console shows the domain as verified, and the pages open in a private window.*
+- [ ] **The brand is verified.** Google requires this for production apps; it isn't only about which name people see. *Evidence: the Branding page says so, with the date.*
+- [ ] The name, logo and support address there are RunFex's own and right.
+
+What the pages say:
+
+- [ ] The privacy policy and terms are final: no draft note, an effective date, and a contact.
+- [ ] The published pages come from the commit being released. *Evidence: build the site from that commit and compare.*
+- [ ] The privacy policy matches [data-flow.md](data-flow.md), and `node --test test/private-records.test.js` passes on that commit.
+
+The build:
+
+- [ ] `package.json` has a version that was never published. A build of `main` can behave differently from the release with the same number.
+- [ ] The rights to pass on every file in the installer are settled: [installer-sources.md](installer-sources.md).
 - [ ] `.env.release` has the production client and `RUNFEX_REQUIRE_GOOGLE_CLIENT=1`.
 - [ ] The build prints `Google sign-in: this build carries a Google client.`
 - [ ] `git status` shows no `.env` or `google-client.json`.
 - [ ] On a Windows account without RunFex: install, register with Google, quit, reopen, sign out, sign in.
 - [ ] On a copy of an older profile: the old account signs in, links Google and unlinks it.
-- [ ] The privacy policy's draft note is resolved.
+
+Write down who checked each line and when. If one can't be done, publish without a Google client.
 
 ## Changing the client
 

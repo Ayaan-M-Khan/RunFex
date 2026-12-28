@@ -30,7 +30,7 @@ function about(key) {
     interrupted: { group: null, link: { type: 'tasks', filter: 'stopped' } },
     update: { group: null, link: { type: 'update' } },
     digest: { group: null, link: { type: 'stats' } },
-  }[what] ?? (['signin', 'recovery', 'recovery-new', 'pw', '2fa-on', '2fa-off'].includes(what) ? { group: null, link: { type: 'security' } } : { group: null, link: null });
+  }[what] ?? (['signin', 'recovery', 'recovery-new', 'pw', '2fa-on', '2fa-off', 'glink', 'gunlink'].includes(what) ? { group: null, link: { type: 'security' } } : { group: null, link: null });
 }
 
 /**

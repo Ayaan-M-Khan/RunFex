@@ -6,9 +6,12 @@ RunFex keeps copies of your data in three ways. None is on unless you use it, ex
 |---|---|---|---|
 | What it holds | The same as a downloaded backup file | The same, encrypted with your passphrase | The whole database, exactly |
 | Your password and keys | Never | Never | Yes, protected as in the live database |
+| Your account, linked Google address and alerts about them | Never | Never | Yes |
 | Where | `backups` in the data folder | Your own Cloud Runner | `backups` in the data folder |
 | When | When you press the button, or every day or week if you choose | After changes, and as RunFex quits | Before a restore, before going back, and before a version that changes how data is stored |
 | Deleted | By you, or the oldest scheduled ones past the number you choose to keep | The runner keeps the newest five, and one a day for the week before | By you |
+
+A backup holds the paths of folders in your tasks, automations, project settings and limits. The counts behind limits hold no paths since the version after 1.35.0; [copies made earlier](data-flow.md#copies-made-earlier) do.
 
 Deleting work in RunFex, or the retention setting, doesn't change copies made earlier. To remove that work completely, delete the older backups and recovery points too. If RunFex stops while a copy is being written, an unfinished `.part` file can stay in the folder; it isn't listed, and it can be deleted while RunFex is closed.
 

@@ -8,6 +8,14 @@ that RunFex meets any law, licence or provider's terms.** No lawyer and no
 provider has reviewed it. "Confirmed" below means the fact was checked, not that
 a breach was established.
 
+> **Later findings, 28 December 2026.** A review of 1.35.0 and `main` found that
+> 1.35.0 kept the folder path of each task it counted for limits, also after the
+> task was deleted, while PRIVACY.md said those counts held no names; and that
+> development builds after 1.35.0 wrote the linked Google address into an alert that
+> an AI could look up and a backup held. Both are corrected after 1.35.0 and tested
+> in `test/private-records.test.js`. [What older copies can still hold](data-flow.md#copies-made-earlier).
+> L6 and L7 below are still open: [installer-sources.md](installer-sources.md).
+
 ## Executive summary
 
 | Version | Result |

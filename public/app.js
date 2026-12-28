@@ -430,10 +430,12 @@ const ACTIONS = {
   'toggle-demo': toggleDemo,
   'set-theme': (el) => setTheme(el.dataset.theme),
   'alerts-csv'() {
-    const list = [...(S.data?.notifications ?? [])].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    const all = S.data?.notifications ?? [];
+    const list = all.filter((n) => n.kind !== 'security').sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
     const rows = [['When', 'Severity', 'Title', 'Details', 'Read'], ...list.map((n) => [new Date(n.created_at).toLocaleString(), n.severity, n.title, n.body ?? '', n.read ? 'yes' : 'no'])];
     saveFile(`RunFex-alerts-${localDay()}.csv`, rows.map((r) => r.map(csvCell).join(',')).join('\r\n'), 'text/csv');
-    toast(`Saved ${plural(list.length, 'alert')} as a CSV file`);
+    const left = all.length - list.length;
+    toast(`Saved ${plural(list.length, 'alert')} as a CSV file${left ? `. ${plural(left, 'alert')} about your account ${left === 1 ? 'was' : 'were'} left out` : ''}`);
   },
   async 'wake-alerts'() {
     const r = await api('/api/notifications/wake', { method: 'POST' });

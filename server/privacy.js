@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, getRaw, setRaw, getSettings, DATA_DIR } from './db.js';
 import { dropOldCopies } from './changes.js';
+import { dropOldAppRuns } from './engines.js';
+import { dropOldRuns } from './run-usage.js';
 import { holdsReview } from './workspace-review.js';
 import { HttpError, nowIso } from './util.js';
 
@@ -18,7 +20,7 @@ export const RETENTION_CHOICES = [0, 30, 90, 180, 365];
 export const DATA_FLOWS = [
   {
     to: 'The AI you use (Anthropic, OpenAI, Google, GitHub or Anysphere)',
-    what: 'Your chat messages, the earlier ones in the same chat and the text files you attach to them, task instructions, automation prompts, your standing instructions, and the dashboard data the AI asks for to answer: tool names, usage, spending, tasks and their results. That can include the names of sessions from your other AI apps, which may be the first message you typed there. With a folder, also the files in it that the AI opens. In an AI team, the AI that reviews also gets the changes RunFex measured there, up to about 40,000 characters, without the contents of files that often hold passwords or keys.',
+    what: 'Your chat messages, the earlier ones in the same chat and the text files you attach to them, task instructions, automation prompts, your standing instructions, and the dashboard data the AI asks for to answer: tool names, usage, spending, tasks and their results. That can include the names of sessions from your other AI apps, which may be the first message you typed there. Alerts can be part of that, but not the ones about your account and sign-ins. With a folder, also the files in it that the AI opens. In an AI team, the AI that reviews also gets the changes RunFex measured there, up to about 40,000 characters, without the contents of files that often hold passwords or keys.',
     when: 'When you chat, start a task, or an automation runs. Ask all sends the same request to every connected AI, up to six, and an AI team shares one job between several. On Automatic, RunFex picks which AI gets a request.',
     terms: 'Under your own account with that provider, and its terms and privacy policy. With an API key for Claude, the request also says which system and Node.js version sent it. If you allow web search, Anthropic runs the searches. GitHub Copilot and Cursor pass requests on to the company whose model they use.',
   },
@@ -48,7 +50,7 @@ export const DATA_FLOWS = [
   },
   {
     to: 'Google, if you sign in with Google',
-    what: 'Sign-in happens on Google’s own page in your browser. RunFex sends Google the app’s sign-in ID and a one-time code, and gets your Google account’s ID, email, name and picture address. It keeps the ID to recognise you, the email to show which account is linked, and the picture only if you choose it. Google’s access tokens aren’t kept, and none of your work is sent.',
+    what: 'Sign-in happens on Google’s own page in your browser. RunFex sends Google the app’s sign-in ID and a one-time code, and gets your Google account’s ID, email, name and picture address. It keeps the ID to recognise you, the email to show which account is linked, on this computer only, and the picture only if you choose it. Google’s access tokens aren’t kept, and none of your work is sent.',
     when: 'Only when you choose Continue with Google, link a Google account, confirm it’s you with it, or use your Google picture. You never need Google to use RunFex.',
     terms: 'This isn’t cloud sync: signing in copies nothing to Google. If you added your own Google client, its secret is encrypted on this computer.',
   },
@@ -72,7 +74,7 @@ export const DATA_FLOWS = [
   },
   {
     to: 'Nowhere by itself: backups, recovery points, separate copies, CSV files and the diagnostics report',
-    what: 'Backups and recovery points stay in RunFex’s folder. A recovery point is a copy of the whole database, with your encrypted keys. A task you review before applying works in a copy of your folder, kept there too; the AI doing the work can read it, as it can your folder. CSV files are saved where you choose. The diagnostics report has versions, counts, connection states and errors, without your prompts, results, names, accounts, keys or folders.',
+    what: 'Backups and recovery points stay in RunFex’s folder. A backup has no account details or alerts about your account. A recovery point is a copy of the whole database, with your encrypted keys and your account, including the email of a linked Google account. A task you review before applying works in a copy of your folder, kept there too; the AI doing the work can read it, as it can your folder. CSV files are saved where you choose. The diagnostics report has versions, counts, connection states and errors, without your prompts, results, names, accounts, keys or folders.',
     when: 'Backups when you make or schedule them; recovery points before a restore and before some updates. The report is copied only when you press Copy diagnostics.',
     terms: 'Deleting work, or keeping it for less time, doesn’t change older copies: delete those in Settings → Backup. Delete everything removes them too, and separate copies with any changes you haven’t accepted. Errors in the report can hold something RunFex didn’t recognise, so read it before you share it.',
   },
@@ -103,6 +105,7 @@ export function dataInventory() {
       activity: n('SELECT COUNT(*) AS n FROM events'),
       routing: n('SELECT COUNT(*) AS n FROM routing_log'),
       automations: n('SELECT COUNT(*) AS n FROM automations'),
+      run_counts: n("SELECT COUNT(*) AS n FROM run_usage WHERE engine = ''"),
       usage_days: n('SELECT COUNT(DISTINCT day) AS n FROM usage_daily'),
     },
     oldest: db.prepare(`SELECT MIN(created_at) AS at FROM tasks WHERE ${ownTasks}`).get().at ?? null,
@@ -151,6 +154,8 @@ export function pruneOldData(days, now = Date.now()) {
 /** Runs the retention clean-up at most once a day. Called by the scheduler. */
 export function maybePrune(now = Date.now()) {
   dropOldCopies(now); // earlier copies for Put back go after 30 days, whatever the retention setting
+  dropOldRuns(now); // counts for limits after 62
+  dropOldAppRuns(now); // and where RunFex ran an AI app after 40
   const days = getSettings().privacy?.retention_days ?? 0;
   if (!days) return null;
   const last = getRaw('last_prune');

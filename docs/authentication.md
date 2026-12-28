@@ -85,23 +85,24 @@ A session is a random token in an HttpOnly, SameSite=Strict cookie. The database
 
 ## What is stored
 
-In `users`: username, password hash (or `none`), the name shown, times, two-step secret (encrypted) and recovery hashes, and for Google the issuer, account ID, email, picture address and the picture if you chose to use it. In `sessions`: the token's hash, times, method, browser, and when you last confirmed with Google. [data-flow.md](data-flow.md) has the full list. Backups and cloud copies hold none of this. Recovery points do.
+In `users`: username, password hash (or `none`), the name shown, times, two-step secret (encrypted) and recovery hashes, and for Google the issuer, account ID, email, picture address and the picture if you chose to use it. In `sessions`: the token's hash, times, method, browser, and when you last confirmed with Google. [data-flow.md](data-flow.md) has the full list. Backups and cloud copies hold none of this, nor alerts about the account, and no AI is shown those (`server/account-alerts.js`). Alerts never name an email: the page does. Recovery points do.
 
 ## Updating from 1.35.0 or earlier
 
 The first start of the new version:
 
 1. Sees that the database has an older schema number and keeps an exact copy as a **recovery point** (`backups` in the data folder).
-2. Adds columns to `users` and `sessions`. It changes no existing value, except that accounts already linked to Google get the issuer filled in.
-3. Sets the schema number to 2.
+2. Adds columns to `users`, `sessions` and `run_usage`. Accounts already linked to Google get the issuer filled in, and the folder paths kept with usage counts become [scrambled IDs](data-flow.md).
+3. Sets the schema number to 3. (A development build in between used 2.)
 
 Running it again does nothing more. Passwords, two-step codes, linked Google accounts, your own client and open sessions keep working. A failed update stops the start with an explanation; the database is never reset.
 
 ### Going back
 
-Install the older version again. It ignores the new columns and works with the same database; it was tried with 1.35.0. Two things to know first:
+Install the older version again. It ignores the new columns and works with the same database; it was tried with 1.35.0. Three things to know first:
 
 - **An account without a password** can sign in to an older version only with a linked Google account and your own Google client. Set a password before going back.
+- Limits on a project count only runs made with the version you're using.
 - A name or picture you added isn't shown there, and stays for when you update again.
 
 To undo the data change as well, install the older version **first**, then open its **Settings → Backup** and go back to the recovery point. (The newer version would update it again as it starts.) Work done since then isn't in it, though RunFex keeps another recovery point of what was there.

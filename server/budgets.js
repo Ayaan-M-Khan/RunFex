@@ -17,7 +17,7 @@ import { adapters } from './adapters/index.js';
 import { cleanFolder } from './clean-folder.js';
 import { db, getSettings, notify } from './db.js';
 import { nearestProject, realFolder } from './folders.js';
-import { summed } from './run-usage.js';
+import { folderId, ranIn, summed } from './run-usage.js';
 import { counting, enabledTools, firstDays, usageBetween } from './usage.js';
 import { COUNT_MAX, HttpError, isNetworkPath, nowIso, rowTokens, startOfLocalDay, startOfUtcDay, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 
@@ -147,7 +147,6 @@ function periodOf(b, now) {
   return { from, resets: b.period === 'day' ? new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1) : new Date(from.getFullYear(), from.getMonth() + 1, 1) };
 }
 
-const inProject = (folder, root) => Boolean(folder) && nearestProject(folder, [{ folder: root }]) != null;
 /** Tasks an AI is working on now, or waits to start: its run is only noted once it ends (run-usage.js), but counts already. */
 function underWay(engine, from) {
   const alone = db.prepare(`SELECT external_id FROM tasks WHERE status IN ('queued', 'running') AND runner = ? AND created_at >= ? AND kind IS NOT 'session'
@@ -179,7 +178,8 @@ export function usedOf(b, now = new Date(), taskKey = null) {
   }
   if (!usesDays(b)) {
     const tool = b.scope === 'tool' ? db.prepare('SELECT adapter FROM integrations WHERE id = ?').get(b.integration_id) : null;
-    const rows = runsSince(from).filter((r) => (b.scope === 'project' ? inProject(r.folder, b.folder) : b.scope === 'automation' ? r.automation_id === b.automation_id : tool ? r.engine === engineOf(tool) : true));
+    const project = b.scope === 'project' ? folderId(b.folder) : null;
+    const rows = runsSince(from).filter((r) => (project ? ranIn(r, project) : b.scope === 'automation' ? r.automation_id === b.automation_id : tool ? r.engine === engineOf(tool) : true));
     return b.measure === 'runs' ? { used: new Set([...rows.map((r) => r.task_key), ...(tool ? underWay(engineOf(tool), from) : [])]).size, quality: 'exact', why: null } : runTokens(rows);
   }
   const usage = usageBetween(utcDay(from), utcDay(now));
@@ -268,7 +268,7 @@ export function evaluateBudgets(now = new Date()) {
 /** Whether a run counts toward a limit. `engines`: the AIs it would use. */
 function counts(b, { engines, folder, automationId }) {
   if (b.scope === 'overall') return true;
-  if (b.scope === 'project') return inProject(folder, b.folder);
+  if (b.scope === 'project') return Boolean(folder) && nearestProject(folder, [{ folder: b.folder }]) != null;
   if (b.scope === 'automation') return automationId === b.automation_id;
   if (b.scope !== 'tool') return false;
   const r = db.prepare('SELECT adapter FROM integrations WHERE id = ?').get(b.integration_id);

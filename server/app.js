@@ -10,6 +10,7 @@ import { recoverWorkspaces } from './workspace-review.js';
 import { bridgeHandler, setBridgeBase } from './engines.js';
 import { runnerLinkCallback } from './cloud-link.js';
 import { noteChange } from './cloud-sync.js';
+import { cleanAccountAlerts } from './account-alerts.js';
 import { finishGoingBack } from './disclosure.js';
 import { legalRoutes } from './legal.js';
 import { noteStart } from './updates.js';
@@ -120,6 +121,7 @@ let schedulerStarted = false;
 /** Starts the HTTP server. Resolves with the bound port and, on first run, the one-time setup code. */
 export function startServer({ host = '127.0.0.1', port = 4317 } = {}) {
   finishGoingBack(); // before anything can be sent
+  cleanAccountAlerts();
   return new Promise((resolve, reject) => {
     if (!isLoopback(host) && process.env.ACC_SECURE_COOKIE !== '1' && process.env.ACC_TRUST_PROXY !== '1') {
       console.warn(`[acc] Listening on ${host}, beyond this computer, over plain HTTP: anyone on the network can read the sign-in cookie. Put it behind HTTPS and set ACC_TRUST_PROXY=1 (or ACC_SECURE_COOKIE=1).`);

@@ -149,6 +149,7 @@ export function createCloudSync({ S, api, load, afterRestore, updateStatus }) {
       <div class="field"><label for="rl-addr">Your runner’s address</label><input class="input" id="rl-addr" name="runner" value="${esc(c.runner_address ?? '')}" placeholder="your-runner.ai.studio" maxlength="300" required spellcheck="false" autocomplete="off"></div>
       <div class="form-actions"><button class="btn primary" type="submit" ${dis}>${again ? 'Sign in to your runner again' : 'Sign in to your runner'}</button>${again ? '' : `<button class="btn ghost" type="button" data-action="add-tool" ${dis}>Use an access key instead</button>`}</div>
       <p class="fine">Your browser opens your runner. Sign in with Google there and allow RunFex on this computer, and RunFex connects by itself: there’s no key to copy. The address is the one your browser shows on the runner’s page.</p>
+      <p class="fine">You run the runner, in your own Google account; the RunFex project has no access to it. Cloud copies are encrypted before they leave, but a Gemini job you give the runner isn’t: Google’s Gemini API terms apply to it. You must be 18 or over, and on the unpaid tier don’t put personal or confidential information in a job.</p>
       ${S.runnerLinkError ? `<div class="error-text">${esc(S.runnerLinkError)}</div>` : ''}<div class="error-text" data-error></div>
     </form>`;
   }

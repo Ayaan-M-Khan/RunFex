@@ -50,7 +50,8 @@ RunFex keeps these in its own folder (`%APPDATA%\RunFex` on Windows):
 - usage, spending, alerts, activity and settings, including settings and limits
   you give a project;
 - for each task RunFex starts, a count of AI runs and the tokens they reported,
-  with the folder and time, to measure against your limits;
+  with the time and a scrambled ID in place of the folder's path, to measure
+  against your limits;
 - in the window's own storage, the names of the last 12 tasks and projects you
   viewed;
 - backups you make or schedule on this computer, and **recovery points**: exact
@@ -65,7 +66,7 @@ encryption key is in the same folder unless you set your own.
 **To AI providers.** When you chat, start a task or an automation runs, RunFex
 sends the AI your request and what goes with it: earlier messages, attached
 files, standing instructions, and dashboard details the AI looks up, such as
-tool names, how each is signed in (not whose account), tasks and their results, usage and spending. If you give a task a
+tool names, how each is signed in (not whose account), tasks and their results, alerts (not those about your account and sign-ins), usage and spending. If you give a task a
 folder, the AI can read files there and send their contents to its provider.
 **Ask all** and **AI team** send your request to several providers. In an AI
 team each AI also gets what the others wrote, and the reviewer gets the changes
@@ -127,15 +128,19 @@ This is optional. A local account works without Google and without the internet.
   choose it. Nothing else.
 - **Where it is kept:** in RunFex's database on your computer. Google's access
   tokens are used once and not kept.
-- **Who gets it:** nobody. It isn't sold, used for ads, sent to the project or to
-  an AI, or used to train one. It isn't in RunFex's backup files or cloud copies.
-  Recovery points, which stay on your computer, do hold it.
+- **Who gets it:** nobody. RunFex doesn't sell it, use it for ads, or send it to the
+  project or to an AI. It isn't in RunFex's backup files or cloud copies, and neither
+  are alerts about your account. Recovery points, which stay on your computer, do
+  hold it. If you write your email into a message or a task yourself, it is treated
+  like the rest of what you write.
 - **What Google learns:** that you signed in to RunFex, when, and your IP address,
   under Google's own policy.
 - **It isn't cloud sync.** Signing in doesn't copy your work to Google. Signing in
   on another computer starts an empty workspace there.
 - **Stopping:** unlink Google in Sign-in & security (set a password first, so you
-  can still get in). RunFex then forgets the ID, email and picture. Remove RunFex
+  can still get in). RunFex then removes the ID, email and picture from its database. Recovery
+  points made while it was linked keep them until you delete those in Settings →
+  Backup. Remove RunFex
   from your Google Account too, at
   [myaccount.google.com/connections](https://myaccount.google.com/connections).
 
@@ -168,8 +173,17 @@ way. RunFex keeps the 50 conversations you used last, plus pinned ones. Copies
 kept for undo go 30 days after the task finished, or after you last accepted some
 of its changes in a review.
 
-**Counts for limits** are kept for 62 days, also after you delete the task, and
-older ones go when you next start a task. They hold no names, prompts or results.
+**Counts for limits** are kept for up to 62 days, also after you delete the task.
+Older ones go while RunFex runs, or when it next starts. They hold no names, prompts,
+results or folder paths: a folder is kept as IDs scrambled with this computer's key,
+so someone with both your database and that key could check a folder name they guess.
+Up to version 1.35.0 the path itself was kept, and could contain your name or a
+project's. Updating replaces it, but backups, cloud copies and recovery points made
+before that still hold it.
+
+**Where RunFex ran an AI app** (the app, the folder's path and the times) is kept for
+40 days, to tell its runs from yours. It isn't in backups.
+
 What you viewed last is forgotten when you sign out, restore or erase.
 
 **A separate copy** stays until you have decided on every change in it, however
@@ -193,8 +207,8 @@ their own policies say.
 - **See it:** Privacy & data shows counts of what is stored and opens the folder.
 - **See your account data:** Sign-in & security → Download account data saves what
   is kept about your account, without password hashes or secrets.
-- **Take a copy:** download a JSON backup. It leaves out your password and keys,
-  but **the file isn't encrypted** and holds your prompts, results and file
+- **Take a copy:** download a JSON backup. It leaves out your password, keys
+  and alerts about your account, but **the file isn't encrypted** and holds your prompts, results and file
   diffs. Keep it somewhere safe. Statistics and task history also save as CSV
   files, with names of tasks and projects but not what you asked or the results.
 - **Delete some of it:** delete a task, conversation, automation or tool. Delete
