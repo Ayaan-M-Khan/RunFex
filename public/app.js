@@ -98,7 +98,7 @@ function routeFromHash() {
   const h = location.hash.slice(1);
   const m = h.match(/^tool-(\d+)$/);
   if (m) return { page: 'tool', toolId: Number(m[1]) };
-  return { page: PAGES[h] && h !== 'tool' ? h : 'dashboard', toolId: null };
+  return { page: Object.hasOwn(PAGES, h) && h !== 'tool' ? h : 'dashboard', toolId: null };
 }
 
 // ── Asking the server ──────────────────────────────────────────────────────

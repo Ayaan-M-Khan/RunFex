@@ -45,7 +45,7 @@ function Install-Checked([string]$File, [string]$Arguments, [switch]$LearnDefaul
   }
 }
 # The shortcuts must carry the app's ID, or Windows shows notifications and the taskbar button under another name.
-# Called before RunFex first starts, so it's the installer's work that is checked.
+# Called before RunFex first starts for a new install, so it's the installer's work that is checked.
 function Assert-ShortcutId {
   $shell = New-Object -ComObject Shell.Application
   foreach ($location in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))) {
@@ -62,6 +62,46 @@ function Assert-NoWinShell([string]$File) {
   if ($LASTEXITCODE -ne 0 -or $list -notmatch 'System\.dll') { throw "Could not list what $File holds." }
   if ($list -match 'WinShell') { throw "$File holds WinShell.dll." }
   Write-Host "No WinShell in $([IO.Path]::GetFileName($File))."
+}
+# An older version, built from its tag by scripts/older-version.mjs. Nothing here downloads a published installer.
+function Get-OlderInstaller([string]$Name) {
+  $file = (Resolve-Path "older-versions/$Name").Path
+  Assert-NoWinShell $file
+  return $file
+}
+# Windows keeps a pinned program as a shortcut here. This stands in for a pin made with the older version: Windows has no
+# supported way to pin from a script, so the taskbar itself is checked by hand (docs/runfex-windows-release-check.md).
+$pin = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Meridian.lnk'
+function New-Pin {
+  $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+  $from = @('Meridian.lnk', 'RunFex.lnk') | ForEach-Object { Join-Path $menu $_ } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  if (!$from) { throw 'The older version left no Start menu shortcut.' }
+  New-Item -ItemType Directory -Path (Split-Path $pin) -Force | Out-Null
+  Copy-Item -LiteralPath $from -Destination $pin
+}
+function Assert-Pin {
+  if (!(Test-Path -LiteralPath $pin)) { throw 'The upgrade removed the pinned shortcut.' }
+  $target = (New-Object -ComObject WScript.Shell).CreateShortcut($pin).TargetPath
+  if ($target -ne $exe) { throw "The pinned shortcut opens $target, not $exe." }
+  $item = (New-Object -ComObject Shell.Application).NameSpace((Split-Path $pin)).ParseName('Meridian.lnk')
+  $id = $item.ExtendedProperty('System.AppUserModel.ID')
+  if ($id -cne 'com.aicommandcenter.desktop') { throw "The pinned shortcut has the wrong app ID: '$id'" }
+  Write-Host 'The pinned shortcut still opens RunFex, with its app ID.'
+}
+# Uninstalling must take the program and its shortcuts away and leave every file of the user's data as it was.
+function Uninstall-KeepingData {
+  $before = Get-DataFiles
+  if (!($before -match '^acc\.db ')) { throw 'There is no database to keep.' }
+  Uninstall-Checked
+  foreach ($location in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))) {
+    foreach ($name in @('RunFex.lnk', 'Meridian.lnk')) {
+      if (Test-Path -LiteralPath (Join-Path $location $name)) { throw "Uninstalling left $name in $location" }
+    }
+  }
+  $after = if (Test-Path -LiteralPath (Join-Path $profilePath 'data')) { Get-DataFiles } else { @() }
+  if (($before -join "`n") -ne ($after -join "`n")) { throw "Uninstalling changed the user's data. Before: $($before -join '; ') After: $($after -join '; ')" }
+  if (!(Test-Path -LiteralPath (Join-Path $profilePath 'Local Storage'))) { throw 'Uninstalling removed the browser session data.' }
+  Write-Host "Uninstalled from $install; all $($before.Count) data files are unchanged."
 }
 # Every file of the user's data with its hash, to compare before and after.
 function Get-DataFiles {
@@ -104,6 +144,7 @@ function Stop-FixtureApp {
 try {
   $headers = @{}
   $sourceVersion = '1.33.0'
+  $upgrading = $Scenario -in @('upgrade', 'upgrade-default', 'upgrade-interrupted', 'runfex-upgrade')
   if ($Scenario -eq 'fresh') {
     Assert-NoWinShell $candidate
     Install-Checked $candidate '/S' -LearnDefault
@@ -122,18 +163,10 @@ try {
       $sourceVersion = '1.35.0'
       # Between releases the candidate still has the last release's number.
       if ([version]$version -lt [version]$sourceVersion) { throw 'The RunFex candidate must not be older than the source release.' }
-      $previous = Join-Path $root 'RunFex-Setup-1.35.0.exe'
-      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/RunFex/releases/download/v1.35.0/RunFex-Setup-1.35.0.exe' -OutFile $previous
-      if ((Get-FileHash $previous -Algorithm SHA256).Hash -ne '9149fc114f26d8a5899b23025f0fc9f49c2467c42b047e143417db184d7eedf8') {
-        throw 'The previous RunFex installer hash does not match the recorded GitHub release.'
-      }
+      $previous = Get-OlderInstaller "RunFex-Setup-$sourceVersion.exe"
       Install-Checked $previous '/S' -LearnDefault
     } else {
-      $legacy = Join-Path $root 'Meridian-Setup-1.33.0.exe'
-      Invoke-WebRequest 'https://github.com/Ayaan-M-Khan/Meridian/releases/download/v1.33.0/Meridian-Setup-1.33.0.exe' -OutFile $legacy
-      if ((Get-FileHash $legacy -Algorithm SHA256).Hash -ne 'c855ad6e595431fea0c9b2a58cde680ecdc34b8bf875757b2ecf307d11432f5d') {
-        throw 'Legacy installer hash does not match the recorded GitHub release.'
-      }
+      $legacy = Get-OlderInstaller "Meridian-Setup-$sourceVersion.exe"
       if ($Scenario -eq 'upgrade-default') {
         Install-Checked $legacy '/S' -LearnDefault
       } else {
@@ -170,6 +203,7 @@ db.close();
     $token = [guid]::NewGuid().ToString('N')
     node $fixturePath $db $token
     if ($LASTEXITCODE -ne 0) { throw 'Could not seed the disposable legacy profile.' }
+    if ($upgrading) { New-Pin }
     if ($Scenario -eq 'upgrade-interrupted') {
       # As in the app: the old copy is still running when the updater starts the installer. This first attempt is
       # stopped part-way (as a crash, sign-out or power loss would), and must leave the profile untouched.
@@ -215,16 +249,7 @@ db.close();
       $version = $started.version
       Write-Host "RunFex confirmed Setup launch for $version; waiting for automatic relaunch."
     } elseif ($Scenario -eq 'reinstall') {
-      $before = Get-DataFiles
-      if (!($before -match '^acc\.db ')) { throw 'There is no database to keep.' }
-      Uninstall-Checked
-      foreach ($location in @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))) {
-        if (Test-Path -LiteralPath (Join-Path $location 'RunFex.lnk')) { throw "Uninstalling left a shortcut in $location" }
-      }
-      $after = if (Test-Path -LiteralPath (Join-Path $profilePath 'data')) { Get-DataFiles } else { @() }
-      if (($before -join "`n") -ne ($after -join "`n")) { throw "Uninstalling changed the user's data. Before: $($before -join '; ') After: $($after -join '; ')" }
-      if (!(Test-Path -LiteralPath (Join-Path $profilePath 'Local Storage'))) { throw 'Uninstalling removed the browser session data.' }
-      Write-Host "Uninstalled from $install; all $($before.Count) data files are unchanged."
+      Uninstall-KeepingData
       Install-Checked $candidate "/S /D=$install"
       Assert-ShortcutId
       Start-Process -FilePath $exe -ArgumentList '--hidden' -WindowStyle Hidden | Out-Null
@@ -291,6 +316,13 @@ db.close();
       throw "The existing login session did not survive launching $link"
     }
     Write-Host "Verified RunFex launch and account state from $link"
+  }
+  if ($upgrading) {
+    Assert-ShortcutId
+    Assert-Pin
+    # What an upgrade leaves behind must uninstall as cleanly as a fresh install.
+    Stop-FixtureApp
+    Uninstall-KeepingData
   }
   if ($Scenario -eq 'fresh') {
     # Sign in with Google: offered on the first run when there is a client, gone when it's switched off, and never needed.

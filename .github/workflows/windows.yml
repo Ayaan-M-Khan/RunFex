@@ -3,6 +3,13 @@ on:
   pull_request:
   push:
     branches: [main]
+  # By hand on main: runs every check again and, only with the box ticked, puts the checked files in a draft release.
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Put the checked files in a draft release (only people with write access see it)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -29,6 +36,8 @@ jobs:
   package:
     runs-on: windows-latest
     timeout-minutes: 20
+    outputs:
+      candidate: ${{ steps.report.outputs.candidate }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -38,14 +47,16 @@ jobs:
       - run: npm ci
       - run: npm test
       # Pull requests build without a Google client, like any copy of the source. Only main may carry one, if the owner
-      # set it. It must be a desktop client, which is public: anyone can download this installer.
+      # set it. It must be a desktop client, which is public: anyone can read it out of a published installer.
       - run: npm run dist -- --publish never
         env:
-          RUNFEX_GOOGLE_CLIENT_ID: ${{ github.event_name == 'push' && vars.RUNFEX_GOOGLE_CLIENT_ID || '' }}
-          RUNFEX_GOOGLE_CLIENT_SECRET: ${{ github.event_name == 'push' && secrets.RUNFEX_GOOGLE_CLIENT_SECRET || '' }}
+          RUNFEX_GOOGLE_CLIENT_ID: ${{ github.ref == 'refs/heads/main' && vars.RUNFEX_GOOGLE_CLIENT_ID || '' }}
+          RUNFEX_GOOGLE_CLIENT_SECRET: ${{ github.ref == 'refs/heads/main' && secrets.RUNFEX_GOOGLE_CLIENT_SECRET || '' }}
       - name: Check the program files in the installer and uninstaller
         shell: pwsh
-        run: npm run licenses:verify-installer -- (Get-Item dist/RunFex-Setup-*.exe).FullName
+        run: |
+          npm run licenses:verify-installer -- (Get-Item dist/RunFex-Setup-*.exe).FullName | Tee-Object -FilePath installer-check.txt
+          if ($LASTEXITCODE -ne 0) { throw 'The installer check failed.' }
       - name: Verify the packaged installer and release metadata
         shell: pwsh
         run: |
@@ -58,31 +69,106 @@ jobs:
           if ($metadata -cnotmatch "(?m)^path: $([regex]::Escape($filename))\r?$") { throw 'Wrong installer in latest.yml' }
           $hash = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash "dist/$filename" -Algorithm SHA512).Hash))
           if ($metadata -cnotmatch "(?m)^sha512: $([regex]::Escape($hash))\r?$") { throw 'Installer digest does not match latest.yml' }
+      # What was built, for the record. The files themselves aren't uploaded: an artifact of a public repository can be
+      # downloaded by anyone who is signed in to GitHub. See docs/build-artifacts.md.
+      - name: Write the build report
+        id: report
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem dist/RunFex-Setup-*.exe, dist/RunFex-Setup-*.exe.blockmap, dist/latest.yml | ForEach-Object {
+            [ordered]@{ name = $_.Name; size = $_.Length; sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() }
+          }
+          [ordered]@{
+            commit = '${{ github.sha }}'; run = '${{ github.run_id }}'; attempt = '${{ github.run_attempt }}'
+            version = (Get-Content package.json -Raw | ConvertFrom-Json).version; files = @($files)
+          } | ConvertTo-Json -Depth 4 | Tee-Object -FilePath build-report.json
+          'candidate=candidate-${{ github.run_id }}-${{ github.run_attempt }}' >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: RunFex-Windows-x64-check
+          name: build-report
+          path: |
+            build-report.json
+            installer-check.txt
+          if-no-files-found: error
+      - name: Keep the installer for the jobs below
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
           path: |
             dist/RunFex-Setup-*.exe
             dist/RunFex-Setup-*.exe.blockmap
             dist/latest.yml
-          if-no-files-found: error
+          key: ${{ steps.report.outputs.candidate }}
+  # The versions the upgrade checks start from, built from their tags instead of downloaded. Kept until something here changes
+  # or GitHub drops them, a week after their last use.
+  older-versions:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['1.33.0', '1.35.0']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: older-versions
+          key: older-${{ matrix.version }}-${{ hashFiles('scripts/older-version.mjs', 'scripts/installer-parts.mjs', 'build/installer.nsh') }}
+          lookup-only: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          ref: v${{ matrix.version }}
+          path: older-source
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Build it without WinShell
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          npm ci --prefix older-source
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install what the older version is built with.' }
+          node scripts/older-version.mjs ${{ matrix.version }} older-source older-versions
+          if ($LASTEXITCODE -ne 0) { throw 'Could not build the older version.' }
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          path: older-versions
+          key: ${{ steps.kept.outputs.cache-primary-key }}
   install:
-    needs: package
+    needs: [package, older-versions]
     runs-on: windows-latest
     timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
         scenario: [fresh, upgrade, upgrade-default, upgrade-interrupted, runfex-upgrade, reinstall]
+        include:
+          - { scenario: upgrade, from: '1.33.0' }
+          - { scenario: upgrade-default, from: '1.33.0' }
+          - { scenario: upgrade-interrupted, from: '1.33.0' }
+          - { scenario: runfex-upgrade, from: '1.35.0' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          name: RunFex-Windows-x64-check
-          path: dist
+          path: |
+            dist/RunFex-Setup-*.exe
+            dist/RunFex-Setup-*.exe.blockmap
+            dist/latest.yml
+          key: ${{ needs.package.outputs.candidate }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        if: matrix.from
+        with:
+          path: older-versions
+          key: older-${{ matrix.from }}-${{ hashFiles('scripts/older-version.mjs', 'scripts/installer-parts.mjs', 'build/installer.nsh') }}
+          fail-on-cache-miss: true
       - name: Smoke-test the packaged app
         shell: pwsh
         env:
@@ -115,3 +201,34 @@ jobs:
       - name: Update the installed RunFex fixture to the public release
         shell: pwsh
         run: ./scripts/verify-windows-install.ps1 -Scenario public-update
+  # A draft is private to people with write access, and the updater doesn't see it. Publishing it is the owner's step.
+  draft-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release && github.ref == 'refs/heads/main'
+    needs: [dependency-compatibility, package, install, public-update]
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            dist/RunFex-Setup-*.exe
+            dist/RunFex-Setup-*.exe.blockmap
+            dist/latest.yml
+          key: ${{ needs.package.outputs.candidate }}
+          fail-on-cache-miss: true
+      - name: Put the checked files in a draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $installer = Get-Item dist/RunFex-Setup-*.exe
+          $tag = 'v' + ($installer.Name -replace '^RunFex-Setup-|\.exe$')
+          $used = gh release list --limit 200 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the releases.' }
+          if ($used -contains $tag) { throw "$tag already has a release or a draft. Use a version that was never published." }
+          $sum = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          gh release create $tag --draft --target '${{ github.sha }}' --title "RunFex $($tag.Substring(1))" --notes "Draft. Before publishing: attach the source package and notices, and write the notes. Installer SHA-256: $sum" $installer.FullName "$($installer.FullName).blockmap" (Get-Item dist/latest.yml).FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not make the draft.' }

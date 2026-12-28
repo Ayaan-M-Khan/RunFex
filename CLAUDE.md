@@ -95,11 +95,11 @@ For a release:
 1. Check the [releases](https://github.com/Ayaan-M-Khan/RunFex/releases) and open pull requests, since other sessions may have taken the next number. Use a version that was never published.
 2. Settle what [docs/installer-sources.md](docs/installer-sources.md) lists under "For each release", and add the version to `licenses/release-sources.json`. Don't release with a redistribution, privacy or sign-in problem still open.
 3. A build with a Google client also needs every line of [docs/google-oauth-production.md](docs/google-oauth-production.md). Without a client it has local accounts only.
-4. Bump `package.json` and `package-lock.json`, update `CHANGELOG.md`, and point the `runfex-upgrade` scenario in `scripts/verify-windows-install.ps1` at the newest published release. Refresh the README and `docs/screenshots` if the interface changed.
-5. Merge, build from that commit, then publish `vX.Y.Z` with all three files from `dist/`: `RunFex-Setup-X.Y.Z.exe`, its `.blockmap` and `latest.yml`. The in-app updater needs the exact installer name. Attach the matching source files at the same time.
+4. Bump `package.json` and `package-lock.json`, update `CHANGELOG.md`, and point the `runfex-upgrade` scenario at the newest published release: its commit in `scripts/older-version.mjs`, and its version in `scripts/verify-windows-install.ps1` and the workflow. Refresh the README and `docs/screenshots` if the interface changed.
+5. Merge, then get the three files: build them from that commit, or have the workflow put the ones it checked in a draft release ([docs/build-artifacts.md](docs/build-artifacts.md)). Publish `vX.Y.Z` with all three files from `dist/`: `RunFex-Setup-X.Y.Z.exe`, its `.blockmap` and `latest.yml`. The in-app updater needs the exact installer name. Attach the matching source files at the same time.
 6. Run `node scripts/verify-published-update.mjs`.
 
-Never replace or delete a published file: installer hashes are public. Corrections to an older release need the owner's approval.
+Never upload an installer as a workflow artifact: anyone signed in to GitHub can download those. Never replace or delete a published file: installer hashes are public. Corrections to an older release need the owner's approval.
 
 ## Don't edit
 
