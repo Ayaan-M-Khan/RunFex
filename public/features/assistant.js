@@ -263,6 +263,8 @@ export function createAssistant({ S, api, load, renderPage, openPanel, closeModa
     if (bill && !billingOk && (await billed.confirm(bill)) && S.chat.thread === thread && !c.streaming) {
       const sent = new Set(files);
       c.files = (c.files ?? []).filter((f) => !sent.has(f));
+      const box = $('#chat-input');
+      if (box && !again) box.value = ''; // it's on its way, so it isn't your next message too
       await sendChat(text, { files, again, engine, billingOk: true });
     }
   }

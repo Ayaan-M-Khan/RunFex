@@ -143,7 +143,7 @@ test('a schedule uses an AI billed per use only when the automation allows it', 
   const a = createAutomation(daily);
   assert.equal(a.may_bill, false);
   assert.equal(runAutomation(a.id, { scheduled: true }).skipped, true);
-  assert.match(listAutomations()[0].last_error, /Claude API is billed per use\. Edit this automation/);
+  assert.match(listAutomations()[0].last_error, /Claude API is billed per use\. Turn on “May use AIs/);
   assert.equal(updateAutomation(a.id, { may_bill: true }).may_bill, true);
   const t = await finished(runAutomation(a.id, { scheduled: true }).task_id);
   assert.deepEqual([t.runner, t.status, paid.requests], ['claude-api', 'completed', 1]);

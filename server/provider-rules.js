@@ -122,7 +122,7 @@ export function checkBilling({ by = 'you', agreed = false, engines = [], team = 
   if (!team && billed.every((id) => ok[id])) return billed;
   throw new BillingError(`${names}, so RunFex asks you first.${by === 'ai' ? ' Only the person can start it, on the Tasks page.' : ''}`, billed, { team });
 }
-const ASK_AUTOMATION = 'Edit this automation and allow AIs billed per use to run it that way.';
+const ASK_AUTOMATION = 'Turn on “May use AIs billed per use” in this automation to run it that way.';
 
 /** The AIs work may not be handed to: ones billed per use, unless you agreed to them or it was already billed. */
 export const notByItself = (from, agreed = []) => (billedPerUse(from) ? [] : Object.keys(COMPANIES).filter((id) => billedPerUse(id) && !agreed.includes(id)));
@@ -148,8 +148,6 @@ export function checkRun(engineId, { uses = [], billed = null }, method) {
     throw new SignInError(`${labelOf(engineId)} is now billed per use, which it wasn’t when this was started, so RunFex didn’t run it. Start it again to use it that way.`);
   }
 }
-/** Whether an error only says that these rules held the work back. */
-export const heldBySignIn = (error) => /so RunFex doesn’t use it there|so RunFex didn’t run it|is billed per use, and that isn’t allowed yet|allow AIs billed per use to run it/.test(String(error ?? ''));
 
 /**
  * The first start with these rules keeps what you had already chosen: if you'd picked an AI billed per use for everything,

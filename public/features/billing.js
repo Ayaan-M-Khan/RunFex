@@ -41,7 +41,7 @@ export function createBilling(h) {
       const names = words(b.engines.map((e) => e.label));
       const one = b.engines.length === 1;
       let always = false;
-      const go = await h.ask(`Use ${names}, billed per use?`, `<p>${esc(names)} ${one ? 'is' : 'are'} signed in with an API key or a cloud account, so each request costs money. ${esc(words([...new Set(b.engines.map((e) => e.company).filter(Boolean))]))} or your cloud provider bills your own account; RunFex charges nothing.</p>
+      const go = await h.ask(`Use ${names}, billed per use?`, `<p>${esc(names)} ${one ? 'uses' : 'use'} an API key or a cloud account, so each request costs money. ${esc(words([...new Set(b.engines.map((e) => e.company).filter(Boolean))]))}, or your cloud provider, bills your own account. RunFex charges nothing.</p>
         ${b.team ? '<p>An AI team or Ask all sends several requests, so it costs more than one question. You’re asked each time.</p>'
           : `<label class="check"><input type="checkbox" name="always"> Don’t ask again for ${esc(names)} when I start one request or task</label>`}
         <p class="muted small">RunFex can’t tell the price before it runs. Set a spending limit with the provider if you want one.</p>`,
