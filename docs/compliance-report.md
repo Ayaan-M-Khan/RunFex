@@ -8,6 +8,14 @@ that RunFex meets any law, licence or provider's terms.** No lawyer and no
 provider has reviewed it. "Confirmed" below means the fact was checked, not that
 a breach was established.
 
+> **Later findings, 28 December 2026.** A review of 1.35.0 and `main` found that
+> 1.35.0 kept the folder path of each task it counted for limits, also after the
+> task was deleted, while PRIVACY.md said those counts held no names; and that
+> development builds after 1.35.0 wrote the linked Google address into an alert that
+> an AI could look up and a backup held. Both are corrected after 1.35.0 and tested
+> in `test/private-records.test.js`. [What older copies can still hold](data-flow.md#copies-made-earlier).
+> L6 and L7 below are still open: [installer-sources.md](installer-sources.md).
+
 ## Executive summary
 
 | Version | Result |
@@ -57,7 +65,7 @@ given yet.
 | L3 | RunFex's own LICENSE not packaged | Medium | `package.json` | RunFex | MIT | [MIT text](https://opensource.org/license/mit) | Confirmed | Copies went out without the notice MIT asks people to keep | LICENSE added to the app | Yes | Fails on 1.34.0, passes on this branch | None known |
 | L4 | No license text for `standardwebhooks` | Medium | `node_modules/standardwebhooks` | standardwebhooks 1.3.0 (Svix) | MIT | [LICENSE, v1.3.0](https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/v1.3.0/libraries/LICENSE) | Confirmed | MIT asks for its notice in every copy | Text added from the project's tag | Yes | As L3 | None known |
 | L5 | Installer parts credited nowhere: NSIS, StdUtils, Nsis7z, UAC, WinShell, `elevate.exe` | Medium | Windows installer | electron-builder 26.18.0's NSIS files | Zlib, LGPL-2.1-or-later, MIT, "Freeware" | [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt)†, [StdUtils](https://raw.githubusercontent.com/lordmulder/stdutils/1.14/LGPL.txt) | Confirmed | LGPL asks for a clear notice and a copy of the license | Notices and texts added | Yes | DLLs matched by SHA-256; [audit](licensing-audit.md#installer-and-lgpl) | See L6 and L7 |
-| L6 | How to offer the source of the LGPL parts | Medium | Installer, `ffmpeg.dll` | StdUtils, Nsis7z, FFmpeg | LGPL 2.1, sections 4 and 6 | As L5 | Potential | A link to the author may not be enough. The exact Nsis7z source was not found | Attach the source to releases, or get advice | Partly: links only | Read against the text | Needs a lawyer |
+| L6 | How to offer the source of the LGPL parts | Medium | Installer, `ffmpeg.dll` | StdUtils, Nsis7z, FFmpeg | LGPL 2.1, sections 4 and 6 | As L5 | Potential | A link to the author may not be enough. The Nsis7z source was found on 28 December 2026 | Attach the source to releases, or get advice | Partly: links only | Read against the text | Needs a lawyer |
 | L7 | Two files with unclear terms | Medium | `WinShell.dll`, `d3dcompiler_47.dll` | NSIS plug-in; Microsoft, through Electron | "Freeware", no text; Microsoft's terms | [WinShell page](https://nsis.sourceforge.io/WinShell_plug-in)† | Potential | Permission to pass them on is not written down where we could find it | Disclosed in the notices | Partly | License check lists both for a person | Needs a lawyer |
 | L8 | Inter's copyright line names "Google Inc." | Low | Fontsource's LICENSE | Inter | OFL-1.1 | [Inter LICENSE](https://raw.githubusercontent.com/rsms/inter/v4.1/LICENSE.txt) | Confirmed | Wrong holder named | Upstream line and text used | Yes | Name tables of all 42 Inter files | None known |
 | L9 | Code copied inside packages, credited incompletely | Low | `qrcode-svg`, the SDK | qrcodejs, QRCode for JavaScript, partial-json-parser | MIT | [qrcodejs](https://raw.githubusercontent.com/davidshimjs/qrcodejs/master/LICENSE) | Confirmed | Those notices were missing | Texts added | Yes | Generated notices | Other copied code may be unnoticed |

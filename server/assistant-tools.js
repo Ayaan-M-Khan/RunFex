@@ -9,6 +9,7 @@ import { buildState } from './state.js';
 import { listHistory, taskById } from './history.js';
 import { buildFacts } from './summary.js';
 import { syncIntegration } from './sync.js';
+import { ACCOUNT_ALERT, isAccountAlert } from './account-alerts.js';
 import { evaluateAlerts } from './alerts.js';
 import { cancelClaudeTask, retryClaudeTask, startClaudeTask } from './runner.js';
 import { startTeamTask } from './team.js';
@@ -163,14 +164,14 @@ export const READ_TOOLS = [
   },
   {
     name: 'list_alerts',
-    description: 'Alerts raised by the app: failed tasks, stalled or overdue tasks, budget warnings, connection failures, spending spikes.',
+    description: 'Alerts raised by the app: failed tasks, stalled or overdue tasks, budget warnings, connection failures, spending spikes. Alerts about the person’s account and sign-ins aren’t included: they see those on the Alerts page.',
     input_schema: obj({ unread_only: { type: 'boolean' } }),
     label: () => 'Checked alerts',
     run(input, engine) {
       const rows = db
-        .prepare(`SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications WHERE cleared IS NULL${input.unread_only ? ' AND read = 0' : ''} ORDER BY id DESC LIMIT 40`)
+        .prepare(`SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications WHERE cleared IS NULL AND kind != '${ACCOUNT_ALERT}'${input.unread_only ? ' AND read = 0' : ''} ORDER BY id DESC LIMIT 40`)
         .all()
-        .filter((r) => mayRead(engine, r.dedupe_key));
+        .filter((r) => !isAccountAlert(r) && mayRead(engine, r.dedupe_key));
       return { alerts: rows.map(({ dedupe_key: _key, ...r }) => ({ ...r, read: Boolean(r.read) })) };
     },
   },
@@ -213,16 +214,16 @@ export const ACTION_TOOLS = [
   },
   {
     name: 'mark_alerts_read',
-    description: 'Mark alerts as read. Pass alert_ids, or omit them to mark every alert read.',
+    description: 'Mark alerts as read. Pass alert_ids, or omit them to mark every alert read. Alerts about the person’s account and sign-ins stay unread until they look themselves.',
     input_schema: obj({ alert_ids: { type: 'array', items: { type: 'integer' } } }),
     label: (i) => (i.alert_ids?.length ? `Marked ${i.alert_ids.length} alert${i.alert_ids.length === 1 ? '' : 's'} read` : 'Marked all alerts read'),
     run(input) {
       if (Array.isArray(input.alert_ids) && input.alert_ids.length) {
         const ids = input.alert_ids.slice(0, 200).map((v) => id(v, 'alert_ids[]'));
-        const res = db.prepare(`UPDATE notifications SET read = 1 WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
+        const res = db.prepare(`UPDATE notifications SET read = 1 WHERE kind != '${ACCOUNT_ALERT}' AND id IN (${ids.map(() => '?').join(',')})`).run(...ids);
         return { ok: true, marked: res.changes };
       }
-      return { ok: true, marked: db.prepare('UPDATE notifications SET read = 1 WHERE read = 0').run().changes };
+      return { ok: true, marked: db.prepare('UPDATE notifications SET read = 1 WHERE read = 0 AND kind != ?').run(ACCOUNT_ALERT).changes };
     },
   },
   {

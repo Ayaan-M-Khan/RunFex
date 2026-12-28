@@ -54,7 +54,7 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
 | 4 | Provider information | To show each tool and its state | You connect it; RunFex runs the AI app's version and sign-in checks | `integrations`: name, status, last error, account name or email, plan, version, limits; `sync_log`: last 20 syncs of each tool | No | Until you remove the tool; replaced at each sync |
 | 5 | API keys and client secrets | To call the services you connect | You paste them, or the Cloud Runner issues one when you sign in to it | `integrations.secret_enc` and `settings`. A short hint (the first 7 and last 4 characters) is kept beside each. Ingest tokens are kept only as a hash | Yes; the hint isn't | Until you replace or remove the key |
 | 6 | Session data | To keep you signed in and let you end sessions | Made at sign-in | `sessions`: a hash of the token, times, method, browser user agent, and when you last confirmed with Google. The cookie is in the app's profile | Token hashed | 12 hours without use, or 30 days with "Keep me signed in" |
-| 7 | Local activity | To show recent activity, alerts and routing choices, and tell RunFex's runs from yours | Written as things happen | `events`, `notifications`, `routing_log` (with up to the first 120 characters of the request), `app_runs` (AI app, folder, times), `automation_log` (scheduled times that didn't run, and why) | No | Last 1,000 events, 300 routing notes and 100 log entries per automation; `app_runs` 40 days; alerts until erased (a cleared alert is hidden, not removed) or the retention setting applies |
+| 7 | Local activity | To show recent activity, alerts and routing choices, and tell RunFex's runs from yours | Written as things happen | `events`, `notifications`, `routing_log` (with up to the first 120 characters of the request), `app_runs` (AI app, folder, times), `automation_log` (scheduled times that didn't run, and why) | No | Last 1,000 events, 300 routing notes and 100 log entries per automation; `app_runs` 40 days, removed at each start and while RunFex runs; alerts until erased (a cleared alert is hidden, not removed) or the retention setting applies. Alerts about your account (kind `security`) name no email |
 | 8 | AI app sessions | To list your sessions, projects and tokens | Read from the logs Claude Code, Codex, Gemini CLI and Copilot CLI keep on this computer | `tasks` with kind `session`: a title (often the start of your first message), folder, session ID, model, tokens. Full transcripts aren't copied | No | Up to 60 per app from the last 30 days, refreshed at each sync |
 | 9 | Conversations | To show and continue chats | You chat | `assistant_threads` | No | The 50 last used plus pinned ones, or the retention setting |
 | 10 | Prompts | To run, repeat and show work | You type them | `tasks.description` and `detail`, `assistant_threads`; the last 30 from the command bar in the app's browser storage | No | With the task or conversation; signing out clears the command bar's list |
@@ -74,9 +74,9 @@ update this file, [PRIVACY.md](../PRIVACY.md) and `DATA_FLOWS` in
 | 24 | Update checks | To find and install new versions | Asks GitHub for the latest release | Version, release notes and time in `settings`; the version that ran last and how the last update went; a downloaded installer in `%TEMP%\runfex-updates` | No | Replaced at the next check or update. A download you stop, or that fails, is deleted; old installer folders are removed at a later update download |
 | 25 | Interface preferences | To restore the window as you left it | You use the app | The app's browser storage: theme, open tabs, filters, panel widths, projects you had open, and the names of the last 12 tasks and projects you viewed, with a project's path. The window's size and place are in `window.json` in the app's folder | No | Until changed or erased; the open projects and what you viewed are cleared when you sign out, and what you viewed also after a restore. Erase leaves `window.json` |
 | 26 | Backups on this computer | To undo a mistake | You press the button, or choose every day or every week (off by default) | `backups/backup-….json`, with a small details file beside each (date, size, checksum, counts) | No. Keys and password aren't in them | Until you delete them; scheduled ones past the number you choose to keep, if you choose one |
-| 27 | Recovery points | To go back after a restore or an update | Made by RunFex before a restore, before going back to an earlier point, and at the first start of a version that changes how data is stored. The first start of 1.35.0 over an older version makes one | `backups/recovery-….db`, with a details file | As in the live database: keys and the authenticator secret are encrypted, the rest isn't | Until you delete them or erase; never removed by themselves |
+| 27 | Recovery points | To go back after a restore or an update | Made by RunFex before a restore, before going back to an earlier point, and at the first start of a version that changes how data is stored. The first start of a version with a newer database schema makes one | `backups/recovery-….db`, with a details file | As in the live database: keys and the authenticator secret are encrypted, the rest isn't | Until you delete them or erase; never removed by themselves |
 | 28 | Separate copies | To let you review a task's changes before they reach your folder | Made when a task, AI team or automation uses "Review before applying" or a separate branch (`server/workspaces.js`) | `workspaces/<id>/`: the files the AI works in, the same files as they were at the start, and what you rejected. In a Git repository also a worktree entry and a `runfex/…` branch there. The review's record is in `workspaces`, `workspace_files` and `reviews`. Files that may hold passwords and aren't tracked by Git are left out | No | Until every change is decided, then about a day. The record stays with the task |
-| 29 | Limits and what counts toward them | To count work against limits you set | You set the limits. For each task RunFex starts it notes the AI, folder, automation and time, how many AI runs there were, and the tokens the AI reported, if any | `budgets` and `run_usage`. No names, prompts or results | No | Limits until you remove them. Counts for 62 days, also after the task is deleted; the retention setting doesn't touch them. Older ones are removed when the next task starts |
+| 29 | Limits and what counts toward them | To count work against limits you set | You set the limits. For each task RunFex starts it notes the AI, automation and time, IDs for the folder and the folders around it, how many AI runs there were, and the tokens the AI reported, if any | `budgets` (with the path of a project you set a limit on) and `run_usage`. `run_usage` holds no names, prompts, results or paths. A folder ID is an HMAC-SHA-256 of the path with a key made from `master.key`: it can't be read back, but someone with both files can test a guess | No | Limits until you remove them. Counts for up to 62 days, also after the task is deleted; the retention setting doesn't touch them. Older ones are removed at each start and every minute while RunFex runs. 1.35.0 kept the path; the first start of a later version replaces it |
 
 ## Inventory: who gets it, and your controls
 
@@ -87,12 +87,12 @@ you restore.
 | # | Data | Does it leave the computer? | Who receives it | Export | Delete | Backup and restore |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Account name | No | No one | Sign-in & security → Download account data | Erase | Not included; a restore leaves your account alone |
-| 2 | Email | Google already has it. RunFex leaves emails and account names out of what an AI can look up | Google | Sign-in & security → Download account data | Unlink Google, remove the tool, or erase | Not included |
+| 2 | Email | Google already has it. RunFex leaves emails and account names out of what an AI can look up, alerts included | Google | Sign-in & security → Download account data | Unlink Google, remove the tool, or erase | Not included |
 | 3 | Sign-in records | No. During Google sign-in, a one-time code and the Google client's ID and secret go to Google | Google, only if you use it | Whether they are set, dates and the Google account ID; never hashes or secrets | Change, turn off or erase | Not included |
 | 4 | Provider information | Tool names, status and errors go to an AI that looks at your dashboard or writes the summary; one that looks up your tools also sees plan, limits and sign-in method. Your own Cloud Runner gets each app's name and status | The AI; your runner if usage stats are on | Tool names and budgets | Remove the tool | Name, budget and on/off; not account details, status or keys |
 | 5 | Keys | Only to the service each key is for | Anthropic, OpenAI, Google or your runner | No | Remove the tool or key. Also revoke it at the provider | Not included, except in recovery points, still encrypted; you add keys again. A restore keeps the runner connection while cloud sync is on |
 | 6 | Session data | No | No one | Shown in the app | Sign out, or end it in Sign-in & security | Not included |
-| 7 | Local activity | Alerts can go to an AI that looks them up. The runner gets the number unread | The AI; your runner | Alerts as CSV | Retention setting or erase; an automation's log goes with the automation | The newest 500 alerts and the automations' logs; not activity, routing notes or `app_runs` |
+| 7 | Local activity | Alerts can go to an AI that looks them up, except those about your account and sign-ins. The runner gets the number unread | The AI; your runner | Alerts as CSV, without those about your account | Retention setting or erase; an automation's log goes with the automation | The newest 500 alerts and the automations' logs; not alerts about your account (a restore leaves yours in place), activity, routing notes or `app_runs` |
 | 8 | AI app sessions | Titles can go to an AI that lists your tasks. The runner gets only the number | The AI; your runner | No | Turn sessions off in Privacy & data. The AI app keeps its own logs | Not included; read again from the logs |
 | 9 | Conversations | Yes, as much of the conversation as fits, with each message | The AI you're talking to. On Automatic, that can change within a conversation | Markdown, backup | Delete the conversation | Yes |
 | 10 | Prompts | Yes, when run. Ask all sends the same prompt to up to six AIs. An AI team shares it with each AI taking part | The AI or AIs doing the work | Markdown, backup | Delete the task or conversation | Yes, except the command bar's list |
@@ -114,7 +114,7 @@ you restore.
 | 26 | Backups on this computer | No | No one | They are files you can copy | Settings → Backup, or erase | This is the backup |
 | 27 | Recovery points | No | No one | No. Keep them on this computer | Settings → Backup, or erase | Not in backup files or cloud copies |
 | 28 | Separate copies | Not by RunFex. An AI working in one can read its files and send them to its provider, as in your own folder. Which AIs are allowed is checked against your folder, not the copy | The AI doing the work | Accept the changes, keep them as a branch, or save a patch | Decide on every change, discard the copy, or erase. A branch you kept, or that has commits, stays in your repository | The copies aren't included. A record of the review (file names, decisions, diffs) is, to look at only |
-| 29 | Limits and what counts toward them | No | No one | Backup | Remove the limit; erase for the counts | Yes. What's counted here already stays |
+| 29 | Limits and what counts toward them | No | No one | Backup | Remove the limit; erase for the counts | Yes, limits with their project's path, counts with IDs only. What's counted here already stays. On another computer, counts of a deleted task no longer count toward a project's limit |
 
 "Backup" in the last column doesn't cover recovery points, which hold every row
 kept in the database.
@@ -293,3 +293,24 @@ window you did it in kept in browser storage. It doesn't remove:
 - keys at the provider: revoke those there.
 
 Uninstalling RunFex leaves `%APPDATA%\RunFex` in place by default.
+
+## Copies made earlier
+
+RunFex doesn't change or delete older copies by itself, so a fix to what is
+stored doesn't reach them. Two things to know:
+
+- **Folder paths.** Backups, cloud copies and recovery points made by 1.35.0 hold
+  the folder path of each counted task, also of deleted ones, in `run_usage`.
+- **The linked Google address.** Development builds made from `main` on 27 and 28
+  December 2026 wrote it into the alert about linking an account. **No published
+  version did.** If you ran one and linked or changed a Google account, these may
+  hold the address: backups and cloud copies from then, recovery points, the
+  Windows notification, and an AI you asked about alerts in that time. The first
+  start of a later build cleans the alert and what an AI looked up in a
+  conversation. It doesn't change your own words, or results and replies written
+  without that lookup.
+
+To look: a backup is a text file, so search it for `can now sign in to RunFex on
+this computer` or for the folder's name. Delete old backups and recovery points in
+**Settings → Backup**, and cloud copies in **Settings → Cloud sync**. What a
+provider received is under its own policy.

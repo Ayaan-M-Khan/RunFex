@@ -20,8 +20,8 @@ yet.
    under sections 4 and 6 of LGPL 2.1, or should the source sit beside each
    RunFex release? The same for `ffmpeg.dll`.
    ([licensing-audit.md](licensing-audit.md))
-4. **Nsis7z.** What is needed when the exact source of the shipped build was not
-   found?
+4. **Nsis7z.** Its source is in two files, the plug-in's and 7-Zip 19.00's. Is
+   offering both, beside each release, enough?
 5. **WinShell.** Does "Freeware", with no licence text, let RunFex pass on
    `WinShell.dll` in its installer?
 6. **`d3dcompiler_47.dll`.** Which Microsoft terms cover it when it arrives with
@@ -59,11 +59,30 @@ yet.
 18. Recovery points keep deleted work, password hashes and encrypted keys on the
     user's computer until they delete them. Is telling users enough?
 19. Is RunFex an "online service" under COPPA, and is a minimum age useful?
-20. California's Digital Age Assurance Act (AB 1043) is due to take effect on
-    1 January 2027. Does it reach an app downloaded from GitHub, and is
-    open-source software excluded? The official text could not be read; this
-    comes from a
-    [secondary source](https://en.wikipedia.org/wiki/California_Digital_Age_Assurance_Act).
+20. **Urgent: applies from 1 January 2027.** California's Digital Age Assurance
+    Act, [AB 1043](https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB1043)
+    as amended by
+    [AB 1856](https://leginfo.legislature.ca.gov/faces/billTextClient.xhtml?bill_id=202520260AB1856)
+    (Chapter 184, approved 10 September 2026), Civil Code sections 1798.500 to
+    1798.504. For California counsel:
+    - Is GitHub Releases a "covered application store" for a stand-alone Windows
+      installer? The definition speaks of a public site or service that
+      "distributes and facilitates the download of applications from third-party
+      developers to users".
+    - Is the owner a "developer": someone who "owns an application, or maintains
+      or controls the hosting of the application" in such a store?
+    - The exclusion for software whose licence lets people "copy, redistribute,
+      and modify" it is in the definition of an **operating system provider**.
+      It doesn't settle the question for a developer.
+    - Section 1798.502(b) sets 1 July 2027 for some apps downloaded before 2027.
+      Does it cover RunFex's earlier installers?
+    - Is anything stayed by a court, and how is it being enforced?
+
+    Until there is an answer, RunFex asks for no birth date, has no age gate and
+    requests no age signal: section 1798.501(e) limits requests that the law
+    doesn't require. The official pages couldn't be opened on 28 December 2026.
+    The words quoted here are from [LegiScan's copy](https://legiscan.com/CA/text/AB1856/2025),
+    read through a page summary, so check them against the official text.
 21. Should [TERMS.md](../TERMS.md) stay as notes, or become terms people accept?
     Terms for the software itself could conflict with keeping it simply MIT.
 22. Do consumer laws where users live need other wording in the drafts of
@@ -142,8 +161,8 @@ yet.
 
 ## For the owner to decide
 
-1. Whether to attach the StdUtils source to each release, which follows LGPL's
-   wording more closely than a link.
+1. How to settle the installer's LGPL parts, WinShell and earlier downloads. The
+   choices and the files are in [installer-sources.md](installer-sources.md).
 2. Who is named as responsible for the project, and whether to give a private
    contact.
 3. An effective date for PRIVACY.md and TERMS.md, once reviewed.

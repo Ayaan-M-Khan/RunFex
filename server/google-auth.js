@@ -28,6 +28,7 @@ import http from 'node:http';
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from 'jose';
 import { db, getRaw, notify, setRaw } from './db.js';
 import { decrypt, encrypt, randomToken, secretHint, sha256 } from './crypto.js';
+import { LINK_BODY, LINK_KEY } from './account-alerts.js';
 import { readLimitedBytes, readLimitedText } from './http-limits.js';
 import { HttpError } from './util.js';
 
@@ -289,7 +290,7 @@ function applyIdentity(f, who) {
     db.prepare('UPDATE users SET google_iss = ?, google_sub = ?, google_email = ?, google_picture = ?, avatar = CASE WHEN ? THEN NULL ELSE avatar END WHERE id = ?').run(GOOGLE_ISSUER, who.sub, who.email, who.picture, changed ? 1 : 0, f.userId);
     // Someone still signed in with the Google account that was replaced is signed out.
     if (changed) db.prepare("DELETE FROM sessions WHERE user_id = ? AND method LIKE 'google%' AND token_hash != ?").run(f.userId, f.session ?? '');
-    notify({ kind: 'security', severity: 'warn', title: changed ? 'Your linked Google account was changed' : 'A Google account was linked', body: `${who.email} can now sign in to RunFex on this computer. If this wasn’t you, unlink it in Sign-in & security and change your password.`, dedupe: `glink:${Date.now()}` });
+    notify({ kind: 'security', severity: 'warn', title: changed ? 'Your linked Google account was changed' : 'A Google account was linked', body: LINK_BODY, dedupe: `${LINK_KEY}:${Date.now()}` });
     return `Linked ${who.email}. You can close this tab and return to RunFex.`;
   }
   if (!holder) throw new Error(`${who.email} isn’t linked to the account on this computer. Sign in another way, then link it in Sign-in & security.`);

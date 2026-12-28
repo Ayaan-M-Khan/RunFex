@@ -170,7 +170,9 @@ test('over HTTP: restoring keeps an exact copy first, asks for your password, an
   assert.equal((await call('POST', '/api/local-backups/check', { id })).body.check.ok, true);
   assert.equal((await call('POST', '/api/local-backups/preview', { id })).body.counts.tools, 1);
   change();
-  const alertsNow = () => db.prepare('SELECT COUNT(*) AS n FROM notifications').get().n;
+  const alertsNow = () => db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind != 'security'").get().n; // a backup leaves those out
+  const account = db.prepare("SELECT * FROM notifications WHERE kind = 'security'").all();
+  assert.equal(account.length, 1, 'the sign-in');
   const before = alertsNow();
   const points = () => lb.listLocalBackups().filter((b) => b.reason === 'before-restore');
   assert.equal((await call('POST', '/api/local-backups/restore', { id, password: 'wrong password here' })).status, 403);
@@ -181,10 +183,11 @@ test('over HTTP: restoring keeps an exact copy first, asks for your password, an
   const r = await call('POST', '/api/local-backups/restore', { id, password });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(alertsNow(), before - 1);
+  assert.deepEqual(db.prepare("SELECT * FROM notifications WHERE kind = 'security'").all(), account, 'alerts about your account stay');
   const [point] = points();
   assert.equal(point.counts.alerts, before);
   const copy = new DatabaseSync(path.join(DIR, point.id), { readOnly: true });
-  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM notifications').get().n, before);
+  assert.equal(copy.prepare('SELECT COUNT(*) AS n FROM notifications').get().n, before + 1);
   assert.equal(decrypt(copy.prepare('SELECT secret_enc FROM integrations').get().secret_enc, tool), 'sk-secret-value', 'keys stay encrypted, and usable');
   copy.close();
   if (process.platform !== 'win32') assert.equal(mode(path.join(DIR, point.id)), 0o600);

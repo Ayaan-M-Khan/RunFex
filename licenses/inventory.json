@@ -133,7 +133,7 @@
         "source": "https://raw.githubusercontent.com/kornelski/7z/19.00/DOC/License.txt",
         "reason": "The plug-in's page says it follows the 7-Zip source code licence. The text is from two mirrors of 7-Zip 19.00 that agree byte for byte; 7-zip.org could not be reached. Copyright and version are from the DLL's own details. Used only while installing; the uninstaller does not hold it.",
         "date": "2026-12-26",
-        "open_question": "The exact source for this build was not found: the plug-in's download could not be opened in this review. Someone should check that it holds the source, or ask what LGPL needs here."
+        "open_question": "The source was found on 28 December 2026 in the author's 19.00 download, built inside 7-Zip 19.00's (licenses/release-sources.json). Whether a link to it is enough, or it must sit beside each release, is for a person to decide."
       }
     },
     {

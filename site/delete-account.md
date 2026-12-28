@@ -10,7 +10,7 @@ Your RunFex account exists only on your computer. The project has no copy, so yo
 
 ## Only unlinking Google
 
-In **Sign-in & security**, set a password if you have none, then choose **Disconnect Google**. RunFex forgets your Google account's ID, email and picture, and your work stays.
+In **Sign-in & security**, set a password if you have none, then choose **Disconnect Google**. RunFex removes your Google account's ID, email and picture from its database, and your work stays. Recovery points made while it was linked still hold them: delete those in **Settings → Backup**.
 
 ## What isn't deleted
 

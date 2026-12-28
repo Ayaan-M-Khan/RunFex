@@ -21,9 +21,11 @@ import { LOCAL_ONLY_STOPPED, checkSend, cutSignal, localOnly, withCut } from './
 import { projectModel } from './profiles.js';
 import { gitGuardEnv } from './local/git-guard.js';
 
-/** Notes a run in one of your folders (see app_runs in db.js). Keeps 40 days. */
+/** Where RunFex ran an AI app (app_runs in db.js) is kept 40 days. Called by the scheduler, and before a new one. */
+export const dropOldAppRuns = (now = Date.now()) => db.prepare('DELETE FROM app_runs WHERE started_at < ?').run(new Date(now - 40 * 86_400_000).toISOString());
+/** Notes a run in one of your folders. */
 function noteAppRun(engineId, folder) {
-  db.prepare('DELETE FROM app_runs WHERE started_at < ?').run(new Date(Date.now() - 40 * 86_400_000).toISOString());
+  dropOldAppRuns();
   return Number(db.prepare('INSERT INTO app_runs(engine, folder, started_at) VALUES(?, ?, ?)').run(engineId, folder, nowIso()).lastInsertRowid);
 }
 

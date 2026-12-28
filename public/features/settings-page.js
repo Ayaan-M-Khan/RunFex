@@ -322,7 +322,7 @@ export function createSettingsPage({
           ${updates.card(d)}
 
           <section class="card" id="set-backup" tabindex="-1"><div class="card-head">${ICON.download}<h3>Backup</h3></div>
-            <p class="muted small">Save your tools, tasks and their results, conversations, alerts and settings to a file. Backups never include your password, API keys or ingest tokens, so a backup file is safe to keep, and you add keys again after restoring.</p>
+            <p class="muted small">Save your tools, tasks and their results, conversations, alerts and settings to a file. Backups never include your password, API keys, ingest tokens or alerts about your account. A backup file isn’t encrypted and holds your prompts, results and project folders, so keep it somewhere private. You add keys again after restoring.</p>
             <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a backup</button>
               <label class="btn ${d.demo ? 'disabled' : ''}">${ICON.folder}Restore from a backup…<input type="file" class="sr-only" accept="application/json,.json" data-action-change="backup-file" ${dis}></label></div>
             <div id="restore-confirm"></div>

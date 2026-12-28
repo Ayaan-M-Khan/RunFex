@@ -29,7 +29,7 @@ if (process.platform !== 'win32') {
 // How the data is stored. Raise it with any change below that rewrites, moves or drops existing data, or adds tables or
 // columns: the first start of that version then keeps an exact copy of the database first (recovery.js). Older versions
 // of the app ignore this number.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 const storedVersion = db.prepare('PRAGMA user_version').get().user_version;
 if (storedVersion < SCHEMA_VERSION && db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tasks'").get()) {
   try {
@@ -421,6 +421,9 @@ if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ru
     db.prepare(`INSERT OR IGNORE INTO run_usage(task_key, engine, folder, automation_id, at, runs) SELECT t.external_id, COALESCE(t.runner, 'claude-api'), ${folder}, MIN(ar.automation_id), t.created_at, 1 ${old}`).run(from);
   });
 }
+//   run_usage.folder_ids, since schema 3: IDs that stand for the folder (run-usage.js), which writes them in place of the
+//   path. `folder` stays empty, for older versions of the app.
+addColumns('run_usage', [['folder_ids', 'TEXT']]);
 db.exec('CREATE INDEX IF NOT EXISTS idx_run_usage_at ON run_usage(at)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_run_usage_automation ON run_usage(automation_id)');
 // Limits you set (budgets.js). scope: overall | tool | project | automation | team; period: day | month | task;

@@ -1,0 +1,163 @@
+{
+  "_about": "Which LGPL and unclear-licence files each Windows release holds, and where their source is. Read docs/installer-sources.md. This is a record of what was compared, not a statement that any licence is met.",
+  "reviewed": "2026-12-28",
+  "releases": [
+    {
+      "version": "1.35.0",
+      "installer": "RunFex-Setup-1.35.0.exe",
+      "size": 127059081,
+      "sha256": "9149fc114f26d8a5899b23025f0fc9f49c2467c42b047e143417db184d7eedf8",
+      "electron": "45.8.2",
+      "app_builder_lib": "26.18.0",
+      "compared": "unpacked",
+      "components": [
+        "StdUtils.dll",
+        "nsis7z.dll",
+        "WinShell.dll",
+        "ffmpeg.dll@45.8.2"
+      ]
+    },
+    {
+      "version": "1.34.0",
+      "installer": "RunFex-Setup-1.34.0.exe",
+      "size": 126811501,
+      "sha256": "acfba647ad02953dda44fa478ae1cc2365eb06da9e95f493108413600c7e045c",
+      "electron": "45.8.2",
+      "app_builder_lib": "26.18.0",
+      "compared": "unpacked",
+      "components": [
+        "StdUtils.dll",
+        "nsis7z.dll",
+        "WinShell.dll",
+        "ffmpeg.dll@45.8.2"
+      ]
+    },
+    {
+      "version": "1.33.4",
+      "installer": "RunFex-Setup-1.33.4.exe",
+      "size": 126514863,
+      "sha256": "94316f140b519fa4ccfde37884beb5448347a6217264a9e0bf30cfaa776061d0",
+      "electron": "45.3.4",
+      "app_builder_lib": "26.18.0",
+      "compared": "unpacked",
+      "components": [
+        "StdUtils.dll",
+        "nsis7z.dll",
+        "WinShell.dll",
+        "ffmpeg.dll@45.3.4"
+      ]
+    }
+  ],
+  "earlier_releases": {
+    "from_version": "0.1.0",
+    "to_version": "1.33.3",
+    "count": 61,
+    "electron": "45.3.4",
+    "app_builder_lib": "26.18.0",
+    "compared": "lock file only",
+    "note": "Their tags lock the same Electron and electron-builder as 1.33.4, so the same files are expected. Their installers were not unpacked."
+  },
+  "components": {
+    "StdUtils.dll": {
+      "file": "StdUtils.dll",
+      "name": "StdUtils plug-in 1.14",
+      "license": "LGPL-2.1-or-later",
+      "in_uninstaller": true,
+      "sha256": "b72e9013a6204e9f01076dc38dabbf30870d44dfc66962adbf73619d4331601e",
+      "matches": "Plugins/Unicode/StdUtils.dll in StdUtils.2018-10-27.zip, and nsis-resources-3.4.1.7z",
+      "source": {
+        "status": "found",
+        "url": "https://github.com/lordmulder/stdutils/releases/download/1.14/StdUtils.2018-10-27.zip",
+        "sha256": "3ffe893dc7477fdb1cac551a86ae017509e1f2d0ebdc7185fd0fbaf20870688c",
+        "inside": "Contrib/StdUtils/StdUtils.2018-10-27.Sources.tar",
+        "inside_sha256": "db9f98d7a947d5a6b7cd341e01edd412ea04510c5faee19a23b1e84582d86121",
+        "note": "The author published the DLL and this source together, with Visual Studio project files. It was not compiled again to compare."
+      }
+    },
+    "nsis7z.dll": {
+      "file": "nsis7z.dll",
+      "name": "Nsis7z plug-in 19.00",
+      "license": "LGPL-2.1-or-later AND BSD-3-Clause",
+      "in_uninstaller": false,
+      "sha256": "b393f05e8ff919ef071181050e1873c9a776e1a0ae8329aefff7007d0cadf592",
+      "matches": "Plugins/x86-unicode/nsis7z.dll in the author's Nsis7z_19.00.7z, and nsis-resources-3.4.1.7z",
+      "source": {
+        "status": "found",
+        "url": "https://nsis.sourceforge.io/mediawiki/images/6/69/Nsis7z_19.00.7z",
+        "sha256": "6f2f3730049926f40442ee0c8b7d3e3dee7ace544d82467ff8059ea3f4201c58",
+        "inside": "Contrib/nsis7z",
+        "also_needed": {
+          "url": "https://www.7-zip.org/a/7z1900-src.7z",
+          "sha256": "9ba70a5e8485cf9061b30a2a84fe741de5aeb8dd271aab8889da0e9b3bf1868e",
+          "why": "The plug-in is built inside the 7-Zip 19.00 source: its C and CPP folders."
+        },
+        "note": "The author published the DLL and this source together, with a Visual Studio 2017 project. The author's notes name lzma1900.7z for the C and CPP folders. 7z1900-src.7z has every file the project lists except IMyUnknown.h, which no source file includes. The project lists no RAR code. It was not compiled again to compare."
+      }
+    },
+    "WinShell.dll": {
+      "file": "WinShell.dll",
+      "name": "WinShell plug-in 20121005",
+      "license": "LicenseRef-WinShell-Freeware",
+      "in_uninstaller": true,
+      "sha256": "9be85b986ea66a6997dde658abe82b3147ed2a1a3dcb784bb5176f41d22815a6",
+      "matches": "Plugins/x86-unicode/WinShell.dll in the author's WinShell.zip, and nsis-resources-3.4.1.7z",
+      "source": {
+        "status": "not-required",
+        "url": "https://nsis.sourceforge.io/mediawiki/images/5/54/WinShell.zip",
+        "sha256": "34e111f8aacf64c540d848fd06b9d6f3e2c10cb825ec9329a01d1141973e749b",
+        "note": "The author's download holds two DLLs and nothing else: no licence, no readme and no source. The page says \"Freeware\" and gives no terms for passing the file on."
+      }
+    },
+    "ffmpeg.dll@45.8.2": {
+      "file": "ffmpeg.dll",
+      "name": "FFmpeg, from Electron 45.8.2",
+      "license": "LGPL-2.1-or-later",
+      "in_uninstaller": false,
+      "sha256": "267cb4e0f138e1461555f44030ee9a175fde05638ed9e106ca912bc3e4de4ad1",
+      "matches": "electron-v45.8.2-win32-x64.zip (sha256 995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3)",
+      "source": {
+        "status": "identified",
+        "url": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f",
+        "sha256": null,
+        "note": "The commit is ffmpeg_revision in the DEPS file of Chromium 156.0.8078.159. Electron changes it with the patches listed. The build configuration is chromium/config/Chrome/win/x64 in that commit, with the build files of Chromium 156.0.8078.159 and Electron v45.8.2. The commit was downloaded and all the patches apply to it. Its Windows x64 config.h says \"LGPL version 2.1 or later\", with the GPL, version 3 and nonfree parts off. It was not built here to compare.",
+        "patches_url": "https://github.com/electron/electron/tree/v45.8.2/patches/ffmpeg",
+        "patches": [
+          "link_with_loader_path.patch",
+          "cherry-pick-f4bee18dadeb.patch",
+          "cherry-pick-5eed87f44b0a.patch",
+          "cherry-pick-fb424c4f78d1.patch",
+          "cherry-pick-42a2a7a2b2ce.patch",
+          "cherry-pick-53a707254426.patch",
+          "cherry-pick-14908894b769.patch",
+          "cherry-pick-878e4c23c639.patch",
+          "cherry-pick-69fcec9338cd.patch"
+        ],
+        "git_tree": "92494155280ad804b8f3da29425fb0b32b6c27e4",
+        "git_tree_with_patches": "5fc4517b8561107cc732e6ce71a7308e534cf49f"
+      }
+    },
+    "ffmpeg.dll@45.3.4": {
+      "file": "ffmpeg.dll",
+      "name": "FFmpeg, from Electron 45.3.4",
+      "license": "LGPL-2.1-or-later",
+      "in_uninstaller": false,
+      "sha256": "ac752962b38067648dab19f9a5f27ee1a67615e656e10630f81146e733fc68c8",
+      "matches": "electron-v45.3.4-win32-x64.zip (sha256 b177908b5c48dad990612d7861fc8f03f8c06be0ca3351383a83cc11dd8e9144)",
+      "source": {
+        "status": "identified",
+        "url": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f",
+        "sha256": null,
+        "note": "The commit is ffmpeg_revision in the DEPS file of Chromium 156.0.8078.100. Electron changes it with the patches listed. The build configuration is chromium/config/Chrome/win/x64 in that commit, with the build files of Chromium 156.0.8078.100 and Electron v45.3.4. The commit was downloaded and all the patches apply to it. Its Windows x64 config.h says \"LGPL version 2.1 or later\", with the GPL, version 3 and nonfree parts off. It was not built here to compare.",
+        "patches_url": "https://github.com/electron/electron/tree/v45.3.4/patches/ffmpeg",
+        "patches": [
+          "link_with_loader_path.patch",
+          "cherry-pick-f4bee18dadeb.patch",
+          "cherry-pick-5eed87f44b0a.patch",
+          "cherry-pick-fb424c4f78d1.patch"
+        ],
+        "git_tree": "92494155280ad804b8f3da29425fb0b32b6c27e4",
+        "git_tree_with_patches": "25a8c7bb1dfbc4c48364d8f750a977a63f90e711"
+      }
+    }
+  }
+}

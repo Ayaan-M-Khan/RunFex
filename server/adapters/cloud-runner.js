@@ -105,6 +105,7 @@ export default {
     'Tokens are the counts Gemini reported for each job. Cost isn’t shown: the runner doesn’t report a price.',
     'For your jobs, RunFex only reads the feed, using the access key. It can’t start, stop or change them.',
     'Once connected, RunFex also sends your runner usage stats (counts, your AI apps’ connection status and this computer’s name) until you turn them off, and encrypted backups if you turn on cloud sync. Both are in Settings → Cloud sync.',
+    'You run it, in your own Google account, and Google’s Gemini API terms apply: you must be 18 or over, and on the unpaid tier jobs shouldn’t hold personal or confidential information. Letting people in the EEA, Switzerland or the UK use it needs the paid tier.',
     'Revoke the key in the runner to cut RunFex off at any time.',
   ],
   async test({ secret }) {

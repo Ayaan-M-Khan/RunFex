@@ -40,7 +40,7 @@ After that, the sign-in page asks for your username and password, or offers **Co
   - Wrong webhook (ingest) tokens are limited per address too.
   - Downloading your data, turning on cloud sync, restoring a backup and deleting everything each ask for your password again.
   - Running the server for other computers (`HOST=0.0.0.0`) over plain HTTP prints a warning: put it behind HTTPS and set `ACC_TRUST_PROXY=1` or `ACC_SECURE_COOKIE=1`, so the sign-in cookie is only sent over HTTPS.
-  - Each new sign-in, password change and two-step change raises a **Sign-in and security** alert.
+  - Each new sign-in, password change and two-step change raises a **Sign-in and security** alert. These stay on this computer: no AI is shown them, and backups, cloud copies and the alerts CSV leave them out. They never name your Google account; Sign-in & security does.
 
 ## Privacy & data
 
@@ -63,7 +63,7 @@ There's no analytics, tracking or advertising, and the project has no server tha
 - **Controls:**
   - **What leaves this computer** (in Settings) chooses which AIs may be used, for everything or for one project folder and the folders in it; a project can only narrow the general list. **Local-only mode** sends nothing to an AI or your Cloud Runner: work under way stops, scheduled automations are skipped, and the summary is built by fixed rules. Update checks, usage figures from accounts you connected with a key, and the AI apps' own checks still connect. RunFex checks these settings right before each request. They don't reach AI apps you use outside RunFex.
   - **The notice about what's sent** shows once: before your first request on a new install, or when you open RunFex if you already used it. No AI writes the daily summary until you press OK, and you can turn that off there. Automations you set up keep running meanwhile.
-  - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, tasks and conversations you pinned, automations, tools and the daily usage numbers stay. Backups and recovery points made earlier aren't changed: delete those in Settings → Backup if they hold work you want gone.
+  - **Keep finished work for** deletes finished tasks and their results, conversations, alerts, activity and routing notes older than 30, 90 or 180 days or a year, once a day. It asks first, saying how much goes now. Running work, tasks and conversations you pinned, automations, tools and the daily usage numbers stay. The counts behind your limits go after 62 days whatever you choose, and hold no folder paths. Backups and recovery points made earlier aren't changed: delete those in Settings → Backup if they hold work you want gone.
   - **Sessions from AI apps** can be hidden, or listed without what you first typed in them.
   - **Ratings** are deleted with the task or conversation they rate. **Remove** on a rating in Statistics → See all deletes that one (**Undo** puts it back for 10 minutes, from memory only), **Clear all ratings** deletes them all, and **Let my ratings steer Automatic** in Settings turns off their effect.
 - **Your copy:** download everything as a readable JSON file, without your password or keys. It asks for your password first.

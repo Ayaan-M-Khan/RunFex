@@ -91,6 +91,7 @@ export function createPrivacyPage({ S, api, load, renderPage, openPanel, closeMo
               ${kv('Activity entries', c.activity)}
               ${kv('Routing notes', c.routing, 'Which AI took a request, and why')}
               ${kv('Automations', c.automations)}
+              ${kv('Tasks counted for limits', c.run_counts, 'Kept up to 62 days, also after you delete the task. Folders as scrambled IDs, no names')}
               ${kv('Days of usage totals', c.usage_days, 'Numbers only')}
             </div>
             <p class="fine">Your password is stored only as a salted hash. API keys are encrypted with a key kept in the same folder. Backups never include either.</p>
@@ -100,14 +101,14 @@ export function createPrivacyPage({ S, api, load, renderPage, openPanel, closeMo
           </section>
         </div>
         <section class="card"><div class="card-head">${ICON.gear}<h3>Controls</h3></div>
-          <div class="switch"><span><span class="switch-label">Keep finished work for</span><span class="faint small">Finished tasks and their results, conversations, alerts, activity and routing notes older than this are deleted once a day. Running work, pinned tasks and conversations, automations, tools and usage totals are kept. ${esc(pruned)}</span></span>
+          <div class="switch"><span><span class="switch-label">Keep finished work for</span><span class="faint small">Finished tasks and their results, conversations, alerts, activity and routing notes older than this are deleted once a day. Running work, pinned tasks and conversations, automations, tools and usage totals are kept. Counts for your limits always go after 62 days. ${esc(pruned)}</span></span>
             <select class="input pv-select" data-privacy="retention_days" aria-label="Keep finished work for" ${dis}>${p.retention_choices.map((n) => `<option value="${n}" ${st.retention_days === n ? 'selected' : ''}>${esc(days(n))}</option>`).join('')}</select></div>
           ${sw('read_sessions', 'List sessions from AI apps on this computer', 'Read from each app’s own logs: when and where it ran, the model and tokens. Off removes them here; the apps’ own history isn’t touched.')}
           ${sw('session_titles', 'Name sessions after their first message', 'Off lists them as “Claude Code session” and so on, without what you typed.')}
           <p class="fine">Alerts, Windows notifications and the update check are in <a href="#settings">Settings</a>.</p>
         </section>
         <section class="card"><div class="card-head">${ICON.download}<h3>Your copy, and deleting everything</h3></div>
-          <p class="muted small">Download everything in a readable file you can keep or move: tools, tasks and results, conversations, alerts, automations and settings. It never includes your password or keys.</p>
+          <p class="muted small">Download everything in a readable file you can keep or move: tools, tasks and results, conversations, alerts, automations, settings, and the counts behind your limits. It never includes your password, keys or alerts about your account.</p>
           <div class="form-actions"><button class="btn" data-action="backup-download" ${dis}>${ICON.download}Download a copy</button>
             ${S.eraseOpen ? '' : `<button class="btn danger" data-action="erase-open" ${dis}>${ICON.trash}Delete everything…</button>`}</div>
           ${S.eraseOpen ? `<form class="pv-erase" data-form="erase">

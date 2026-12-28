@@ -3,7 +3,7 @@
  *
  * Included: settings, your tools (names, budgets, on/off), usage you logged or your scripts reported, tasks and their
  * results (with the files they changed in their folders), assistant conversations, alerts, automations (and their runs) and standing
- * instructions. Left out on purpose: your password, API keys and ingest tokens (so a
+ * instructions. Left out on purpose: your password, API keys, ingest tokens and alerts about your account (so a
  * backup file holds no secrets, though it does hold your work in plain text), and anything the app reads again on its own (synced API usage, usage and
  * sessions from AI apps on this computer).
  */
@@ -27,6 +27,7 @@ import { restoredSettings } from './settings-rules.js';
 import { backupReviews, restoreReviews } from './workspace-review.js';
 import { ISOLATION, cleanIsolation } from './workspaces.js';
 import { APP_VERSION } from './version.js';
+import { ACCOUNT_ALERT, isAccountAlert, withoutLinkedAddress } from './account-alerts.js';
 import { PARTS, REASONS, forgetRatings, rateable } from './ratings.js';
 
 export const BACKUP_FORMAT = 'ai-command-center-backup';
@@ -50,7 +51,7 @@ export function makeBackup(appVersion = null) {
     reviews: backupReviews(),
     ratings: db.prepare('SELECT * FROM ratings ORDER BY at').all(),
     assistant_threads: db.prepare('SELECT * FROM assistant_threads ORDER BY id').all(),
-    notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications ORDER BY id DESC LIMIT 500').all(),
+    notifications: db.prepare('SELECT id, kind, severity, title, body, dedupe_key, read, created_at FROM notifications WHERE kind != ? ORDER BY id DESC LIMIT 500').all(ACCOUNT_ALERT).filter((n) => !isAccountAlert(n)),
     automations: db.prepare('SELECT id, name, prompt, mode, folder, isolation, schedule, enabled, then_id, blank_values, last_run_at, last_task_id, last_error, created_at FROM automations ORDER BY id').all(),
     automation_runs: db.prepare("SELECT ar.automation_id, ar.task_id, ar.due_at, ar.started_by FROM automation_runs ar JOIN tasks t ON t.id = ar.task_id WHERE t.kind IS NULL OR t.kind != 'session' ORDER BY ar.automation_id, ar.task_id").all(),
     automation_log: db.prepare('SELECT automation_id, at, due_at, kind, reason FROM automation_log ORDER BY id').all(),
@@ -76,7 +77,7 @@ export function currentCounts() {
   const n = (from) => db.prepare(`SELECT COUNT(*) AS n FROM ${from}`).get().n;
   const st = backupStanding();
   return {
-    tools: n('integrations'), tasks: n("tasks WHERE kind IS NULL OR kind != 'session'"), conversations: n('assistant_threads'), automations: n('automations'), alerts: n('notifications'),
+    tools: n('integrations'), tasks: n("tasks WHERE kind IS NULL OR kind != 'session'"), conversations: n('assistant_threads'), automations: n('automations'), alerts: n(`notifications WHERE kind != '${ACCOUNT_ALERT}'`),
     ratings: n('ratings'), instructions: (st?.general ? 1 : 0) + (st?.projects?.length ?? 0),
   };
 }
@@ -104,6 +105,7 @@ export function previewBackup(b) {
   if (keys) notes.push(`${keys} of its tools ${keys === 1 ? 'needs its key' : 'need their keys'} added again. Backups never hold keys.`);
   if (Array.isArray(b.project_profiles) && b.project_profiles.length) notes.push('Its project settings (such as the AI a project prefers) replace yours. Look them over on Projects.');
   if (Array.isArray(b.budgets)) notes.push(b.budgets.length ? 'Its limits replace yours. Look them over in Settings.' : 'It has no limits, so yours are removed. The monthly budgets of tools aren’t part of these.');
+  if (Array.isArray(b.notifications) && b.notifications.some(isAccountAlert)) notes.push('It holds alerts about an account, from an earlier version. Those are left out.');
   if (Array.isArray(b.automations) && b.automations.length) notes.push('Its automations come back switched off, so nothing runs until you turn them on.');
   return {
     compatible: true, problem: null, notes, exported_at: cleanTime(b.exported_at),
@@ -190,7 +192,7 @@ function restoredMessages(v) {
     list = null;
   }
   const block = (x) => x && typeof x === 'object' && typeof x.type === 'string' && (x.type !== 'text' || typeof x.text === 'string');
-  return JSON.stringify((Array.isArray(list) ? list : [])
+  return JSON.stringify(withoutLinkedAddress(Array.isArray(list) ? list : [])
     .filter((m) => m && ['user', 'assistant'].includes(m.role) && ((m.role === 'user' && typeof m.content === 'string') || (Array.isArray(m.content) && m.content.every(block))))
     .map((m) => ({ ...m, imported: true })));
 }
@@ -296,8 +298,8 @@ function restoreRuns(runs, log, automations, newId, now) {
 }
 
 /**
- * Replaces your tools, tasks, conversations, alerts and settings with a backup's. Your account and the Claude API key
- * stay as they are. Tools that need a key come back without one and say so, except the connections in `keep`
+ * Replaces your tools, tasks, conversations, alerts and settings with a backup's. Your account, the alerts about it and
+ * the Claude API key stay as they are. Tools that need a key come back without one and say so, except the connections in `keep`
  * ({ adapter, name, secret, secret_hint, enabled, budget_usd }: the Cloud Runner connection cloud sync uses), which
  * stay connected: the backup's own connection to that tool gets the key, or without one it's added back.
  */
@@ -311,6 +313,8 @@ export function restoreBackup(b, { keep = [] } = {}) {
     db.prepare('DELETE FROM integrations').run(); // usage, tasks, progress and events go with them
     db.prepare('DELETE FROM assistant_threads').run();
     db.prepare('DELETE FROM ratings').run(); // gone with their tasks and conversations already; this makes sure
+    // Alerts about your account aren't in backups, and yours stay, like the account itself.
+    const account = db.prepare('SELECT * FROM notifications').all().filter(isAccountAlert);
     db.prepare('DELETE FROM notifications').run();
     const now = nowIso();
     const ins = db.prepare('INSERT INTO integrations(id, adapter, name, budget_usd, enabled, status, last_error, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)');
@@ -408,7 +412,9 @@ export function restoreBackup(b, { keep = [] } = {}) {
         /* a link that would loop or run too long is left off */
       }
     }
-    insertRows('notifications', arr(b.notifications, 'alerts').map((n) => (n && typeof n === 'object' ? { ...n, dedupe_key: restoredKey(n.dedupe_key, newId) } : n)));
+    insertRows('notifications', arr(b.notifications, 'alerts').filter((n) => !isAccountAlert(n)).map((n) => (n && typeof n === 'object' ? { ...n, dedupe_key: restoredKey(n.dedupe_key, newId) } : n)));
+    const taken = db.prepare('SELECT 1 FROM notifications WHERE id = ?');
+    for (const n of account) insertRows('notifications', [n], taken.get(n.id) ? ['id'] : []);
     restoreRuns(arr(b.automation_runs, 'automation runs'), arr(b.automation_log, 'automation history'), arr(b.automations, 'automations'), newId, now);
     if (b.settings && typeof b.settings === 'object') {
       // Each value goes through the Settings page's checks; one that breaks them keeps your current value.
