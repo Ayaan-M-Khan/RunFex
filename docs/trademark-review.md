@@ -6,7 +6,7 @@ A **preliminary** look, made on 26 December 2026 against RunFex 1.34.0, with the
 
 - No other product, package or trademark called RunFex, Run Fex or Run-Fex turned up in the places that could be searched.
 - Three names deserve a lawyer's attention first: **runx**, an open-source runtime for AI agent skills that also runs on Windows; **RUNFABER**, a live US application for AI agent orchestration software; and **RUNX**, registered in the US for fitness software.
-- **Someone registered `runfex.com` on 1 July 2025**, 17 months before this project took the name. Who, and for what, isn't known.
+- **Someone registered `runfex.com` on 1 July 2025**, 17 months before this project took the name. It isn't the project owner's. Who holds it, and for what, isn't known.
 - The logo didn't closely resemble any of 7,303 pictures of known brands and symbols it was compared with.
 - Product names are used to identify services, with initials instead of logos. A few places needed correcting, mostly around Google's "G"; that is done.
 
@@ -105,7 +105,7 @@ RUNFABER and RUNFUSE were due to be published for opposition on 22 and 1 Decembe
 2. **RUNFABER**: the same first four letters and the same field, filed before RunFex took its name. The endings differ in sound and length.
 3. **RUNX, registered**: it covers software, though for fitness.
 4. **RUNFUSE** and Sunrun's **RUNX**: some overlap in software, in other fields.
-5. **`runfex.com`**: a domain gives no trademark right by itself, but its owner may use the name, and it can't be RunFex's website unless it is the project owner's.
+5. **`runfex.com`**: a domain gives no trademark right by itself, but its owner may use the name, and RunFex's website needs another address.
 
 A lawyer should look at these before RunFex is promoted, sold or registered as a name.
 
