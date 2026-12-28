@@ -938,7 +938,9 @@ test('routing by kind of work: building to Claude Code, debugging to Codex and G
 
 test('git access: only git commands, and never force-push or hard reset', () => {
   const cp = copilotCli.engine.invocation({ system: 'S', prompt: 'P', access: 'git' }).args.join(' ');
-  assert.match(cp, /--allow-tool shell\(git:\*\)/, 'every git subcommand, not just a bare git');
+  for (const c of ['status', 'add', 'commit', 'push', 'pull']) assert.ok(cp.includes(`--allow-tool shell(git ${c})`), c);
+  assert.doesNotMatch(cp, /shell\(git(:\*)?\)/, 'only the listed git commands, not all of git');
+  assert.doesNotMatch(cp, /--allow-tool shell\(git (config|submodule|bisect|rebase|-c)/);
   assert.match(cp, /--deny-tool shell\(git reset\)/);
   assert.match(cp, /--deny-tool shell\(git clean\)/);
   assert.doesNotMatch(cp, /shell\(git push --force\)/, 'Copilot rules can’t match flags; the push check stops force-pushes');
@@ -946,7 +948,11 @@ test('git access: only git commands, and never force-push or hard reset', () => 
   assert.doesNotMatch(cp, /--deny-tool shell(?!\()/, 'git access doesn’t deny every command, only the dangerous git ones');
   const cc = claudeCode.engine.invocation({ system: 'S', prompt: 'P', access: 'git', mcp: { claudeConfigPath: 'x' } }).args;
   assert.equal(cc[cc.indexOf('--tools') + 1], 'Read,Glob,Grep,Bash');
-  assert.equal(cc[cc.indexOf('--allowedTools') + 1], 'mcp__acc,Bash(git:*)');
+  const allowed = cc[cc.indexOf('--allowedTools') + 1].split(',');
+  assert.equal(allowed[0], 'mcp__acc');
+  for (const c of ['status', 'commit', 'push']) assert.ok(allowed.includes(`Bash(git ${c}:*)`), c);
+  assert.ok(!allowed.some((r) => /^Bash\(git(:| \*|\)| -c| config| submodule| bisect| rebase)/.test(r)), 'only the listed git commands, not all of git');
+  assert.match(cc[cc.indexOf('--disallowedTools') + 1], /Bash\(git \*--no-v\*\)/, 'the push check can’t be skipped');
   assert.match(cc[cc.indexOf('--disallowedTools') + 1], /Bash\(git reset:\*\).*Bash\(git clean:\*\).*Bash\(git push --force:\*\)/);
 });
 
@@ -968,7 +974,7 @@ test('a git task runs in its folder with git access, and its folder shows on the
     assert.equal(done.runner, 'claude-code', 'Copilot isn’t connected here, so Claude Code does git');
     const calls = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.args);
     const call = calls.at(-1);
-    assert.equal(call.args[call.args.indexOf('--allowedTools') + 1], 'mcp__acc,Bash(git:*)');
+    assert.match(call.args[call.args.indexOf('--allowedTools') + 1], /^mcp__acc,Bash\(git status:\*\),/);
     assert.match(call.args[call.args.indexOf('--system-prompt') + 1], /git/i);
     assert.equal(call.gitHooks?.key, 'core.hooksPath', 'pushes go through the push check');
     const view = buildState().tasks.find((x) => x.id === t.id);
@@ -1718,6 +1724,51 @@ test('a new attempt asks before the check when the attempt it picks up from chan
     answerCheck(again.task_id, true);
     assert.equal((await doneOrFailed(again.task_id)).status, 'completed');
     assert.equal(stageOf(again.task_id, 'test').verdict, 'pass');
+  } finally {
+    setTeamTestHooks(null);
+  }
+});
+
+test('a check waits for your OK when a team starts over, or when an earlier scan of the folder wasn’t whole', async () => {
+  const { followUpTask, retryClaudeTask } = await import('../server/runner.js');
+  const { answerCheck } = await import('../server/team.js');
+  const { saveCheck } = await import('../server/checks.js');
+  const project = path.join(tmp, 'check-over');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'check.js'), 'console.log("ok")');
+  let writes = true;
+  setTeamTestHooks({
+    async runStage(engine, { system, folder }) {
+      const role = roleOf(system);
+      if (role === 'builder' && writes) fs.writeFileSync(path.join(folder, 'package.json'), '{}');
+      return role === 'reviewer' ? 'VERDICT: APPROVE' : `${role} notes`;
+    },
+  });
+  const asked = async (id) => {
+    await waitFor(() => ['waiting', 'done'].includes(stageOf(id, 'test')?.status));
+    const { status, note } = stageOf(id, 'test');
+    if (status === 'waiting') answerCheck(id, false);
+    await doneOrFailed(id);
+    return status === 'waiting' ? note : null;
+  };
+  try {
+    const first = startTeamTask({ goal: 'Add a manifest', folder: project });
+    assert.equal((await doneOrFailed(first.id)).status, 'completed');
+    writes = false;
+    saveCheck(real(project), 'node check.js');
+    // Run again from the start: the manifest the first attempt wrote is still there.
+    assert.match(await asked(retryClaudeTask(first.id).task_id), /^The AI changed package\.json/);
+    // A follow-up of a task whose own scan was incomplete, and one of a task that's been deleted since.
+    const clean = startTeamTask({ goal: 'Tidy', folder: project, check: null });
+    await doneOrFailed(clean.id);
+    saveCheck(real(project), 'node check.js');
+    assert.equal(await asked(followUpTask(clean.id, 'Tidy again').task_id), null, 'nothing unknown: it runs');
+    const summary = JSON.parse(db.prepare('SELECT changes FROM tasks WHERE id = ?').get(clean.id).changes);
+    db.prepare('UPDATE tasks SET changes = ? WHERE id = ?').run(JSON.stringify({ ...summary, partial: true }), clean.id);
+    const later = followUpTask(clean.id, 'Tidy more').task_id;
+    assert.match(await asked(later), /couldn’t check every file/);
+    db.prepare('DELETE FROM tasks WHERE id = ?').run(clean.id);
+    assert.match(await asked(retryClaudeTask(later).task_id), /couldn’t check every file/);
   } finally {
     setTeamTestHooks(null);
   }

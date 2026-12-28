@@ -10,7 +10,8 @@ export const MAP_LAYERS = { routes: 'Routes', live: 'Live work', team: 'Team han
 const MIN_K = 0.3;
 const MAX_K = 3.2;
 const HUB_R = 32;
-const LAND = 40; // how far a company's land reaches around each of its places
+const LAND = 24; // how far a company's land reaches around each of its places
+const NARROW = 640; // below this width the layers fold into a menu and the marks shrink a little
 
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -126,17 +127,7 @@ export function buildMapModel(data, stats, h) {
 
   const regions = vendors.map((v) => {
     const ns = nodes.filter((n) => n.vendor === v.vendor).sort((a, b) => a.angle - b.angle);
-    // The company's name sits just above its land, where no place's name or figures are drawn.
-    const top = ns.reduce((t, n) => (n.y - n.r < t.y - t.r ? n : t), ns[0]);
-    return {
-      vendor: v.vendor,
-      hue: ns[0].hue,
-      land: ns.map((n) => ({ x: n.x, y: n.y, r: r1(n.r + LAND) })),
-      bridges: ns.slice(1).map((n, i) => ({ x1: ns[i].x, y1: ns[i].y, x2: n.x, y2: n.y })),
-      lx: r1(top.x),
-      ly: r1(top.y - top.r - LAND - 10),
-      count: ns.length,
-    };
+    return { vendor: v.vendor, hue: ns[0].hue, keys: ns.map((n) => n.key), count: ns.length };
   });
 
   const totals = {
@@ -148,8 +139,200 @@ export function buildMapModel(data, stats, h) {
   return { nodes, team, regions, totals };
 }
 
+// ── Layout: the model fitted to the pane ─────────────────────────────────────────────────────────────────────────
+const RINGS = [{ r: 170, label: 'Busiest' }, { r: 270 }, { r: 390, label: 'Quiet' }];
+let ruler = null;
+/** Width of a line of text in the interface face, with a little slack for hinting. */
+function textWidth(text, size, weight) {
+  ruler ??= document.createElement('canvas').getContext('2d');
+  ruler.font = `${weight} ${size}px ${getComputedStyle(document.body).fontFamily}`;
+  return ruler.measureText(text).width * 1.02 + 2;
+}
+const overlap = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+const outside = (a, p) => Math.max(0, p.x0 - a.x0) + Math.max(0, a.x1 - p.x1) + Math.max(0, p.y0 - a.y0) + Math.max(0, a.y1 - p.y1);
+const boxAt = (x, y, w, hh, anchor) => {
+  const x0 = anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x;
+  return { x0, x1: x0 + w, y0: y, y1: y + hh, tx: x, anchor };
+};
+/** Where a name may go around a mark: below first, then beside it, then above. */
+function spots(x, y, r, w, hh, gap) {
+  return [
+    { ...boxAt(x, y + r + gap, w, hh, 'middle'), cost: 0 },
+    { ...boxAt(x + r + gap + 6, y - hh / 2, w, hh, 'start'), cost: 60 },
+    { ...boxAt(x - r - gap - 6, y - hh / 2, w, hh, 'end'), cost: 60 },
+    { ...boxAt(x, y - r - gap - hh, w, hh, 'middle'), cost: 90 },
+  ];
+}
+
+/** One arrangement: places at the given stretch, centered in the free area, with every name in its best spot. */
+function arrange(m, sx, sy, frame, sizes, polish, atMost = Infinity) {
+  const { u, sub } = sizes;
+  const land = LAND * u;
+  const nodes = m.nodes.map((n) => ({ ...n, x: r1(n.x * sx), y: r1(n.y * sy), r: r1((19 + (n.r - 19) * 0.6) * u) }));
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const lineH = sub ? 30 : 16;
+  const hub = { key: 'hub', x: 0, y: 0, r: HUB_R * u * 0.85 };
+
+  const ext = { x0: -60, x1: 60, y0: -hub.r - 8, y1: hub.r + 40 };
+  for (const n of nodes) {
+    ext.x0 = Math.min(ext.x0, n.x - Math.max(n.r + land, sizes.w.get(n.key) / 2));
+    ext.x1 = Math.max(ext.x1, n.x + Math.max(n.r + land, sizes.w.get(n.key) / 2));
+    ext.y0 = Math.min(ext.y0, n.y - n.r - land - 20);
+    ext.y1 = Math.max(ext.y1, n.y + n.r + Math.max(land, 12 + lineH));
+  }
+  // The view: content centered in the part of the pane no toolbar covers, at 1:1.
+  const ox = (frame.free.x0 + frame.free.x1 - ext.x0 - ext.x1) / 2;
+  const oy = (frame.free.y0 + frame.free.y1 - ext.y0 - ext.y1) / 2;
+  const shift = (b) => ({ x0: b.x0 - ox, x1: b.x1 - ox, y0: b.y0 - oy, y1: b.y1 - oy });
+  const pane = shift(frame.free);
+  const blocked = frame.blocked.map(shift);
+
+  const marks = [hub, ...nodes].map((n) => ({ key: n.key, x0: n.x - n.r - 8, x1: n.x + n.r + 8, y0: n.y - n.r - (n.attention ? 16 : 8), y1: n.y + n.r + 8 }));
+  let cost = 0;
+  for (const mk of marks) {
+    cost += 60 * outside(mk, pane);
+    for (const b of blocked) cost += 4 * overlap(mk, b);
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = -1; j < i; j++) {
+      const a = nodes[i];
+      const b = j < 0 ? hub : nodes[j];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const room = a.r + b.r + (b.vendor && b.vendor !== a.vendor ? 2 * land + 4 : b === hub ? land + 14 : 28);
+      if (d < room) cost += 40 * (room - d);
+    }
+  }
+
+  if (cost >= atMost) return null; // already worse than the best so far
+
+  // Names: each takes the spot that covers the least, looking again once the others have settled.
+  const items = [{ key: 'hub', own: 'hub', spots: spots(0, 0, hub.r, sizes.w.get('hub'), lineH, 12) }];
+  for (const n of nodes) items.push({ key: n.key, own: n.key, spots: spots(n.x, n.y, n.r, sizes.w.get(n.key), lineH, 9) });
+  for (const g of m.regions) {
+    const w = sizes.w.get(`c:${g.vendor}`);
+    const ns = g.keys.map((k) => byKey.get(k)).sort((a, b) => a.y - b.y);
+    items.push({ key: `c:${g.vendor}`, spots: ns.flatMap((n, i) => [
+      { ...boxAt(n.x, n.y - n.r - land - 20, w, 16, 'middle'), cost: 20 * i },
+      { ...boxAt(n.x, n.y + n.r + land + 6, w, 16, 'middle'), cost: 110 + 20 * i },
+      { ...boxAt(n.x + n.r + land + 6, n.y - 8, w, 16, 'start'), cost: 110 + 20 * i },
+      { ...boxAt(n.x - n.r - land - 6, n.y - 8, w, 16, 'end'), cost: 110 + 20 * i },
+    ]) });
+  }
+  if (polish) {
+    for (const ring of RINGS.filter((x) => x.label)) {
+      items.push({ key: `r:${ring.label}`, optional: true, spots: [0.25, 0.75, 0, 0.5, 0.12, 0.38, 0.62, 0.88].map((a) => ({
+        ...boxAt(Math.cos(a * 2 * Math.PI) * ring.r * sx, Math.sin(a * 2 * Math.PI) * ring.r * sy - 8, sizes.w.get(`r:${ring.label}`), 16, 'middle'), cost: 0,
+      })) });
+    }
+  }
+  const roads = polish ? nodes.flatMap((n) => {
+    const [cx, cy] = roadBend(n);
+    return Array.from({ length: 29 }, (_, i) => (i + 1) / 30).map((t) => ({ to: n.key, x: 2 * t * (1 - t) * cx + t * t * n.x, y: 2 * t * (1 - t) * cy + t * t * n.y }));
+  }) : [];
+  const fixed = new Map();
+  const base = (it, b) => {
+    let c = b.cost + 25 * outside(b, pane);
+    for (const mk of marks) if (mk.key !== it.own) c += 3 * overlap(b, mk);
+    for (const o of blocked) c += 4 * overlap(b, o);
+    if (it.optional) for (const n of nodes) c += overlap(b, { x0: n.x - n.r - land, x1: n.x + n.r + land, y0: n.y - n.r - land, y1: n.y + n.r + land });
+    for (const p of roads) if (p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1) c += 30;
+    return c;
+  };
+  for (const it of items) {
+    fixed.set(it, it.spots.map((b) => base(it, b)));
+    it.at = 0;
+  }
+  const against = (it, b) => items.reduce((c, o) => (o === it || o.off ? c : c + 3 * overlap(b, o.spots[o.at])), 0);
+  for (let pass = 0; pass < (polish ? 4 : 2); pass++) {
+    for (const it of items) {
+      let best = Infinity;
+      it.spots.forEach((b, i) => {
+        const c = fixed.get(it)[i] + against(it, b);
+        if (c < best) [best, it.at] = [c, i];
+      });
+    }
+  }
+  const labels = new Map();
+  for (const it of items) {
+    const b = it.spots[it.at];
+    const c = fixed.get(it)[it.at] + against(it, b);
+    if (it.optional) {
+      it.off = c > 60;
+      if (it.off) continue;
+    } else cost += c;
+    labels.set(it.key, b);
+  }
+  return { sx, sy, u, sub, cost, nodes, byKey, hub, land, labels, ext, ox, oy };
+}
+
+/**
+ * Fits the model to the pane: how far it's stretched each way, and where each name goes. Distances keep their meaning
+ * (the rings stretch with them), while marks and names keep a readable size. With more places than the pane has room
+ * for, it lays them out on a larger sheet that the default view then shows zoomed out.
+ */
+function layoutMap(m, frame, h, prev) {
+  const narrow = frame.w < NARROW;
+  const u = narrow ? 0.85 : 1;
+  const widths = (sub) => {
+    const w = new Map([['hub', Math.max(textWidth('Command center', 13, 600), sub ? textWidth('You are here', 11.5, 400) : 0)]]);
+    for (const n of m.nodes) w.set(n.key, Math.max(textWidth(n.name, 12.5, 600), sub ? textWidth(subText(n, h) + (n.running ? ` · ${n.running} running` : ''), 11.5, 400) : 0));
+    for (const g of m.regions) w.set(`c:${g.vendor}`, textWidth(g.vendor, 12, 600));
+    for (const r of RINGS) if (r.label) w.set(`r:${r.label}`, textWidth(r.label, 11.5, 500));
+    return w;
+  };
+  const tries = [[1, true], [1, false], [1.2, false], [1.5, false], [1.9, false], [2.4, false]].filter(([, sub]) => !(narrow && sub));
+  const limit = 160 * (m.nodes.length + 1);
+  const sheet = (mult) => {
+    const grow = (b) => ({ x0: b.x0 * mult, x1: b.x1 * mult, y0: b.y0 * mult, y1: b.y1 * mult });
+    return { free: grow(frame.free), blocked: frame.blocked.map(grow) };
+  };
+  let best = null;
+  // The same places in the same pane keep their arrangement, so a refresh doesn't shuffle the map.
+  if (prev) best = { ...arrange(m, prev.sx, prev.sy, sheet(prev.mult), { u, sub: prev.sub, w: widths(prev.sub) }, true), mult: prev.mult };
+  if (!best || best.cost > limit) {
+    best = null;
+    for (const [mult, sub] of tries) {
+      const f = sheet(mult);
+      const sizes = { u, sub, w: widths(sub) };
+      const fw = f.free.x1 - f.free.x0;
+      const fh = f.free.y1 - f.free.y0;
+      let pick = null;
+      for (let i = 0; i < 11; i++) {
+        for (let j = 0; j < 11; j++) {
+          const sx = (fw / 780) * (0.5 + 0.055 * i);
+          const sy = (fh / 780) * (0.5 + 0.055 * j);
+          if (sx / sy > 2.4 || sy / sx > 2) continue;
+          const gain = 260 * (sx + sy);
+          const a = arrange(m, sx, sy, f, sizes, false, pick ? pick.score + gain : Infinity);
+          const score = a ? a.cost - gain : Infinity;
+          if (!pick || score < pick.score) pick = { score, sx, sy };
+        }
+      }
+      if (!pick) continue;
+      const a = { ...arrange(m, pick.sx, pick.sy, f, sizes, true), mult };
+      if (!best || a.cost < best.cost) best = a;
+      if (a.cost <= limit) break;
+    }
+  }
+  best ??= { ...arrange(m, frame.w / 1100, frame.h / 1100, sheet(1), { u, sub: false, w: widths(false) }, true), mult: 1 };
+  best.regions = m.regions.map((g) => {
+    const ns = g.keys.map((k) => best.byKey.get(k));
+    return {
+      ...g,
+      land: ns.map((n) => ({ x: n.x, y: n.y, r: r1(n.r + best.land) })),
+      bridges: ns.slice(1).map((n, i) => ({ x1: ns[i].x, y1: ns[i].y, x2: n.x, y2: n.y })),
+    };
+  });
+  best.team = m.team.map((t) => ({ ...t, from: best.byKey.get(t.from.key), to: best.byKey.get(t.to.key) }));
+  return best;
+}
+
+/** The quiet second line under a name. The status is only spelled out when it isn't simply fine. */
+const subText = (n, h) => [n.tokens != null ? `${h.fmtNum(n.tokens)} tokens` : null, n.tokens != null && n.status.dot === 'ok' ? null : n.status.label].filter(Boolean).join(' · ');
+
 // ── Drawing ──────────────────────────────────────────────────────────────────────────────────────────────────────
-const roadPath = (n) => `M0 0 Q${r1(n.x / 2 - n.y * 0.14)} ${r1(n.y / 2 + n.x * 0.14)} ${n.x} ${n.y}`;
+const roadBend = (n) => [r1(n.x / 2 - n.y * 0.14), r1(n.y / 2 + n.x * 0.14)];
+const roadPath = (n) => `M0 0 Q${roadBend(n).join(' ')} ${n.x} ${n.y}`;
 function arcPath(a, b) {
   const mx = (a.x + b.x) / 2;
   const my = (a.y + b.y) / 2;
@@ -160,58 +343,58 @@ function arcPath(a, b) {
 const nested = (icon, size) => icon.replace('<svg ', `<svg x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" `);
 
 /** A company's land: a soft disc around each of its places, joined by wide bridges, drawn as one shape. */
-function landShapes(g, grow = 0) {
-  return `${g.land.map((c) => `<circle cx="${c.x}" cy="${c.y}" r="${r1(c.r + grow)}"/>`).join('')}${g.bridges.map((b) => `<line x1="${b.x1}" y1="${b.y1}" x2="${b.x2}" y2="${b.y2}" stroke-width="${r1(2 * (LAND + grow))}"/>`).join('')}`;
+function landShapes(g, grow, land) {
+  return `${g.land.map((c) => `<circle cx="${c.x}" cy="${c.y}" r="${r1(c.r + grow)}"/>`).join('')}${g.bridges.map((b) => `<line x1="${b.x1}" y1="${b.y1}" x2="${b.x2}" y2="${b.y2}" stroke-width="${r1(2 * (land + grow))}"/>`).join('')}`;
 }
 
-function worldSvg(m, layers, sel, h) {
+function worldSvg(m, geo, layers, sel, h) {
   const { esc } = h;
   const parts = [];
-  // Sea: a quiet dot grid, with a soft glow around the command center and faint distance rings.
-  parts.push('<rect class="map-sea" x="-4000" y="-4000" width="8000" height="8000" fill="url(#map-dots)"/>');
-  parts.push('<circle class="map-aura" r="260" fill="url(#map-glow)" aria-hidden="true"/>');
-  parts.push(`<g class="map-rings" aria-hidden="true">${[170, 270, 390].map((R, i) => `<circle r="${R}"/>${['Busiest', '', 'Quiet'][i] ? `<text x="${R + 6}" y="-5">${['Busiest', '', 'Quiet'][i]}</text>` : ''}`).join('')}</g>`);
+  const label = (key, inner) => {
+    const b = geo.labels.get(key);
+    return b ? `<g class="map-name" text-anchor="${b.anchor}" transform="translate(${r1(b.tx)} ${r1(b.y0)})">${inner}</g>` : '';
+  };
+  parts.push(`<g class="map-rings" aria-hidden="true">${RINGS.map((R) => `<ellipse rx="${r1(R.r * geo.sx)}" ry="${r1(R.r * geo.sy)}"/>`).join('')}</g>`);
   if (layers.regions) {
-    // The edge is the same shape drawn 1.5 larger underneath, so the land keeps one clean outline where discs overlap.
-    parts.push(`<g class="map-regions">${m.regions.map((g) => `<g style="--h: var(--hue-${g.hue})">
-      <g class="map-land-edge">${landShapes(g, 1.5)}</g><g class="map-land">${landShapes(g)}</g>
-      <g transform="translate(${g.lx} ${g.ly})"><text class="map-region-label map-label" text-anchor="middle">${esc(g.vendor)}</text></g></g>`).join('')}</g>`);
+    // The edge is the same shape drawn 1 larger underneath, so the land keeps one clean outline where discs overlap.
+    parts.push(`<g class="map-regions">${geo.regions.map((g) => `<g style="--h: var(--hue-${g.hue})">
+      <g class="map-land-edge">${landShapes(g, 1, geo.land)}</g><g class="map-land">${landShapes(g, 0, geo.land)}</g></g>`).join('')}</g>`);
   }
   if (layers.routes) {
     // Each road takes its company's color; wider means more requests went there. A road nothing took is dotted.
-    parts.push(`<g class="map-roads">${m.nodes.map((n) => {
+    parts.push(`<g class="map-roads">${geo.nodes.map((n) => {
       const w = r1(1.25 + 2.75 * n.routedW);
       return `<path class="map-road-casing" d="${roadPath(n)}" stroke-width="${r1(w + 2)}"/><path class="map-road ${n.routed ? '' : 'unused'}" d="${roadPath(n)}" stroke-width="${w}" style="--h: var(--hue-${n.hue})"/>`;
     }).join('')}</g>`);
   }
   if (layers.team && m.team.length) {
     const max = Math.max(...m.team.map((t) => t.count));
-    parts.push(`<g class="map-team">${m.team.map((t) => `<path class="map-handoff" d="${arcPath(t.from, t.to)}" stroke-width="${r1(1 + 1.5 * (t.count / max))}"><title>${esc(`${t.from.name} and ${t.to.name} handed work to each other ${t.count} time${t.count === 1 ? '' : 's'} in AI team tasks`)}</title></path>`).join('')}</g>`);
+    parts.push(`<g class="map-team">${geo.team.map((t) => `<path class="map-handoff" d="${arcPath(t.from, t.to)}" stroke-width="${r1(1 + 1.5 * (t.count / max))}"><title>${esc(`${t.from.name} and ${t.to.name} handed work to each other ${t.count} time${t.count === 1 ? '' : 's'} in AI team tasks`)}</title></path>`).join('')}</g>`);
   }
   if (layers.live) {
-    parts.push(`<g class="map-traffic-layer">${m.nodes.filter((n) => n.running).map((n) => `<path class="map-traffic" d="${roadPath(n)}"/>`).join('')}</g>`);
+    parts.push(`<g class="map-traffic-layer">${geo.nodes.filter((n) => n.running).map((n) => `<path class="map-traffic" d="${roadPath(n)}"/>`).join('')}</g>`);
   }
+
+  parts.push(`<g aria-hidden="true">${RINGS.map((R) => (R.label ? label(`r:${R.label}`, `<text class="map-ring-label" y="12">${R.label}</text>`) : '')).join('')}${layers.regions ? geo.regions.map((g) => label(`c:${g.vendor}`, `<text class="map-region-label" y="12" style="--h: var(--hue-${g.hue})">${esc(g.vendor)}</text>`)).join('') : ''}</g>`);
 
   // The center: you and your command center.
   parts.push(`<g class="map-node map-hub ${sel === 'hub' ? 'sel' : ''}" data-key="hub" tabindex="0" role="button" aria-label="${esc(`Your command center: ${m.totals.tools} AI tools${m.totals.running ? `, ${m.totals.running} running now` : ''}`)}">
-    <circle class="map-node-halo" r="${HUB_R + 11}"/><circle class="map-hub-wave" r="${HUB_R}"/><circle class="map-hub-ring" r="${HUB_R + 6}"/><circle class="map-hub-body" r="${HUB_R}"/>
-    <g class="map-hub-icon">${nested(h.ICON.brand ?? h.ICON.spark, 26)}</g>
-    <g transform="translate(0 ${HUB_R})"><g class="map-label"><text class="map-node-name" y="24" text-anchor="middle">Command center</text>
-    <text class="map-node-sub" y="38" text-anchor="middle">You are here</text></g></g></g>`);
+    <circle class="map-node-halo" r="${r1(geo.hub.r + 9)}"/><circle class="map-hub-ring" r="${r1(geo.hub.r + 5)}"/><circle class="map-hub-body" r="${r1(geo.hub.r)}"/>
+    <g class="map-hub-icon">${nested(h.ICON.brand ?? h.ICON.spark, 24)}</g>
+    ${label('hub', `<text class="map-node-name" y="12">Command center</text>${geo.sub ? '<text class="map-node-sub" y="27">You are here</text>' : ''}`)}</g>`);
 
-  for (const n of m.nodes) {
-    const label = `${n.name}, ${n.vendor}. ${n.status.label}.${n.tokens != null ? ` ${h.fmtNum(n.tokens)} tokens this month.` : ' No usage reported this month.'}${n.running ? ` ${n.running} running now.` : ''}${n.limitPct != null ? ` ${Math.round(n.limitPct)}% of its plan limit used.` : ''}`;
-    const sub = [n.tokens != null ? `${h.fmtNum(n.tokens)} tokens` : null, n.status.label].filter(Boolean).join(' · ');
+  for (const n of geo.nodes) {
+    const says = `${n.name}, ${n.vendor}. ${n.status.label}.${n.tokens != null ? ` ${h.fmtNum(n.tokens)} tokens this month.` : ' No usage reported this month.'}${n.running ? ` ${n.running} running now.` : ''}${n.limitPct != null ? ` ${Math.round(n.limitPct)}% of its plan limit used.` : ''}`;
+    const at = geo.labels.get(n.key);
     const C = 2 * Math.PI * (n.r + 5);
     const limCls = n.limitPct >= 90 ? 'err' : n.limitPct >= 70 ? 'warn' : 'ok';
-    parts.push(`<g class="map-node st-${n.status.dot} ${sel === n.key ? 'sel' : ''} ${n.running ? 'busy' : ''}" data-key="${n.key}" transform="translate(${n.x} ${n.y})" tabindex="0" role="button" aria-label="${esc(label)}" style="--h: var(--hue-${n.hue})">
+    parts.push(`<g class="map-node st-${n.status.dot} ${sel === n.key ? 'sel' : ''} ${n.running ? 'busy' : ''}" data-key="${n.key}" transform="translate(${n.x} ${n.y})" tabindex="0" role="button" aria-label="${esc(says)}" style="--h: var(--hue-${n.hue})">
       <circle class="map-node-halo" r="${r1(n.r + 10)}"/>
-      ${n.running ? `<circle class="map-node-pulse" r="${r1(n.r + 4)}"/>` : ''}
       ${layers.limits && n.limitPct != null ? `<circle class="map-limit-track" r="${r1(n.r + 5)}"/><circle class="map-limit ${limCls}" r="${r1(n.r + 5)}" stroke-dasharray="${r1((C * Math.min(100, n.limitPct)) / 100)} ${r1(C)}" transform="rotate(-90)"/>` : ''}
       <circle class="map-node-body" r="${n.r}"/>
       <text class="map-node-mono" dy="0.36em" text-anchor="middle">${esc(h.mono(n.tool))}</text>
-      <g transform="translate(0 ${n.r})"><g class="map-label"><text class="map-node-name" y="21" text-anchor="middle">${esc(n.name)}</text>
-      <text class="map-node-sub" y="35" text-anchor="middle">${esc(sub)}${n.running && layers.live ? `<tspan class="map-live"> · ${n.running} running</tspan>` : ''}</text></g></g>
+      <g class="map-name" text-anchor="${at.anchor}" transform="translate(${r1(at.tx - n.x)} ${r1(at.y0 - n.y)})"><text class="map-node-name" y="12">${esc(n.name)}</text>${geo.sub ? `
+      <text class="map-node-sub" y="27">${esc(subText(n, h))}${n.running && layers.live ? `<tspan class="map-live"> · ${n.running} running</tspan>` : ''}</text>` : ''}</g>
       ${n.attention ? `<g class="map-pin" transform="translate(${r1(n.r * 0.72)} ${r1(-n.r * 0.95)})"><path d="M0 4 C-7 -3 -7 -14 0 -14 C7 -14 7 -3 0 4Z"/><text y="-5.5" text-anchor="middle">!</text></g>` : ''}
     </g>`);
   }
@@ -277,24 +460,21 @@ export function mountMap(el, { data, stats, state, h }) {
   let H = el.clientHeight || 560;
 
   el.innerHTML = `
-    <svg class="map-svg" id="map-svg" role="group" aria-label="Map of your AI tools. Drag to move, scroll to zoom." xmlns="http://www.w3.org/2000/svg">
-      <defs>
-        <pattern id="map-dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="13" cy="13" r="1.1" class="map-dot"/></pattern>
-        <radialGradient id="map-glow"><stop offset="0" class="map-glow-in"/><stop offset="1" class="map-glow-out"/></radialGradient>
-      </defs>
-      <g id="map-world"></g>
-    </svg>
+    <svg class="map-svg" id="map-svg" role="group" aria-label="Map of your AI tools. Drag to move, scroll to zoom." xmlns="http://www.w3.org/2000/svg"><g id="map-world"></g></svg>
     <div class="map-top">
       <div class="map-search" role="search"><span aria-hidden="true">${ICON.search ?? ICON.map}</span><input id="map-q" type="search" placeholder="Search the map" autocomplete="off" aria-label="Search the map for a tool" aria-controls="map-results"><div class="map-results" id="map-results" role="listbox" hidden></div></div>
-      <div class="map-layers" role="group" aria-label="Map layers">${Object.entries(MAP_LAYERS).map(([k, v]) => `<button type="button" class="map-chip" data-map="layer" data-layer="${k}" aria-pressed="${Boolean(state.layers[k])}"><span class="lk lk-${k}" aria-hidden="true"></span>${esc(v)}</button>`).join('')}</div>
+      <div class="map-layer-box">
+        <button type="button" class="map-layer-btn" data-map="layers" aria-expanded="false" aria-controls="map-layers"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 2 14 5.2 8 8.4 2 5.2zM2.4 8.4 8 11.4l5.6-3M2.4 11 8 14l5.6-3"/></svg>Layers</button>
+        <div class="map-layers" id="map-layers" role="group" aria-label="Map layers">${Object.entries(MAP_LAYERS).map(([k, v]) => `<button type="button" class="map-chip" data-map="layer" data-layer="${k}" aria-pressed="${Boolean(state.layers[k])}"><span class="lk lk-${k}" aria-hidden="true"></span><span class="map-chip-name">${esc(v)}</span></button>`).join('')}</div>
+      </div>
     </div>
     <div class="map-controls" role="group" aria-label="Zoom">
       <button type="button" class="map-ctl" data-map="zoom-in" aria-label="Zoom in" title="Zoom in (+)">${ICON.plus}</button>
       <span class="map-zoom-level" id="map-zoom" aria-live="polite"></span>
-      <button type="button" class="map-ctl" data-map="zoom-out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 8h10"/></svg></button>
-      <button type="button" class="map-ctl map-compass" data-map="fit" aria-label="Show the whole map" title="Show the whole map (0)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" class="cmp-ring"/><path d="M12 3.5l2.6 8.5L12 20.5 9.4 12z" class="cmp-s"/><path d="M12 3.5l2.6 8.5H9.4z" class="cmp-n"/><text x="12" y="2.6" text-anchor="middle" class="cmp-t">N</text></svg></button>
+      <button type="button" class="map-ctl" data-map="zoom-out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+      <button type="button" class="map-ctl" data-map="fit" aria-label="Show the whole map" title="Show the whole map (0)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
     </div>
-    <div class="map-mini" aria-hidden="true"><svg id="map-mini"></svg></div>
+    <div class="map-mini" aria-hidden="true" hidden><svg id="map-mini"></svg></div>
     <details class="map-legend" ${state.legend === false ? '' : 'open'}><summary>Legend</summary>
       <ul>
         <li><span class="lg lg-road"></span>Route, in its company’s color: wider means more requests went there (30 days)</li>
@@ -307,7 +487,7 @@ export function mountMap(el, { data, stats, state, h }) {
         <li class="lg-hint">Drag to move, scroll or pinch to zoom, 0 shows everything</li>
       </ul></details>
     <aside class="map-card" id="map-card" aria-live="polite" hidden></aside>
-    ${model.nodes.length ? '' : `<div class="map-empty"><b>Your map is empty</b><span>Connect an AI tool and it appears here as a place.</span><button class="btn small primary" data-action="add-tool">${ICON.plus}Connect a tool</button></div>`}`;
+    <div class="map-empty"><span class="map-empty-mark" aria-hidden="true">${ICON.brand}</span><b>Your map is empty</b><p>Connect an AI tool and it appears here as a place.</p><button class="btn primary" data-action="add-tool">${ICON.plus}Connect a tool</button></div>`;
 
   const svg = el.querySelector('#map-svg');
   const world = el.querySelector('#map-world');
@@ -315,43 +495,57 @@ export function mountMap(el, { data, stats, state, h }) {
   const card = el.querySelector('#map-card');
   const zoomLabel = el.querySelector('#map-zoom');
 
-  function bounds() {
-    const xs = [-HUB_R - 60, HUB_R + 60];
-    const ys = [-HUB_R - 60, HUB_R + 60];
-    for (const n of model.nodes) {
-      xs.push(n.x - n.r - 80, n.x + n.r + 80);
-      ys.push(n.y - n.r - 30, n.y + n.r + 62);
+  // What the floating controls leave free. Only what's always there counts: an open list or card may cover the map.
+  function frame() {
+    const box = el.getBoundingClientRect();
+    const rect = (node) => {
+      const r = node.getBoundingClientRect();
+      return { x0: r.left - box.left - 6, x1: r.right - box.left + 6, y0: r.top - box.top - 6, y1: r.bottom - box.top + 6 };
+    };
+    return {
+      w: W, h: H,
+      free: { x0: 14, x1: W - 14, y0: 14 + 36 + 8, y1: H - 14 },
+      blocked: [rect(el.querySelector('.map-controls')), { x0: 8, x1: 124, y0: H - 56, y1: H }],
+    };
+  }
+
+  // Where everything is drawn. state.auto means the view still shows the whole map, so it follows the window's size.
+  let geo = null;
+  function relayout() {
+    el.classList.toggle('narrow', W < NARROW);
+    el.classList.toggle('empty', !model.nodes.length);
+    const old = state.geo;
+    const places = `${W}x${H}|${model.nodes.map((n) => `${n.key}:${n.name}`).join('|')}`;
+    geo = layoutMap(model, frame(), h, old?.places === places ? old : null);
+    state.geo = { sx: geo.sx, sy: geo.sy, sub: geo.sub, mult: geo.mult, places, W, H };
+    if (!state.view || state.auto !== false || !old) {
+      state.auto = true;
+      state.view = fitView();
+    } else {
+      // Keep the same place in the middle.
+      const { k, x, y } = state.view;
+      state.view = { k, x: W / 2 - ((old.W / 2 - x) / old.sx) * geo.sx, y: H / 2 - ((old.H / 2 - y) / old.sy) * geo.sy };
     }
-    if (state.layers.regions) for (const g of model.regions) {
-      for (const c of g.land) {
-        xs.push(c.x - c.r, c.x + c.r);
-        ys.push(c.y - c.r, c.y + c.r);
-      }
-      xs.push(g.lx - 50, g.lx + 50);
-      ys.push(g.ly - 16, g.ly + 8);
-    }
-    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
   }
   function fitView() {
-    const b = bounds();
-    const top = W < 760 ? 100 : 58;
-    const left = W >= 760 && state.legend !== false ? 40 : 0;
-    const k = clamp(Math.min((W - left - 40) / (b.x1 - b.x0), (H - top - 24) / (b.y1 - b.y0)), MIN_K, 1.4);
-    return { k, x: left + (W - left) / 2 - ((b.x0 + b.x1) / 2) * k, y: top + (H - top) / 2 - ((b.y0 + b.y1) / 2) * k };
+    return { k: 1 / geo.mult, x: geo.ox / geo.mult, y: geo.oy / geo.mult };
   }
-  state.view ??= fitView();
+  /** Everything drawn, in map coordinates. */
+  function bounds() {
+    const all = [geo.ext, ...geo.labels.values()];
+    return { x0: Math.min(...all.map((b) => b.x0)), x1: Math.max(...all.map((b) => b.x1)), y0: Math.min(...all.map((b) => b.y0)), y1: Math.max(...all.map((b) => b.y1)) };
+  }
 
   function applyView() {
     const v = state.view;
     world.setAttribute('transform', `translate(${r1(v.x)} ${r1(v.y)}) scale(${v.k.toFixed(3)})`);
     zoomLabel.textContent = `${Math.round(v.k * 100)}%`;
-    el.style.setProperty('--map-k', v.k.toFixed(3));
-    el.classList.toggle('far', v.k < 0.6);
+    el.classList.toggle('far', v.k < 0.7);
     drawMiniView();
   }
 
   function drawWorld() {
-    world.innerHTML = worldSvg(model, state.layers, state.sel, h);
+    world.innerHTML = worldSvg(model, geo, state.layers, state.sel, h);
     drawMini();
     applyView();
   }
@@ -359,49 +553,66 @@ export function mountMap(el, { data, stats, state, h }) {
   let miniB = null;
   function drawMini() {
     const b = bounds();
-    const pad = 60;
+    const pad = 24;
     miniB = { x: b.x0 - pad, y: b.y0 - pad, w: b.x1 - b.x0 + 2 * pad, h: b.y1 - b.y0 + 2 * pad };
     mini.setAttribute('viewBox', `${r1(miniB.x)} ${r1(miniB.y)} ${r1(miniB.w)} ${r1(miniB.h)}`);
-    mini.innerHTML = `${model.regions.map((g) => `<g class="mm-region" style="--h: var(--hue-${g.hue})">${landShapes(g)}</g>`).join('')}
-      ${model.nodes.map((n) => `<path class="mm-road" d="${roadPath(n)}" style="--h: var(--hue-${n.hue})"/>`).join('')}
-      <circle class="mm-hub" r="${HUB_R}"/>${model.nodes.map((n) => `<circle class="mm-node st-${n.status.dot}" cx="${n.x}" cy="${n.y}" r="${Math.max(14, n.r)}"/>`).join('')}
+    mini.innerHTML = `${geo.regions.map((g) => `<g class="mm-region" style="--h: var(--hue-${g.hue})">${landShapes(g, 0, geo.land)}</g>`).join('')}
+      ${geo.nodes.map((n) => `<path class="mm-road" d="${roadPath(n)}" style="--h: var(--hue-${n.hue})"/>`).join('')}
+      <circle class="mm-hub" r="${r1(geo.hub.r)}"/>${geo.nodes.map((n) => `<circle class="mm-node st-${n.status.dot}" cx="${n.x}" cy="${n.y}" r="${Math.max(14, n.r)}"/>`).join('')}
       <rect class="mm-view" id="mm-view"/>`;
   }
   function drawMiniView() {
     const r = mini.querySelector('#mm-view');
     if (!r) return;
     const v = state.view;
-    r.setAttribute('x', r1(-v.x / v.k));
-    r.setAttribute('y', r1(-v.y / v.k));
-    r.setAttribute('width', r1(W / v.k));
-    r.setAttribute('height', r1(H / v.k));
+    const seen = { x0: -v.x / v.k, x1: (W - v.x) / v.k, y0: -v.y / v.k, y1: (H - v.y) / v.k };
+    // With the whole map in view, a smaller copy of it says nothing.
+    const b = bounds();
+    mini.parentElement.hidden = state.auto || (b.x0 >= seen.x0 - 4 && b.x1 <= seen.x1 + 4 && b.y0 >= seen.y0 - 4 && b.y1 <= seen.y1 + 4);
+    // Kept inside the minimap, so its outline always closes.
+    const x0 = clamp(seen.x0, miniB.x + 3, miniB.x + miniB.w - 3);
+    const x1 = clamp(seen.x1, x0, miniB.x + miniB.w - 3);
+    const y0 = clamp(seen.y0, miniB.y + 3, miniB.y + miniB.h - 3);
+    const y1 = clamp(seen.y1, y0, miniB.y + miniB.h - 3);
+    r.setAttribute('x', r1(x0));
+    r.setAttribute('y', r1(y0));
+    r.setAttribute('width', r1(x1 - x0));
+    r.setAttribute('height', r1(y1 - y0));
   }
 
   function showCard() {
     if (!state.sel || (state.sel !== 'hub' && !model.nodes.some((n) => n.key === state.sel))) {
       state.sel = null;
       card.hidden = true;
+      el.classList.remove('has-card');
       card.innerHTML = '';
       return;
     }
     card.innerHTML = cardHtml(model, state.sel, h, curData);
     card.hidden = false;
+    el.classList.add('has-card');
   }
   function select(key, { fly = false } = {}) {
     state.sel = key;
     for (const g of world.querySelectorAll('.map-node')) g.classList.toggle('sel', g.dataset.key === key);
     showCard();
-    if (fly && key) {
-      const n = key === 'hub' ? { x: 0, y: 0 } : model.nodes.find((x) => x.key === key);
-      if (n) flyTo(n.x, n.y, Math.max(state.view.k, 1));
+    const n = key === 'hub' ? { x: 0, y: 0 } : geo.byKey.get(key);
+    if (!n) return;
+    // A place its own card would cover moves out from under it.
+    const under = W >= NARROW && state.view.x + n.x * state.view.k > card.offsetLeft - 70;
+    if (fly || under) {
+      state.auto = false;
+      flyTo(n.x, n.y, fly ? Math.max(state.view.k, 1) : state.view.k);
     }
   }
 
   let anim = 0;
   function flyTo(x, y, k = state.view.k) {
     // Leave room for the place card on the right when it's open.
-    const offset = card.hidden || W < 700 ? 0 : 150;
-    const target = { k, x: W / 2 - offset - x * k, y: H / 2 - y * k };
+    const offset = card.hidden || W < NARROW ? 0 : 170;
+    flyToView({ k, x: W / 2 - offset - x * k, y: H / 2 - y * k });
+  }
+  function flyToView(target) {
     cancelAnimationFrame(anim);
     if (reducedMotion()) {
       state.view = target;
@@ -419,12 +630,14 @@ export function mountMap(el, { data, stats, state, h }) {
     anim = requestAnimationFrame(stepF);
   }
   function zoomAt(px, py, factor) {
+    state.auto = false;
     const v = state.view;
     const k = clamp(v.k * factor, MIN_K, MAX_K);
     state.view = { k, x: px - (px - v.x) * (k / v.k), y: py - (py - v.y) * (k / v.k) };
     applyView();
   }
   const pan = (dx, dy) => {
+    state.auto = false;
     state.view = { ...state.view, x: state.view.x + dx, y: state.view.y + dy };
     applyView();
   };
@@ -460,6 +673,7 @@ export function mountMap(el, { data, stats, state, h }) {
     const dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
+    state.auto = false;
     el.classList.add('dragging');
     state.view = { ...state.view, x: drag.vx + dx, y: drag.vy + dy };
     applyView();
@@ -493,7 +707,13 @@ export function mountMap(el, { data, stats, state, h }) {
       }
       return;
     }
+    if (e.key === 'Escape' && el.classList.contains('layers-open')) {
+      e.stopPropagation();
+      openLayers(false);
+      return layersBtn.focus();
+    }
     if (e.target.closest('.map-card, .map-legend, .map-top, .map-controls') && !['Escape'].includes(e.key)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return; // the window's own keys, such as Alt+Left to go back
     const node = e.target.closest?.('.map-node');
     if (node && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
@@ -508,6 +728,7 @@ export function mountMap(el, { data, stats, state, h }) {
     if (e.key === '-' || e.key === '_') return zoomAt(W / 2, H / 2, 0.8);
     if (e.key === '0') {
       cancelAnimationFrame(anim);
+      state.auto = true;
       state.view = fitView();
       return applyView();
     }
@@ -525,18 +746,28 @@ export function mountMap(el, { data, stats, state, h }) {
     if (act === 'zoom-in') zoomAt(W / 2, H / 2, 1.3);
     else if (act === 'zoom-out') zoomAt(W / 2, H / 2, 1 / 1.3);
     else if (act === 'fit') {
-      const f = fitView();
-      flyTo((W / 2 - f.x) / f.k, (H / 2 - f.y) / f.k, f.k);
+      flyToView(fitView());
+      state.auto = true;
     } else if (act === 'close') select(null);
     else if (act === 'layer') {
       state.layers[b.dataset.layer] = !state.layers[b.dataset.layer];
       b.setAttribute('aria-pressed', String(state.layers[b.dataset.layer]));
       drawWorld();
-    } else if (act === 'goto') {
+    } else if (act === 'layers') openLayers(b.getAttribute('aria-expanded') !== 'true');
+    else if (act === 'goto') {
       el.querySelector('#map-q').value = '';
       search('');
       select(b.dataset.key, { fly: true });
     }
+  });
+  // In a narrow window the layers open from one button.
+  const layersBtn = el.querySelector('.map-layer-btn');
+  function openLayers(open) {
+    layersBtn.setAttribute('aria-expanded', String(open));
+    el.classList.toggle('layers-open', open);
+  }
+  el.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.map-layer-box')) openLayers(false);
   });
   el.querySelector('.map-legend').addEventListener('toggle', (e) => {
     state.legend = e.target.open;
@@ -551,6 +782,7 @@ export function mountMap(el, { data, stats, state, h }) {
     const oy = (rect.height * scale - miniB.h) / 2;
     const wx = miniB.x + (e.clientX - rect.left) * scale - ox;
     const wy = miniB.y + (e.clientY - rect.top) * scale - oy;
+    state.auto = false;
     flyTo(wx, wy);
   });
 
@@ -576,15 +808,15 @@ export function mountMap(el, { data, stats, state, h }) {
     const w = el.clientWidth;
     const hh = el.clientHeight;
     if (!w || !hh || (w === W && hh === H)) return;
-    // Keep the same point in the middle when the window changes size.
-    const v = state.view;
-    state.view = { ...v, x: v.x + (w - W) / 2, y: v.y + (hh - H) / 2 };
     W = w;
     H = hh;
-    applyView();
+    cancelAnimationFrame(anim);
+    relayout();
+    drawWorld();
   });
   ro.observe(el);
 
+  relayout();
   drawWorld();
   showCard();
 
@@ -594,6 +826,7 @@ export function mountMap(el, { data, stats, state, h }) {
       curData = nextData;
       model = buildMapModel(nextData, nextStats, h);
       const focused = document.activeElement?.closest?.('.map-node')?.dataset.key;
+      relayout();
       drawWorld();
       showCard();
       if (focused) world.querySelector(`.map-node[data-key="${focused}"]`)?.focus({ preventScroll: true });

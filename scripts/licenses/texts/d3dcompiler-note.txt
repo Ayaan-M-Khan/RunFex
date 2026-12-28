@@ -1,0 +1,3 @@
+This note was put together for RunFex. It is not a licence.
+
+d3dcompiler_47.dll is the Direct3D HLSL compiler, made by Microsoft. It comes with Electron, unchanged. Its file details read "© Microsoft Corporation. All rights reserved." It is proprietary. Electron's and Chromium's bundled notices do not mention this file, and no separate licence text came with it.

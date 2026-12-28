@@ -16,6 +16,7 @@
  */
 import { db, getSettings } from './db.js';
 import { listEngines } from './engine-list.js';
+import { stoppedByYou } from './sending.js';
 import { preference, ratingsByEngine } from './ratings.js';
 import { nowIso, utcDay } from './util.js';
 
@@ -68,13 +69,19 @@ export const STRENGTHS = {
 };
 const STRONGEST = { code: 'building', debug: 'debugging', git: 'git and version control', writing: 'writing', research: 'research', analysis: 'analysis', planning: 'planning', quick: 'quick answers', general: 'general work' };
 
+/** How much of its plan limits an AI has used, by its own report, and when the fullest one resets. */
+export function planUse(limits) {
+  // Use only grows until a limit resets, so a report counts until then, however old. One that names no reset time
+  // counts for a few hours.
+  const fresh = limits?.observed_at && Date.now() - Date.parse(limits.observed_at) < 6 * 3_600_000;
+  const counts = (w) => (w?.resets_at ? Date.parse(w.resets_at) > Date.now() : fresh);
+  const fullest = [limits?.primary, limits?.secondary].filter((w) => Number.isFinite(w?.used_percent) && counts(w)).sort((a, b) => b.used_percent - a.used_percent)[0];
+  return fullest ? { used: fullest.used_percent, resets_at: fullest.resets_at ?? null } : null;
+}
+
 /** Plan headroom from what the AI itself reports. Only Codex writes its limits down. */
 function headroom(engineId, metas) {
-  const limits = metas.get(engineId)?.limits;
-  if (!limits) return { factor: 1, note: null };
-  const fresh = limits.observed_at && Date.now() - Date.parse(limits.observed_at) < 6 * 3_600_000;
-  const used = Math.max(limits.primary?.used_percent ?? 0, fresh ? limits.secondary?.used_percent ?? 0 : 0);
-  if (!fresh && (limits.primary?.resets_at && Date.parse(limits.primary.resets_at) < Date.now())) return { factor: 1, note: null };
+  const used = planUse(metas.get(engineId)?.limits)?.used ?? 0;
   if (used >= 95) return { factor: 0.05, note: `${Math.round(used)}% of its plan limit used` };
   if (used >= 85) return { factor: 0.5, note: `${Math.round(used)}% of its plan limit used` };
   if (used >= 70) return { factor: 0.8, note: `${Math.round(used)}% of its plan limit used` };
@@ -82,7 +89,8 @@ function headroom(engineId, metas) {
 }
 
 let reliabilityCache = { at: 0, value: new Map() };
-const CANCELLED = /^Cancelled/;
+// Not the AI's doing: you stopped it, or RunFex closed while it ran (recoverRuns in runner.js).
+const CANCELLED = /^(Cancelled|Stopped because RunFex was closed|The app was closed)/;
 
 /** How the AIs' recent runs here went: background tasks and AI team stages over the last week. */
 export function reliabilityByEngine() {
@@ -91,16 +99,18 @@ export function reliabilityByEngine() {
   const out = new Map();
   const add = (id, ok, at, error) => {
     if (!id) return;
-    const r = out.get(id) ?? { ok: 0, failed: 0, lastFailAt: null, lastError: null, lastAt: null };
-    if (ok) r.ok += 1;
-    else {
+    const r = out.get(id) ?? { ok: 0, failed: 0, lastOkAt: null, lastFailAt: null, lastError: null, lastAt: null };
+    if (ok) {
+      r.ok += 1;
+      if (!r.lastOkAt || at > r.lastOkAt) r.lastOkAt = at;
+    } else {
       r.failed += 1;
       if (!r.lastFailAt || at > r.lastFailAt) Object.assign(r, { lastFailAt: at, lastError: error });
     }
     if (!r.lastAt || at > r.lastAt) Object.assign(r, { lastAt: at, lastOk: ok });
     out.set(id, r);
   };
-  const rows = db.prepare("SELECT runner, kind, status, error, detail, finished_at FROM tasks WHERE runner IS NOT NULL AND finished_at >= ? AND status IN ('completed', 'failed')").all(since);
+  const rows = db.prepare("SELECT runner, kind, status, outcome, error, detail, finished_at FROM tasks WHERE runner IS NOT NULL AND finished_at >= ? AND status IN ('completed', 'failed')").all(since);
   for (const t of rows) {
     if (t.runner === 'team') {
       let d = null;
@@ -112,14 +122,15 @@ export function reliabilityByEngine() {
       for (const s of d?.stages ?? []) {
         if (s.role === 'check') continue; // Meridian running your check command, not an AI
         if (s.status === 'done') add(s.engine, true, s.finished_at ?? t.finished_at);
-        else if (s.status === 'failed' && !CANCELLED.test(s.error ?? '')) add(s.engine, false, s.finished_at ?? t.finished_at, s.error);
+        else if (s.status === 'failed' && !CANCELLED.test(s.error ?? '') && t.outcome !== 'interrupted' && !stoppedByYou(s.error)) add(s.engine, false, s.finished_at ?? t.finished_at, s.error);
         // A hand-over note names an AI that failed before another took over.
         for (const m of String(s.note ?? '').matchAll(/(\S[^.]*?) couldn’t do it \(([^)]*)\)/g)) {
+          if (stoppedByYou(m[2])) continue;
           const e = listEngines().find((x) => x.label === m[1].trim());
           if (e) add(e.id, false, s.finished_at ?? t.finished_at, m[2]);
         }
       }
-    } else if (!(t.status === 'failed' && CANCELLED.test(t.error ?? ''))) {
+    } else if (!t.outcome && !stoppedByYou(t.error)) { // work you cancelled, or that RunFex closed on, says nothing about the AI
       add(t.runner, t.status === 'completed', t.finished_at, t.error);
     }
   }
@@ -161,14 +172,15 @@ function metasByEngine() {
 /**
  * Ranks the ready AIs for a request. `blend` mixes kinds of work, e.g. a planner for a coding task:
  * [['planning', 0.6], ['code', 0.4]]. `rateBlend` is which of your ratings count, when that differs: a reviewer is
- * picked on its strength at the work, and on how you rated its reviews. Returns { category, label, ranking: [{ engine,
+ * picked on its strength at the work, and on how you rated its reviews. `prefer`: the AI the project prefers (profiles.js),
+ * which comes before your choice for the kind of task. Returns { category, label, ranking: [{ engine,
  * score, reasons, notes }] }.
  */
-export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null } = {}) {
+export function rankEngines(text, { needsTools = false, needsFiles = false, needsGit = false, exclude = [], blend = null, category = null, rateBlend = null, folder = null, prefer = null } = {}) {
   const c = category ? { category, label: CATEGORIES[category] } : classify(text);
   const mix = blend ?? [[c.category, 1]];
   // Running git commands needs an AI app that can be limited to git alone (GitHub Copilot, Claude Code).
-  const ready = listEngines().filter((e) => e.ready && !exclude.includes(e.id) && (!needsFiles || e.kind === 'cli') && (!needsGit || e.git));
+  const ready = listEngines({ folder }).filter((e) => e.ready && !exclude.includes(e.id) && (!needsFiles || e.kind === 'cli') && (!needsGit || e.git));
   const metas = metasByEngine();
   const rel = reliabilityByEngine();
   const today = usageToday();
@@ -203,23 +215,27 @@ export function rankEngines(text, { needsTools = false, needsFiles = false, need
   });
   ranking.sort((a, b) => b.score - a.score);
 
-  // Your preferred AI for this kind of task goes first, unless it's at its limit or just failed.
+  // The project's preferred AI goes first, then yours for this kind of task, unless it's at its limit or just failed.
   let pref = null;
   if (mix.length === 1) {
-    const want = getSettings().route_prefs?.[mix[0][0]];
-    if (want && want !== 'auto') {
+    const kindPref = getSettings().route_prefs?.[mix[0][0]];
+    for (const [want, by] of [[prefer, 'project'], [kindPref, 'kind']]) {
+      if (!want || want === 'auto') continue;
+      let missed = null;
       const i = ranking.findIndex((x) => x.engine.id === want);
       if (i < 0) {
-        const e = listEngines().find((x) => x.id === want);
-        const skipped = !e?.ready ? 'it isn’t ready' : needsGit && !e.git ? 'it can’t be limited to git commands, so it can’t run git here'
+        const e = listEngines({ folder }).find((x) => x.id === want);
+        const skipped = e?.held ? 'it isn’t allowed here' : !e?.ready ? 'it isn’t ready' : needsGit && !e.git ? 'it can’t be limited to git commands, so it can’t run git here'
           : needsFiles && e.kind !== 'cli' ? 'it can’t work in a folder' : 'it isn’t available for this';
-        pref = { id: want, label: e?.label ?? want, skipped };
+        missed = { id: want, label: e?.label ?? want, skipped, by };
       }
-      else if (ranking[i].blocked) pref = { id: want, label: ranking[i].engine.label, skipped: ranking[i].notes[0] };
+      else if (ranking[i].blocked) missed = { id: want, label: ranking[i].engine.label, skipped: ranking[i].notes[0], by };
       else {
         const [p] = ranking.splice(i, 1);
-        ranking.unshift({ ...p, preferred: true, reasons: [`your choice for ${STRONGEST[mix[0][0]]}`] });
+        ranking.unshift({ ...p, preferred: by, reasons: [by === 'project' ? 'this project’s choice' : `your choice for ${STRONGEST[mix[0][0]]}`] });
+        break;
       }
+      pref ??= missed;
     }
   }
   return { ...c, ranking, pref };
@@ -233,17 +249,18 @@ export function routeTask(text, opts = {}) {
   // Name only the AIs that would have won on strength alone, so the reason says what changed the choice.
   const skipped = top.preferred ? [] : r.ranking.slice(1).filter((x) => x.notes.length && (STRENGTHS[x.engine.id]?.[r.category] ?? 0) > (STRENGTHS[top.engine.id]?.[r.category] ?? 0));
   const why = `${r.label}: ${top.engine.label}${top.preferred ? `, ${top.reasons[0]}` : ` is ${top.reasons[0]}`}${top.notes.length && !top.preferred ? ` (${top.notes.join('; ')})` : ''}.`
-    + (r.pref ? ` Your choice, ${r.pref.label}, was skipped for now: ${r.pref.skipped}.` : '')
+    + (r.pref ? ` ${r.pref.by === 'project' ? 'This project’s' : 'Your'} choice, ${r.pref.label}, was skipped for now: ${r.pref.skipped}.` : '')
     + (skipped.length ? ` Skipped ${skipped.map((x) => `${x.engine.label}: ${x.notes[0]}`).join('; ')}.` : '');
-  return { engine: top.engine, category: r.category, label: r.label, why, ranking: r.ranking.map((x) => ({ id: x.engine.id, label: x.engine.label, score: x.score, notes: x.notes })) };
+  return { engine: top.engine, category: r.category, label: r.label, why, by: top.preferred ?? null, pref: r.pref, ranking: r.ranking.map((x) => ({ id: x.engine.id, label: x.engine.label, score: x.score, notes: x.notes })) };
 }
 
-/** Keeps the last 300 routing decisions for the Statistics page. */
+export const ROUTES_KEPT = 300;
+/** Keeps the last ROUTES_KEPT routing decisions for the Statistics page. */
 export function logRoute(kind, decision, text) {
   if (!decision) return;
   db.prepare('INSERT INTO routing_log(at, kind, category, engine, why, preview) VALUES(?, ?, ?, ?, ?, ?)').run(
     nowIso(), kind, decision.category, decision.engine.id, decision.why, String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120));
-  db.prepare('DELETE FROM routing_log WHERE id <= (SELECT MAX(id) - 300 FROM routing_log)').run();
+  db.prepare(`DELETE FROM routing_log WHERE id <= (SELECT MAX(id) - ${ROUTES_KEPT} FROM routing_log)`).run();
 }
 
 export const forgetReliability = () => {

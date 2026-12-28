@@ -37,7 +37,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Pull requests build without a Google client, like any copy of the source. Only main may carry one, if the owner
+      # set it. It must be a desktop client, which is public: anyone can download this installer.
       - run: npm run dist -- --publish never
+        env:
+          RUNFEX_GOOGLE_CLIENT_ID: ${{ github.event_name == 'push' && vars.RUNFEX_GOOGLE_CLIENT_ID || '' }}
+          RUNFEX_GOOGLE_CLIENT_SECRET: ${{ github.event_name == 'push' && secrets.RUNFEX_GOOGLE_CLIENT_SECRET || '' }}
       - name: Verify the packaged installer and release metadata
         shell: pwsh
         run: |
@@ -65,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [fresh, upgrade, upgrade-default, upgrade-interrupted, runfex-upgrade]
+        scenario: [fresh, upgrade, upgrade-default, upgrade-interrupted, runfex-upgrade, reinstall]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,6 +82,9 @@ jobs:
           path: dist
       - name: Smoke-test the packaged app
         shell: pwsh
+        env:
+          # Read-only, and used only if GitHub's shared-address limit refuses the release lookup (scripts/release-api.mjs).
+          RELEASE_API_TOKEN: ${{ matrix.scenario == 'fresh' && github.token || '' }}
         run: ./scripts/verify-windows-install.ps1 -Scenario ${{ matrix.scenario }}
   public-update:
     runs-on: windows-latest

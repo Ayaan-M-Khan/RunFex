@@ -4,20 +4,15 @@
  */
 import { db, getSettings } from './db.js';
 import { adapters } from './adapters/index.js';
-import { CATEGORIES } from './router.js';
+import { CATEGORIES, ROUTES_KEPT } from './router.js';
 import { PARTS, RATING_WEIGHT, REASONS, WINDOW_DAYS, leanOf, waitingForRating, windowStart } from './ratings.js';
-import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
+import { counting, enabledTools, firstDays, usageBetween } from './usage.js';
+import { lastNDays, mean, median, notCancelledSql, rowTokens, runMs, startOfUtcMonth, sumField, sumNullable, utcDay } from './util.js';
 import { activityDays, tagStats, weekReview } from './review.js';
 
-const median = (xs) => {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
 const nz = (v) => v ?? 0;
-const ENGINE_LABEL = (id) => adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id);
-const ENGINE_VENDOR = (id) => adapters[id]?.vendor ?? (id === 'claude-api' ? 'Anthropic' : null);
+export const ENGINE_LABEL = (id) => adapters[id]?.engine?.label ?? (id === 'claude-api' ? 'Claude API' : id);
+export const ENGINE_VENDOR = (id) => adapters[id]?.vendor ?? (id === 'claude-api' ? 'Anthropic' : null);
 // Kinds of work your ratings count for: smart routing's, plus reviewing (how you rated an AI team's reviews).
 const KIND_LABEL = { ...CATEGORIES, review: 'Reviewing' };
 
@@ -94,14 +89,15 @@ export function listRatings({ engine = null, value = null, kind = null, offset =
 }
 
 /**
- * A spreadsheet cell. Text a spreadsheet would run as a formula (starting =, +, -, @, tab or return) gets a leading
- * apostrophe, since titles can come from what an AI wrote.
+ * A spreadsheet cell. Text a spreadsheet would run as a formula (starting =, +, -, @, tab or return, spaces before it or
+ * not) gets a leading apostrophe, since titles can come from what an AI wrote. Text with a semicolon or tab is quoted
+ * too: where a spreadsheet splits on those, the rest would become a cell of its own.
  */
-const csvCell = (v) => {
+export const csvCell = (v) => {
   if (v == null) return '';
   let s = String(v);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  if (typeof v !== 'number' && /^\s*[=+\-@＝＋－＠\t\r\n]/.test(s)) s = `'${s}`;
+  return /[",;\t\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 /** Every rating that matches the filters, newest first, as CSV (up to 100,000). */
@@ -159,89 +155,56 @@ export function ratingsCard() {
   };
 }
 
-export function buildStats(now = new Date()) {
-  const monthStart = utcDay(startOfUtcMonth(now));
-  const days = lastNDays(30, now);
-  const from = days[0] < monthStart ? days[0] : monthStart;
-  const tools = db.prepare('SELECT id, adapter, name, enabled FROM integrations WHERE enabled = 1').all();
-  const usage = db.prepare('SELECT * FROM usage_daily WHERE day >= ?').all(from);
+/** What a task of several AIs kept: whether it was an AI team or Ask all, and its steps. */
+export function teamDetail(detail) {
+  let d = null;
+  try {
+    d = JSON.parse(detail ?? 'null');
+  } catch {
+    // unreadable: it still counts as a run, without its steps
+  }
+  return { mode: d?.mode === 'compare' ? 'compare' : 'team', stages: Array.isArray(d?.stages) ? d.stages.filter((s) => s && typeof s === 'object') : [] };
+}
 
-  // ── Usage: share by tool, cache reuse, daily totals ──
-  const perTool = tools.map((t) => {
-    const rows = usage.filter((r) => r.integration_id === t.id && r.day >= monthStart);
-    const has = (f) => rows.some((r) => r[f] != null);
-    const sum = (f) => rows.reduce((a, r) => a + nz(r[f]), 0);
-    const tokens = has('input_tokens') || has('output_tokens') || has('cache_read_tokens') ? sum('input_tokens') + sum('output_tokens') + sum('cache_read_tokens') + sum('cache_write_tokens') : null;
-    const cacheBase = sum('input_tokens') + sum('cache_read_tokens') + sum('cache_write_tokens');
-    return {
-      id: t.id,
-      name: t.name,
-      adapter: t.adapter,
-      vendor: adapters[t.adapter]?.vendor ?? null,
-      tokens,
-      requests: has('requests') ? sum('requests') : null,
-      output_tokens: has('output_tokens') ? sum('output_tokens') : null,
-      cache_read: has('cache_read_tokens') ? sum('cache_read_tokens') : null,
-      cache_pct: has('cache_read_tokens') && cacheBase > 0 ? (100 * sum('cache_read_tokens')) / cacheBase : null,
-    };
-  });
-  const totalTokens = perTool.reduce((a, t) => a + nz(t.tokens), 0);
-  const share = perTool.filter((t) => t.tokens).map((t) => ({ ...t, share: totalTokens ? (100 * t.tokens) / totalTokens : null })).sort((a, b) => b.tokens - a.tokens);
+/** Your Good and Not good ratings of each AI's work from `since` up to `before` (UTC days). */
+export const ratingTotals = (since, before = '9999-12-31') => db.prepare('SELECT engine, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? AND at < ? GROUP BY engine')
+  .all(`${since}T00:00:00.000Z`, `${before}T00:00:00.000Z`);
 
-  const daily = days.map((d) => {
-    const rows = usage.filter((r) => r.day === d);
-    const any = rows.some((r) => r.input_tokens != null || r.output_tokens != null);
-    return {
-      day: d,
-      tokens: any ? rows.reduce((a, r) => a + nz(r.input_tokens) + nz(r.output_tokens) + nz(r.cache_read_tokens) + nz(r.cache_write_tokens), 0) : null,
-      requests: rows.some((r) => r.requests != null) ? rows.reduce((a, r) => a + nz(r.requests), 0) : null,
-    };
-  });
-  const known = daily.filter((d) => d.tokens != null);
-  const busiest = known.length ? known.reduce((a, b) => (b.tokens > a.tokens ? b : a)) : null;
-
-  // ── How your AIs did on work run here: background tasks, AI team stages, Ask all answers ──
-  const since = days[0];
+/**
+ * How your AIs did on work run here (background tasks, each stage of an AI team, Ask all answers), out of finished
+ * tasks, next to your `ratings` over the same days (ratingTotals). Times are of work that succeeded, as everywhere on
+ * Statistics. `teams`: AI team and Ask all tasks as a whole.
+ */
+export function performanceOf(tasks, ratings) {
   const perf = new Map();
   const entry = (id) => {
     if (!perf.has(id)) perf.set(id, { id, label: ENGINE_LABEL(id), vendor: ENGINE_VENDOR(id), runs: 0, ok: 0, failed: 0, durations: [], reviews: 0, approved: 0, reviewed: 0, passed: 0 });
     return perf.get(id);
   };
-  const took = (a, b) => (a && b ? Date.parse(b) - Date.parse(a) : null);
-  const tasks = db.prepare("SELECT * FROM tasks WHERE runner IS NOT NULL AND (finished_at >= ? OR status IN ('running', 'queued'))").all(since);
   let teamRuns = 0;
   const teamDurations = [];
   for (const t of tasks) {
-    if (t.status !== 'completed' && t.status !== 'failed') continue;
-    if (/^Cancelled/.test(t.error ?? '')) continue;
     if (t.runner !== 'team') {
       const e = entry(t.runner);
       e.runs += 1;
       if (t.status === 'completed') e.ok += 1;
       else e.failed += 1;
-      const ms = took(t.started_at, t.finished_at);
-      if (ms > 0) e.durations.push(ms);
+      if (t.status === 'completed') e.durations.push(runMs(t));
       continue;
     }
     teamRuns += 1;
-    const ms = took(t.started_at, t.finished_at);
-    if (ms > 0 && t.status === 'completed') teamDurations.push(ms);
-    let d = null;
-    try {
-      d = JSON.parse(t.detail ?? 'null');
-    } catch {
-      d = null;
-    }
-    const builder = d?.stages?.find((s) => s.key === 'build')?.engine;
-    for (const s of d?.stages ?? []) {
+    if (t.status === 'completed') teamDurations.push(runMs(t));
+    const stages = t.stages ?? teamDetail(t.detail).stages;
+    const builder = stages.find((s) => s.key === 'build')?.engine;
+    for (const s of stages) {
       if (s.status !== 'done' && s.status !== 'failed') continue;
-      if (s.role === 'check') continue; // the check step is Meridian running your command, not an AI
+      if (s.kept) continue; // done in an earlier attempt, which counted it
+      if (s.role === 'check') continue; // the check step is RunFex running your command, not an AI
       const e = entry(s.engine);
       e.runs += 1;
       if (s.status === 'done') e.ok += 1;
       else e.failed += 1;
-      const sm = took(s.started_at, s.finished_at);
-      if (sm > 0) e.durations.push(sm);
+      if (s.status === 'done') e.durations.push(runMs(s));
       // The first review says how the builder's work held up, and how often this reviewer asks for changes.
       if (s.key === 'review' && s.verdict) {
         e.reviews += 1;
@@ -254,12 +217,11 @@ export function buildStats(now = new Date()) {
       }
     }
   }
-  // Your Good / Not good ratings of each AI's work over the same days (ratings.js).
-  for (const r of db.prepare('SELECT engine, SUM(value > 0) AS up, SUM(value < 0) AS down FROM ratings WHERE at >= ? GROUP BY engine').all(`${since}T00:00:00.000Z`)) {
+  for (const r of ratings) {
     const e = perf.get(r.engine);
     if (e) Object.assign(e, { rated_good: r.up, rated_poor: r.down });
   }
-  const performance = [...perf.values()]
+  const ais = [...perf.values()]
     .filter((e) => e.runs)
     .map(({ durations, ...e }) => ({
       rated_good: 0,
@@ -267,16 +229,66 @@ export function buildStats(now = new Date()) {
       ...e,
       success_pct: (100 * e.ok) / e.runs,
       median_ms: median(durations),
+      mean_ms: mean(durations),
       passed_review_pct: e.reviewed ? (100 * e.passed) / e.reviewed : null,
     }))
     .sort((a, b) => b.runs - a.runs);
+  return { ais, teams: { runs: teamRuns, median_ms: median(teamDurations) } };
+}
+
+export function buildStats(now = new Date()) {
+  const monthStart = utcDay(startOfUtcMonth(now));
+  const days = lastNDays(30, now);
+  const from = days[0] < monthStart ? days[0] : monthStart;
+  const tools = enabledTools();
+  const usage = usageBetween(from, days.at(-1));
+  const counts = counting({ tools, firsts: firstDays() }, now);
+
+  // ── Usage: share by tool, cache reuse, daily totals ──
+  const perTool = tools.map((t) => {
+    const rows = usage.filter((r) => r.integration_id === t.id && r.day >= monthStart);
+    const read = sumField(rows, 'cache_read_tokens');
+    const cacheBase = nz(sumField(rows, 'input_tokens')) + nz(read) + nz(sumField(rows, 'cache_write_tokens'));
+    return {
+      id: t.id,
+      name: t.name,
+      adapter: t.adapter,
+      vendor: adapters[t.adapter]?.vendor ?? null,
+      tokens: sumNullable(rows.map(rowTokens)),
+      requests: sumField(rows, 'requests'),
+      output_tokens: sumField(rows, 'output_tokens'),
+      cache_read: read,
+      cache_pct: read != null && cacheBase > 0 ? (100 * read) / cacheBase : null,
+    };
+  });
+  // Totals and shares count each request once (usage.js).
+  const once = usage.filter(counts);
+  const month = once.filter((r) => r.day >= monthStart);
+  const totalTokens = sumNullable(month.map(rowTokens));
+  const counted = new Set(month.map((r) => r.integration_id));
+  const share = perTool.filter((t) => t.tokens && counted.has(t.id)).map((t) => ({ ...t, share: totalTokens ? (100 * t.tokens) / totalTokens : null })).sort((a, b) => b.tokens - a.tokens);
+
+  const daily = days.map((d) => {
+    const rows = once.filter((r) => r.day === d);
+    return { day: d, tokens: sumNullable(rows.map(rowTokens)), requests: sumField(rows, 'requests') };
+  });
+  const known = daily.filter((d) => d.tokens != null);
+  const busiest = known.length ? known.reduce((a, b) => (b.tokens > a.tokens ? b : a)) : null;
+
+  // ── How your AIs did on work run here: background tasks, AI team stages, Ask all answers ──
+  const since = days[0];
+  const RAN = `finished_at >= ? AND runner IS NOT NULL AND status IN ('completed', 'failed') AND ${notCancelledSql()}`;
+  const tasks = db.prepare(`SELECT status, runner, started_at, finished_at FROM tasks WHERE ${RAN} AND runner != 'team'`).all(from)
+    // Only an AI team's detail is read: it holds the stages.
+    .concat(db.prepare(`SELECT status, runner, started_at, finished_at, detail FROM tasks WHERE ${RAN} AND runner = 'team'`).all(from));
+  const { ais: performance, teams } = performanceOf(tasks.filter((t) => t.finished_at >= since), ratingTotals(since)); // tasks also has this month's earlier ones, on the 31st
 
   // ── What you ask for, and where Automatic sent it ──
   const log = db.prepare('SELECT * FROM routing_log WHERE at >= ? ORDER BY id DESC').all(`${since}T00:00:00.000Z`);
   const byCategory = Object.entries(CATEGORIES).map(([k, label]) => ({ category: k, label, count: log.filter((r) => r.category === k).length })).filter((c) => c.count).sort((a, b) => b.count - a.count);
   const byEngine = [...new Set(log.map((r) => r.engine))].map((id) => ({ id, label: ENGINE_LABEL(id), vendor: ENGINE_VENDOR(id), count: log.filter((r) => r.engine === id).length })).sort((a, b) => b.count - a.count);
 
-  const runsThisMonth = tasks.filter((t) => (t.finished_at ?? '') >= monthStart && (t.status === 'completed' || t.status === 'failed'));
+  const runsThisMonth = tasks.filter((t) => t.finished_at >= monthStart);
   const done = runsThisMonth.filter((t) => t.status === 'completed').length;
 
   return {
@@ -285,19 +297,19 @@ export function buildStats(now = new Date()) {
     activity: activityDays(now),
     tags: tagStats(),
     totals: {
-      tokens_mtd: totalTokens || null,
-      requests_mtd: perTool.some((t) => t.requests != null) ? perTool.reduce((a, t) => a + nz(t.requests), 0) : null,
+      tokens_mtd: totalTokens,
+      requests_mtd: sumField(month, 'requests'),
       runs_mtd: runsThisMonth.length,
       success_pct: runsThisMonth.length ? (100 * done) / runsThisMonth.length : null,
-      team_runs: teamRuns,
-      team_median_ms: median(teamDurations),
+      team_runs: teams.runs,
+      team_median_ms: teams.median_ms,
       busiest_day: busiest,
     },
     share,
     cache: perTool.filter((t) => t.cache_pct != null).map(({ id, name, adapter, vendor, cache_pct, cache_read }) => ({ id, name, adapter, vendor, cache_pct, cache_read })).sort((a, b) => b.cache_pct - a.cache_pct),
     daily,
     performance,
-    asks: { by_category: byCategory, by_engine: byEngine, total: log.length },
+    asks: { by_category: byCategory, by_engine: byEngine, total: log.length, capped: log.length >= ROUTES_KEPT },
     recent_routes: log.slice(0, 10).map((r) => ({ at: r.at, kind: r.kind, category: CATEGORIES[r.category] ?? r.category, engine: r.engine, engine_label: ENGINE_LABEL(r.engine), why: r.why, preview: r.preview })),
     ratings: ratingsCard(),
   };

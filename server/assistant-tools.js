@@ -6,12 +6,17 @@
  */
 import { db, getSettings, setRaw } from './db.js';
 import { buildState } from './state.js';
+import { listHistory, taskById } from './history.js';
 import { buildFacts } from './summary.js';
 import { syncIntegration } from './sync.js';
+import { ACCOUNT_ALERT, isAccountAlert } from './account-alerts.js';
 import { evaluateAlerts } from './alerts.js';
 import { cancelClaudeTask, retryClaudeTask, startClaudeTask } from './runner.js';
 import { startTeamTask } from './team.js';
+import { BudgetError } from './budgets.js';
 import { listEngines } from './engine-list.js';
+import { hiddenFolders, mayKnow, mayRead, visibleTo } from './disclosure.js';
+import { read as sendingRules } from './sending.js';
 
 export class ToolInputError extends Error {}
 
@@ -32,10 +37,18 @@ const text = (v, field, max) => {
   return v.trim().slice(0, max);
 };
 
-function toolBrief(t) {
+/**
+ * How a tool on this computer is signed in, for the AI: never whose account it is. Any AI can be the one answering, and
+ * your email or user name with one company is none of another's business.
+ */
+const signInBrief = (t) => ({
+  signed_in: Boolean(t.account) && !['signin', 'missing'].includes(t.status), plan: t.account?.plan ?? null, method: t.account?.method ?? null,
+});
+
+export function toolBrief(t) {
   return {
     id: t.id, name: t.name, type: t.adapter_name, status: t.status, problem: t.last_error, enabled: t.enabled,
-    signed_in_account: t.kind === 'local' ? t.account ?? null : undefined, plan_limits: t.limits ?? undefined,
+    sign_in: t.kind === 'local' ? signInBrief(t) : undefined, plan_limits: t.limits ?? undefined,
     running_sessions: t.kind === 'local' ? t.sessions_running : undefined,
     spend_this_month_usd: t.cost_mtd, spend_today_usd: t.cost_today, tokens_this_month: t.tokens_mtd, requests_this_month: t.requests_mtd,
     budget_usd: t.budget_usd, budget_used_pct: t.budget_pct == null ? null : Math.round(t.budget_pct),
@@ -46,7 +59,7 @@ function toolBrief(t) {
 
 export function taskBrief(t) {
   return {
-    id: t.id, name: t.name, tool: t.tool_name, status: t.status, progress_pct: t.progress, current_step: t.step,
+    id: t.id, name: t.name, tool: t.tool_name, status: t.outcome ?? t.status, progress_pct: t.progress, current_step: t.step,
     started_at: t.started_at, expected_finish: t.eta_at, finish_estimate_basis: t.eta_source,
     stalled: t.stalled || undefined, overdue: t.overdue || undefined, longer_than_usual: t.longer_than_usual || undefined,
     typical_duration_min: t.typical_ms == null ? undefined : Math.round(t.typical_ms / 60_000),
@@ -62,6 +75,15 @@ const findTool = (state, toolId) => {
   return t;
 };
 
+/** A task's id, once this AI may know about the task. One it may not know about answers like one that isn't there. */
+const taskFor = (engine, v) => {
+  const taskId = id(v, 'task_id');
+  if (!mayKnow(engine, taskId)) throw new ToolInputError(`There is no task with id ${taskId}.`);
+  return taskId;
+};
+
+const stateFor = (engine) => visibleTo(engine, buildState());
+
 const TASK_FILTERS = ['running', 'upcoming', 'completed', 'failed', 'all'];
 
 export const READ_TOOLS = [
@@ -70,9 +92,9 @@ export const READ_TOOLS = [
     description: 'Current snapshot of the dashboard: counts, spending, budgets, running and upcoming tasks with expected finish times, problems, and the daily summary. Start here for general questions.',
     input_schema: obj(),
     label: () => 'Looked at the overview',
-    run() {
-      const s = buildState();
-      return { facts: buildFacts(s), stats: s.stats, unread_alerts: s.unread, daily_summary: s.summary?.text ?? null };
+    run(_input, engine) {
+      const s = stateFor(engine);
+      return { facts: buildFacts(s), stats: s.stats, unread_alerts: s.unread, daily_summary: s.hidden.size || hiddenFolders(engine).length ? null : s.summary?.text ?? null };
     },
   },
   {
@@ -80,7 +102,7 @@ export const READ_TOOLS = [
     description: 'Every connected AI tool with its id, status, sync problems, spend, tokens, budget and what data it can see. A null figure means the tool does not report it (not zero).',
     input_schema: obj(),
     label: () => 'Looked at your tools',
-    run: () => ({ tools: buildState().tools.map(toolBrief) }),
+    run: (_input, engine) => ({ tools: stateFor(engine).tools.map(toolBrief) }),
   },
   {
     name: 'list_tasks',
@@ -90,13 +112,12 @@ export const READ_TOOLS = [
       limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Default 30.' },
     }),
     label: (i) => `Checked ${i.status && i.status !== 'all' ? `${i.status} ` : ''}tasks`,
-    run(input) {
+    run(input, engine) {
       const status = input.status ?? 'all';
       if (!TASK_FILTERS.includes(status)) throw new ToolInputError(`status must be one of ${TASK_FILTERS.join(', ')}.`);
-      const limit = Math.min(100, Math.max(1, Number(input.limit) || 30));
-      const match = { all: () => true, upcoming: (t) => t.status === 'queued' || t.status === 'scheduled' }[status] ?? ((t) => t.status === status);
-      const tasks = buildState().tasks.filter(match);
-      return { total: tasks.length, tasks: tasks.slice(0, limit).map(taskBrief) };
+      const limit = Math.min(100, Math.max(1, Math.floor(Number(input.limit)) || 30));
+      const { tasks, pinned, total } = listHistory({ group: status, limit }, { notIn: hiddenFolders(engine) });
+      return { total, tasks: [...pinned, ...tasks].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, limit).map(taskBrief) };
     },
   },
   {
@@ -104,9 +125,9 @@ export const READ_TOOLS = [
     description: 'Full detail of one task: description or instructions, error, progress history, finish estimate and, for tasks Claude ran, the result text.',
     input_schema: obj({ task_id: { type: 'integer' } }, ['task_id']),
     label: (i) => `Opened task #${i.task_id}`,
-    run(input) {
-      const taskId = id(input.task_id, 'task_id');
-      const t = buildState().tasks.find((x) => x.id === taskId);
+    run(input, engine) {
+      const taskId = taskFor(engine, input.task_id);
+      const t = taskById(taskId);
       if (!t) throw new ToolInputError(`There is no task with id ${taskId}.`);
       const row = db.prepare('SELECT description, result FROM tasks WHERE id = ?').get(taskId);
       const history = db.prepare('SELECT at, progress FROM task_progress WHERE task_id = ? ORDER BY at DESC LIMIT 20').all(taskId).reverse();
@@ -143,17 +164,25 @@ export const READ_TOOLS = [
   },
   {
     name: 'list_alerts',
-    description: 'Alerts raised by the app: failed tasks, stalled or overdue tasks, budget warnings, connection failures, spending spikes.',
+    description: 'Alerts raised by the app: failed tasks, stalled or overdue tasks, budget warnings, connection failures, spending spikes. Alerts about the person’s account and sign-ins aren’t included: they see those on the Alerts page.',
     input_schema: obj({ unread_only: { type: 'boolean' } }),
     label: () => 'Checked alerts',
-    run(input) {
+    run(input, engine) {
       const rows = db
-        .prepare(`SELECT id, kind, severity, title, body, read, created_at FROM notifications WHERE cleared IS NULL${input.unread_only ? ' AND read = 0' : ''} ORDER BY id DESC LIMIT 40`)
-        .all();
-      return { alerts: rows.map((r) => ({ ...r, read: Boolean(r.read) })) };
+        .prepare(`SELECT id, kind, severity, title, body, read, created_at, dedupe_key FROM notifications WHERE cleared IS NULL AND kind != '${ACCOUNT_ALERT}'${input.unread_only ? ' AND read = 0' : ''} ORDER BY id DESC LIMIT 40`)
+        .all()
+        .filter((r) => !isAccountAlert(r) && mayRead(engine, r.dedupe_key));
+      return { alerts: rows.map(({ dedupe_key: _key, ...r }) => ({ ...r, read: Boolean(r.read) })) };
     },
   },
 ];
+
+/** With "Ask before sending to several AIs" on, an AI can't start that by itself: the question is on the page (features/disclosure.js). */
+function askedFirst() {
+  if (sendingRules().confirm_many && listEngines().filter((e) => e.ready).length > 1) {
+    throw new ToolInputError('The person chose to be asked before something goes to several AIs, and you can’t ask for them here. Suggest starting it from the Overview or the Tasks page, where RunFex asks.');
+  }
+}
 
 export const ACTION_TOOLS = [
   {
@@ -185,16 +214,16 @@ export const ACTION_TOOLS = [
   },
   {
     name: 'mark_alerts_read',
-    description: 'Mark alerts as read. Pass alert_ids, or omit them to mark every alert read.',
+    description: 'Mark alerts as read. Pass alert_ids, or omit them to mark every alert read. Alerts about the person’s account and sign-ins stay unread until they look themselves.',
     input_schema: obj({ alert_ids: { type: 'array', items: { type: 'integer' } } }),
     label: (i) => (i.alert_ids?.length ? `Marked ${i.alert_ids.length} alert${i.alert_ids.length === 1 ? '' : 's'} read` : 'Marked all alerts read'),
     run(input) {
       if (Array.isArray(input.alert_ids) && input.alert_ids.length) {
         const ids = input.alert_ids.slice(0, 200).map((v) => id(v, 'alert_ids[]'));
-        const res = db.prepare(`UPDATE notifications SET read = 1 WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
+        const res = db.prepare(`UPDATE notifications SET read = 1 WHERE kind != '${ACCOUNT_ALERT}' AND id IN (${ids.map(() => '?').join(',')})`).run(...ids);
         return { ok: true, marked: res.changes };
       }
-      return { ok: true, marked: db.prepare('UPDATE notifications SET read = 1 WHERE read = 0').run().changes };
+      return { ok: true, marked: db.prepare('UPDATE notifications SET read = 1 WHERE read = 0 AND kind != ?').run(ACCOUNT_ALERT).changes };
     },
   },
   {
@@ -220,10 +249,10 @@ export const ACTION_TOOLS = [
       folder: { type: 'string', description: 'Optional. The full path of the folder or git repository to work in, exactly as the person gave it.' },
     }, ['name', 'instructions']),
     label: (i) => `Started task “${String(i.name ?? '').slice(0, 80)}”`,
-    run(input) {
+    run(input, engine) {
       let t;
       try {
-        t = startClaudeTask({ name: text(input.name, 'name', 80), instructions: text(input.instructions, 'instructions', 2000), folder: typeof input.folder === 'string' && input.folder.trim() ? input.folder.trim() : null });
+        t = startClaudeTask({ from: engine, by: 'ai', name: text(input.name, 'name', 80), instructions: text(input.instructions, 'instructions', 2000), folder: typeof input.folder === 'string' && input.folder.trim() ? input.folder.trim() : null });
       } catch (err) {
         throw new ToolInputError(err.message);
       }
@@ -240,9 +269,10 @@ export const ACTION_TOOLS = [
     }, ['goal']),
     label: (i) => `${i.mode === 'compare' ? 'Asked all AIs' : 'Started an AI team task'}: “${String(i.goal ?? '').split('\n')[0].slice(0, 70)}”`,
     run(input) {
+      askedFirst();
       let t;
       try {
-        t = startTeamTask({ goal: text(input.goal, 'goal', 4000), mode: input.mode === 'compare' ? 'compare' : 'team' });
+        t = startTeamTask({ goal: text(input.goal, 'goal', 4000), mode: input.mode === 'compare' ? 'compare' : 'team', by: 'ai' });
       } catch (err) {
         throw new ToolInputError(err.message);
       }
@@ -254,28 +284,39 @@ export const ACTION_TOOLS = [
     description: 'Stop a background task the assistant is running or has queued. Tasks reported by other tools, and sessions in Claude Code, Codex or Gemini CLI, cannot be stopped from here.',
     input_schema: obj({ task_id: { type: 'integer' } }, ['task_id']),
     label: (i) => `Cancelled task #${i.task_id}`,
-    run: (input) => cancelClaudeTask(id(input.task_id, 'task_id')),
+    run: (input, engine) => cancelClaudeTask(taskFor(engine, input.task_id)),
   },
   {
     name: 'retry_claude_task',
     description: 'Run a finished or failed background task of the assistant again with the same instructions.',
     input_schema: obj({ task_id: { type: 'integer' } }, ['task_id']),
     label: (i) => `Restarted task #${i.task_id}`,
-    run: (input) => retryClaudeTask(id(input.task_id, 'task_id')),
+    run(input, engine) {
+      const taskId = taskFor(engine, input.task_id);
+      if (db.prepare('SELECT runner FROM tasks WHERE id = ?').get(taskId)?.runner === 'team') askedFirst();
+      try {
+        return retryClaudeTask(taskId, { by: 'ai' });
+      } catch (err) {
+        throw err instanceof BudgetError ? new ToolInputError(err.message) : err;
+      }
+    },
   },
 ];
 
 export const definition = ({ name, description, input_schema }) => ({ name, description, input_schema });
 
-/** Runs one tool call and returns a tool_result block plus what the UI shows. */
-export async function runTool(tools, block) {
+/**
+ * Runs one tool call and returns a tool_result block plus what the UI shows. `engine`: the AI that asked, which isn't
+ * shown the work of projects that don't allow it (disclosure.js).
+ */
+export async function runTool(tools, block, { engine = null } = {}) {
   const tool = tools.find((t) => t.name === block.name);
   const input = block.input && typeof block.input === 'object' ? block.input : {};
   let label = block.name;
   try {
     if (!tool) throw new ToolInputError(`Unknown tool ${block.name}.`);
     label = tool.label(input);
-    const out = await tool.run(input);
+    const out = await tool.run(input, engine);
     return { result: { type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) }, label, ok: true };
   } catch (err) {
     const message = err instanceof ToolInputError ? err.message : `The app could not do this: ${err.message}`;
@@ -313,14 +354,28 @@ export function mentionsFolder(said, folder) {
  */
 export function toolsForConversation(tools, personTexts) {
   const said = personTexts.map(normFolder).join('\n');
-  return tools.map((t) => (t.name !== 'start_claude_task' ? t : {
+  // Running a task again works in that task's folder, so it follows the same rule.
+  const folderOf = {
+    start_claude_task: (input) => (typeof input?.folder === 'string' ? input.folder.trim() : ''),
+    retry_claude_task: (input) => {
+      try {
+        const d = JSON.parse(db.prepare('SELECT detail FROM tasks WHERE id = ?').get(id(input?.task_id, 'task_id'))?.detail ?? 'null');
+        return typeof d?.folder === 'string' ? d.folder : '';
+      } catch (err) {
+        if (err instanceof ToolInputError) throw err;
+        return '';
+      }
+    },
+  };
+  return tools.map((t) => (!Object.hasOwn(folderOf, t.name) ? t : {
     ...t,
-    run(input) {
-      const folder = typeof input?.folder === 'string' ? input.folder.trim() : '';
+    run(input, engine) {
+      if (t.name === 'retry_claude_task') taskFor(engine, input.task_id);
+      const folder = folderOf[t.name](input);
       if (folder && !mentionsFolder(said, normFolder(folder))) {
         throw new ToolInputError('For safety, a task in a folder starts from the chat only when you’ve written that folder’s path in this conversation yourself. Ask the person to type the folder’s full path, or start the task from the Tasks page.');
       }
-      return t.run(input);
+      return t.run(input, engine);
     },
   }));
 }

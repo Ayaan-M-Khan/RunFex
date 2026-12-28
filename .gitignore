@@ -3,3 +3,10 @@ data/
 dist/
 tmp-dev/
 .claude/
+# Credentials: never committed (.env.example shows what goes in them)
+.env
+.env.*
+!.env.example
+server/google-client.json
+client_secret*.json
+dist-site/

@@ -1,6 +1,6 @@
 # RunFex design: Graphite & Apricot
 
-RunFex should feel like a calm, native desktop app: the restraint of macOS apps and the quiet focus of the Claude terminal. It should not look like a template dashboard.
+RunFex should feel like a calm, native desktop app, restrained and quiet, with its own look. Don't copy another product's branding. It should not look like a template dashboard.
 
 ## Files
 
@@ -9,7 +9,7 @@ RunFex should feel like a calm, native desktop app: the restraint of macOS apps 
 | File | Owns |
 |---|---|
 | `public/styles.css` | Legacy layout and components. Don't add new visual rules here. |
-| `public/design/foundation.css` | Tokens, base type, window frame (activity bar, sidebar, tabs, top bar, status bar), buttons, inputs, switches, chips, cards, pills, tags, bars |
+| `public/design/foundation.css` | Tokens, base type, window frame (activity bar, sidebar, the row with tabs and search, the page sheet, status bar), buttons, inputs, switches, chips, cards, pills, tags, bars |
 | `public/design/insights.css` | Overview, Usage & Costs, Statistics, charts |
 | `public/design/work.css` | Assistant (page and side panel), Tasks and task details, Projects, Automations |
 | `public/design/map.css` | Map |
@@ -24,12 +24,12 @@ Use the variables, never raw colors. The exception is a chart palette that is ch
 | Token | Dark | Light | Use |
 |---|---|---|---|
 | `--bg` | `#1f1e1d` | `#f0eee6` | Window chrome: activity bar, sidebar, tab strip, status bar |
-| `--canvas` | `#262624` | `#faf9f5` | The page area |
+| `--canvas` | `#262624` | `#faf9f5` | The page area: one rounded sheet set into the frame |
 | `--surface` | `#2d2c2a` | `#ffffff` | Cards and grouped content |
 | `--surface-2` / `--surface-3` | `#363532` / `#42413d` | `#f0eee6` / `#e6e3d8` | Controls; hover and selected |
 | `--select` | warm white 7% | warm ink 5.5% | Hover on rows and list items |
 | `--chrome-on` | `#363532` | warm ink 8.5% | The selected item in the window frame: left bar, tree, pressed toolbar buttons. It must differ from `--bg` and `--canvas` |
-| `--text` / `--text-2` / `--text-3` | `#f5f4ef` / `#b7b5a9` / `#93918a` | `#1f1e1d` / `#5e5d59` / `#6f6d66` | Primary, secondary and tertiary text |
+| `--text` / `--text-2` / `--text-3` | `#f5f4ef` / `#b7b5a9` / `#a3a19a` | `#1f1e1d` / `#5e5d59` / `#67655f` | Primary, secondary and tertiary text |
 | `--accent` / `--accent-ink` | apricot `#ffb56c` / `#ffc58e` | `#c4661c` / `#a3530f` | Focus, selection, links, the single primary action |
 | `--primary-bg` / `--primary-fg` | apricot / plum ink `#351331` | same | Primary buttons |
 | `--brand-tile` / `--brand-mark` | `#f5f4ef` / `#111111` | `#1f1e1d` / `#ffffff` | The RunFex mark, monochrome like the app icon (inverted in dark mode so it shows on the frame) |
@@ -51,4 +51,8 @@ Use the variables, never raw colors. The exception is a chart palette that is ch
 7. **Fewer badges.** One status signal per row. Queued and idle are plain `--text-3` text, not pills. Don't stack a pill, a tag and an icon that say the same thing. Tags and chips are soft fills (`--select`) with no outline; outlines belong to buttons and fields.
 8. **Motion only answers an action:** hover, press, open and expand, using `--dur` and `--ease`. No entrance animations or decorative pulses. `prefers-reduced-motion` turns transitions off.
 9. **`--mono` is for machine text:** code, command output, tool actions and file paths. Nothing you type in the composer.
-10. **Both themes, keyboard and contrast.** Check every change in dark and light. Text meets 4.5:1. Focus stays visible.
+10. **Both themes, keyboard and contrast.** Check every change in dark and light. Text meets 4.5:1. Focus stays visible. `node scripts/check-accessibility.mjs` measures both on every page; it needs Playwright. On a tinted or raised fill (`--accent-dim`, `--surface-2` in a dialog) small text is `--text-2`, because `--text-3` doesn’t reach 4.5:1 there.
+    Color never carries a status alone: say it, or give it a shape too (see `.nav-dot`).
+11. **One quiet frame.** Tabs, Back and Forward, search and the chat button share one 40 px row. The page is a single `--canvas` sheet inside `--bg`, so don't add a second bar, a breadcrumb or a frame border. Tabs shrink, then show only their icon, before they would scroll.
+12. **No boxes inside boxes.** Group things in one card and split them with `--border-sub` rows. A greeting, a page title or an intro sits straight on the canvas.
+13. **Color a figure only when it needs you.** A tool with 19 of 20 syncs working is fine; `syncRecordTone()` decides when a sync record turns `--warn`.

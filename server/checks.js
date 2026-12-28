@@ -85,7 +85,9 @@ export function definesCheck(rel, args) {
   const name = rel.split('/').pop();
   if (DEFINES.some((re) => re.test(name))) return true;
   const norm = (a) => path.posix.normalize(a.replace(/\\/g, '/'));
-  return args.some((a) => /[\\/]|\.\w+$/.test(a) && norm(a).toLowerCase() === rel.toLowerCase());
+  // A script can be named without its extension ("node scripts/check" runs scripts/check.js).
+  const bare = (p) => p.toLowerCase().replace(/\.\w+$/, '');
+  return args.some((a) => /[\\/]|\.\w+$/.test(a) && (norm(a).toLowerCase() === rel.toLowerCase() || norm(a).toLowerCase() === bare(rel)));
 }
 
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;

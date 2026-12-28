@@ -56,3 +56,24 @@ export function startInstaller(file, { spawnImpl, args = UPDATE_ARGS, timeoutMs 
     });
   });
 }
+
+/**
+ * Starts the server on its usual port, or on any free one when that's taken by another program or held back by Windows
+ * (which reserves blocks of ports for its own use, and then says "access denied").
+ */
+export async function startOnPort(startServer, port) {
+  try {
+    return await startServer({ host: '127.0.0.1', port });
+  } catch (err) {
+    if (err.code !== 'EADDRINUSE' && err.code !== 'EACCES') throw err;
+    return startServer({ host: '127.0.0.1', port: 0 });
+  }
+}
+
+/** What quitting would stop, for its question: { message, many }, or null when nothing is running. */
+export function stillRunning({ tasks = 0, replies = 0 }) {
+  if (!tasks && !replies) return null;
+  const text = [tasks && `${tasks} task${tasks === 1 ? '' : 's'}`, replies && (replies === 1 ? '1 reply in the chat' : `${replies} replies in the chat`)].filter(Boolean).join(' and ');
+  const many = tasks + replies > 1;
+  return { message: `${text} ${many ? 'are' : 'is'} still running`, many };
+}

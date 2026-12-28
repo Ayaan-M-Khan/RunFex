@@ -18,10 +18,8 @@ folder if the rename can't happen. `Meridian.exe`, the application and
 installer identities, protocol formats and old repository aliases must remain
 compatible; see [the compatibility inventory](runfex-compatibility.md).
 
-The current `docs/screenshots/dashboard.png` was visually inspected and shows
-the RunFex name and mark. The earlier snapshot's screenshot showed Meridian;
-that observation does not apply to this worktree. Other screenshots were not
-individually verified, and none were replaced or declared freshly captured.
+The screenshots in `docs/screenshots/` were taken again for 1.35.0 and show the
+RunFex name and mark.
 
 Branding tests cover visible names, compatibility identities, canonical inline
 geometry, map mark reuse, icon dimensions, theme metadata and retained upgrade

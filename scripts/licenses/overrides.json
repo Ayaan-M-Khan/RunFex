@@ -1,0 +1,243 @@
+{
+  "_about": "Hand-checked facts for the licence generator. Every entry needs a source and a reason. Entries are pinned to one exact version, so an upgrade has to be looked at again. See docs/licensing-audit.md.",
+  "toolchain": {
+    "electron": "45.8.2",
+    "chromium": "156.0.8078.159",
+    "node": "24.24.0",
+    "nsis": "3.0.4.1",
+    "builder_files": ["nsis-3.0.4.1.7z", "nsis-resources-3.4.1.7z"],
+    "source": "https://raw.githubusercontent.com/electron/electron/v45.8.2/DEPS",
+    "reason": "Chromium and Node.js versions come from Electron's DEPS file and match the version strings in Meridian.exe 1.34.0. The two NSIS downloads are named in app-builder-lib/out/toolsets/windows.js.",
+    "reviewed": "2026-12-26"
+  },
+  "packages": {
+    "@anthropic-ai/sdk@1.10.0": {
+      "source": "https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-1.10.0.tgz",
+      "reason": "LICENSE is Apache-2.0. LICENSE-MIT says the MIT text still covers older versions and outside contributions merged before 1.0.0. Two libraries are copied into the package: neoqs (BSD-3-Clause, its LICENSE.md is found by the generator) and partial-json-parser (npm says ISC, its own LICENSE file is MIT, and the SDK leaves that file out).",
+      "reviewed": "2026-12-26",
+      "license": "Apache-2.0",
+      "texts": [{ "label": "partial-json-parser LICENSE", "file": "partial-json-parser.txt", "source": "https://registry.npmjs.org/partial-json-parser/-/partial-json-parser-1.2.2.tgz" }],
+      "vendored": [
+        { "name": "neoqs", "path": "src/internal/qs", "license": "BSD-3-Clause", "modified": true, "repository": "https://github.com/PuruVJ/neoqs" },
+        { "name": "partial-json-parser", "path": "_vendor/partial-json-parser", "license": "MIT", "modified": true, "repository": "https://www.npmjs.com/package/partial-json-parser" }
+      ],
+      "note": "Apache-2.0 since version 1.0.0. Older parts are also under the MIT License. Includes changed copies of neoqs and partial-json-parser."
+    },
+    "standardwebhooks@1.3.0": {
+      "source": "https://raw.githubusercontent.com/standard-webhooks/standard-webhooks/v1.3.0/libraries/LICENSE",
+      "reason": "The npm package has no licence file. libraries/LICENSE is the text that covers libraries/javascript at tag v1.3.0 and at the commit npm records for 1.3.0 (daee8284). A separate file in libraries/javascript appears only in later versions.",
+      "reviewed": "2026-12-26",
+      "license": "MIT",
+      "texts": [{ "label": "LICENSE", "file": "standardwebhooks.txt" }],
+      "note": "The package leaves out its licence file, so this copy comes from its source repository."
+    },
+    "@fontsource-variable/inter@5.2.5": {
+      "source": "https://raw.githubusercontent.com/rsms/inter/v4.1/LICENSE.txt",
+      "reason": "Fontsource's LICENSE has 'Google Inc.' where the copyright line belongs. The name table in all 42 font files says 'Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)', version 4.001, and the project's own licence agrees. Neither declares a Reserved Font Name.",
+      "reviewed": "2026-12-26",
+      "license": "OFL-1.1",
+      "display_name": "Inter",
+      "repository": "https://github.com/rsms/inter",
+      "author": "The Inter Project Authors",
+      "copyright": ["Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)"],
+      "texts": [{ "label": "OFL.txt", "file": "inter-ofl.txt" }],
+      "replace_texts": true,
+      "modified_upstream": "Split by script and converted to WOFF2 by Google Fonts and Fontsource. RunFex does not change the files.",
+      "reserved_font_name": null,
+      "note": "The typeface used for most text."
+    },
+    "@fontsource-variable/newsreader@5.3.1": {
+      "source": "https://raw.githubusercontent.com/productiontype/Newsreader/master/OFL.txt",
+      "reason": "The name table in all 18 font files and the project's OFL.txt give the same copyright line. Fontsource repeats it with a file name in the middle. Neither declares a Reserved Font Name.",
+      "reviewed": "2026-12-26",
+      "license": "OFL-1.1",
+      "display_name": "Newsreader",
+      "repository": "https://github.com/productiontype/Newsreader",
+      "author": "The Newsreader Project Authors",
+      "copyright": ["Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)"],
+      "modified_upstream": "Split by script and converted to WOFF2 by Google Fonts and Fontsource. RunFex does not change the files.",
+      "reserved_font_name": null,
+      "note": "The typeface used for headings."
+    },
+    "qrcode-svg@1.1.0": {
+      "source": "https://raw.githubusercontent.com/davidshimjs/qrcodejs/master/LICENSE",
+      "reason": "lib/qrcode.js says it is a changed copy of davidshimjs/qrcodejs, which itself holds Kazuhiko Arase's QRCode for JavaScript. Both are MIT; the package ships only its own licence.",
+      "reviewed": "2026-12-26",
+      "license": "MIT",
+      "texts": [
+        { "label": "qrcodejs LICENSE", "file": "qrcodejs.txt" },
+        { "label": "QRCode for JavaScript LICENSE", "file": "qrcode-generator.txt", "source": "https://raw.githubusercontent.com/kazuhikoarase/qrcode-generator/master/LICENSE" }
+      ],
+      "vendored": [
+        { "name": "qrcodejs", "path": "lib/qrcode.js", "license": "MIT", "modified": true, "repository": "https://github.com/davidshimjs/qrcodejs" },
+        { "name": "QRCode for JavaScript", "path": "lib/qrcode.js", "license": "MIT", "modified": true, "repository": "https://github.com/kazuhikoarase/qrcode-generator" }
+      ],
+      "note": "Includes changed code from qrcodejs and QRCode for JavaScript. The word \"QR Code\" is a registered trademark of DENSO WAVE INCORPORATED."
+    },
+    "@babel/runtime@7.29.14": {
+      "source": "https://registry.npmjs.org/@babel/runtime/-/runtime-7.29.14.tgz",
+      "reason": "helpers/regenerator.js holds code from regenerator-runtime under the same MIT terms, with its own copyright line.",
+      "reviewed": "2026-12-26",
+      "license": "MIT",
+      "copyright_add": ["Copyright (c) 2014-present, Facebook, Inc. (regenerator-runtime)"],
+      "vendored": [{ "name": "regenerator-runtime", "path": "helpers/regenerator.js", "license": "MIT", "modified": true, "repository": "https://github.com/babel/babel" }],
+      "note": ""
+    }
+  },
+  "dev_packages": {
+    "temp@0.9.4-runfex.1": {
+      "source": "vendor/temp/README.md",
+      "reason": "A private, changed copy of temp 0.9.4 by Bruce Williams, kept in this repository for build tools only. The original licence is unchanged.",
+      "reviewed": "2026-12-26",
+      "repository": "https://github.com/bruce/node-temp",
+      "modified": true
+    },
+    "electron@45.8.2": {
+      "source": "https://raw.githubusercontent.com/electron/electron/v45.8.2/LICENSE",
+      "reason": "The npm package only downloads Electron. What it downloads is distributed and is listed as Electron, Chromium, Node.js, FFmpeg and the Direct3D compiler.",
+      "reviewed": "2026-12-26"
+    },
+    "app-builder-lib@26.18.0": {
+      "source": "https://raw.githubusercontent.com/electron-userland/electron-builder/electron-builder%4026.18.0/LICENSE",
+      "reason": "The tool stays on the build machine. The installer script made from its templates is distributed and is listed as electron-builder installer scripts.",
+      "reviewed": "2026-12-26"
+    }
+  },
+  "components": [
+    {
+      "id": "runtime:electron", "name": "Electron", "version": "$electron", "kind": "runtime", "license": "MIT",
+      "repository": "https://github.com/electron/electron", "author": "Electron contributors and GitHub Inc.",
+      "texts": [{ "label": "LICENSE", "installed": "node_modules/electron/LICENSE" }],
+      "files": ["Meridian.exe", "electron_wer.dll", "resources.pak"], "license_location": "LICENSE.electron.txt beside the program",
+      "modified": false, "source": "https://raw.githubusercontent.com/electron/electron/v45.8.2/LICENSE",
+      "reason": "Same bytes as LICENSE.electron.txt in 1.34.0. electron-builder renames electron.exe and sets its icon and version details.",
+      "reviewed": "2026-12-26", "note": "The framework that runs RunFex as a desktop app."
+    },
+    {
+      "id": "runtime:chromium", "name": "Chromium", "version": "$chromium", "kind": "runtime", "license": "BSD-3-Clause",
+      "repository": "https://chromium.googlesource.com/chromium/src", "author": "The Chromium Authors", "external": "chromium",
+      "texts": [{ "label": "LICENSE", "file": "chromium.txt" }],
+      "files": ["Meridian.exe", "dxcompiler.dll", "vk_swiftshader.dll", "vulkan-1.dll", "icudtl.dat"], "license_location": "LICENSES.chromium.html beside the program",
+      "modified": false, "source": "https://raw.githubusercontent.com/chromium/chromium/156.0.8078.159/LICENSE",
+      "reason": "Chromium's own licence. LICENSES.chromium.html in 1.34.0 lists 503 included projects, among them the DirectX Shader Compiler, SwiftShader and the Vulkan loader, under several licences.",
+      "reviewed": "2026-12-26", "note": "Includes several hundred other projects under their own licences. The full list ships with the desktop app."
+    },
+    {
+      "id": "runtime:node", "name": "Node.js", "version": "$node", "kind": "runtime", "license": "MIT",
+      "repository": "https://github.com/nodejs/node", "author": "Node.js contributors",
+      "texts": [{ "label": "LICENSE", "file": "nodejs.txt" }], "copyright": ["Copyright Node.js contributors. All rights reserved."],
+      "files": ["Meridian.exe"], "license_location": "LICENSES.chromium.html beside the program",
+      "modified": true, "source": "https://raw.githubusercontent.com/nodejs/node/v24.24.0/LICENSE",
+      "reason": "Built into Electron, which applies its own patches. The LICENSE file also holds the licences of the libraries Node.js includes, such as OpenSSL and SQLite.",
+      "reviewed": "2026-12-26", "note": "Includes other projects under their own licences, all given in the same text."
+    },
+    {
+      "id": "runtime:ffmpeg", "name": "FFmpeg", "version": "$chromium", "kind": "runtime", "license": "LGPL-2.1-or-later",
+      "repository": "https://ffmpeg.org", "author": "FFmpeg contributors",
+      "texts": [{ "label": "LGPL-2.1", "file": "lgpl-2.1.txt" }], "copyright": [], "source_disclosure": true,
+      "files": ["ffmpeg.dll"], "license_location": "LICENSES.chromium.html beside the program",
+      "modified": false, "source": "https://github.com/electron/electron/releases/tag/v45.8.2",
+      "reason": "ffmpeg.dll comes with Electron and is copied unchanged as a separate, replaceable file. LICENSES.chromium.html gives FFmpeg's own statement: LGPL 2.1 or later unless GPL parts are switched on. The version shown is the Chromium version it was built with.",
+      "reviewed": "2026-12-26",
+      "review": { "decision": "accepted", "reason": "Unchanged separate DLL supplied by Electron; the licence text and notice ship with the app.", "open": "Whether a link to Electron's and Chromium's source is enough to meet the LGPL source duty for ffmpeg.dll, and whether its video and audio decoders need patent licences." },
+      "note": "Comes with Electron as ffmpeg.dll, unchanged. The version is that of the Chromium it was built with."
+    },
+    {
+      "id": "runtime:d3dcompiler", "name": "Direct3D HLSL Compiler", "version": "10.0.28000.2270", "kind": "runtime", "license": "LicenseRef-Microsoft-Proprietary",
+      "repository": null, "author": "Microsoft Corporation",
+      "texts": [{ "label": "About this file", "file": "d3dcompiler-note.txt" }], "copyright": ["© Microsoft Corporation. All rights reserved."],
+      "files": ["d3dcompiler_47.dll"], "license_location": null, "modified": false, "unresolved": true,
+      "source": "https://github.com/electron/electron/releases/tag/v45.8.2",
+      "reason": "Supplied by Electron. Name, version and copyright are read from the file's own details, which call it 'Direct3D HLSL Compiler for Redistribution'. LICENSES.chromium.html does not name it.",
+      "reviewed": "2026-12-26",
+      "review": { "decision": "accepted", "reason": "Every Electron app for Windows carries this file as Electron supplies it.", "open": "Which Microsoft terms let Electron and apps built on it pass on d3dcompiler_47.dll, and whether they ask anything of RunFex." },
+      "note": "A Microsoft file that comes with Electron, unchanged. It is not open source."
+    },
+    {
+      "id": "installer:nsis", "name": "NSIS", "version": "$nsis", "kind": "installer", "license": "Zlib",
+      "repository": "https://github.com/NSIS-Dev/nsis", "author": "NSIS contributors",
+      "texts": [{ "label": "COPYING", "file": "nsis.txt" }], "copyright": ["Copyright (C) 1999-2018 Contributors"],
+      "files": ["installer program", "Uninstall Meridian.exe", "System.dll", "nsDialogs.dll", "nsExec.dll", "modern-wizard.bmp"], "license_location": "COPYING in nsis-3.0.4.1.7z",
+      "modified": false, "installed": true, "source": "https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis-3.0.4.1/nsis-3.0.4.1.7z",
+      "reason": "The plug-ins in 1.34.0 have the same SHA-256 as those in this download. The installer and uninstaller use Deflate (zlib), so the bzip2 and LZMA (Common Public License) modules that COPYING also describes are not in use.",
+      "reviewed": "2026-12-26", "note": "Makes the Windows installer and uninstaller. Includes the System, nsDialogs and nsExec plug-ins."
+    },
+    {
+      "id": "installer:electron-builder", "name": "electron-builder installer scripts", "version": "26.18.0", "version_of": "app-builder-lib", "kind": "installer", "license": "MIT",
+      "repository": "https://github.com/electron-userland/electron-builder", "author": "Loopline Systems and contributors",
+      "texts": [{ "label": "LICENSE", "file": "electron-builder.txt" }],
+      "files": ["installer program", "Uninstall Meridian.exe"], "license_location": "LICENSE in the electron-builder repository",
+      "modified": false, "installed": true, "source": "https://raw.githubusercontent.com/electron-userland/electron-builder/electron-builder%4026.18.0/LICENSE",
+      "reason": "The installer is compiled from the NSIS templates in app-builder-lib. The npm package has no licence file.",
+      "reviewed": "2026-12-26", "note": "The script the Windows installer is made from."
+    },
+    {
+      "id": "installer:stdutils", "name": "StdUtils plug-in for NSIS", "version": "1.14", "kind": "installer", "license": "LGPL-2.1-or-later",
+      "repository": "https://github.com/lordmulder/stdutils", "author": "LoRd_MuldeR",
+      "texts": [{ "label": "LGPL.txt", "file": "lgpl-2.1.txt" }, { "label": "LGPL_CLARIFICATION.txt", "file": "stdutils-clarification.txt" }],
+      "copyright": ["Copyright (C) 2004-2018 LoRd_MuldeR"], "source_disclosure": true,
+      "files": ["StdUtils.dll", "Uninstall Meridian.exe"], "license_location": "LGPL.txt in StdUtils.2018-10-27.zip",
+      "sha256": "b72e9013a6204e9f01076dc38dabbf30870d44dfc66962adbf73619d4331601e",
+      "modified": false, "installed": true, "source": "https://github.com/lordmulder/stdutils/releases/download/1.14/StdUtils.2018-10-27.zip",
+      "reason": "The DLL in 1.34.0 has the same SHA-256 as Plugins/Unicode/StdUtils.dll in the author's 1.14 release. That release holds the matching source as Contrib/StdUtils/StdUtils.2018-10-27.Sources.tar. A copy stays installed inside the uninstaller.",
+      "reviewed": "2026-12-26",
+      "review": { "decision": "accepted", "reason": "Unchanged DLL used only through the NSIS plug-in interface, which the author says does not make the installer a derivative.", "open": "Whether linking to the author's source download meets LGPL sections 4 and 6, or the source should sit beside each RunFex release." },
+      "note": "Used by the installer and uninstaller, unchanged. Source code: https://github.com/lordmulder/stdutils/releases/tag/1.14"
+    },
+    {
+      "id": "installer:nsis7z", "name": "Nsis7z plug-in for NSIS", "version": "19.00", "kind": "installer", "license": "LGPL-2.1-or-later AND BSD-3-Clause",
+      "repository": "https://nsis.sourceforge.io/Nsis7z_plug-in", "author": "Igor Pavlov, Nik Medved, Marek Mizanin, Stuart Welch",
+      "texts": [{ "label": "7-Zip 19.00 License.txt", "file": "7zip-19.00.txt" }, { "label": "LGPL-2.1", "file": "lgpl-2.1.txt" }],
+      "copyright": ["Copyright (c) 1999-2016 Igor Pavlov, Nik Medved, Marek Mizanin, Stuart Welch"], "source_disclosure": true,
+      "files": ["nsis7z.dll"], "license_location": "7-Zip 19.00 DOC/License.txt",
+      "sha256": "b393f05e8ff919ef071181050e1873c9a776e1a0ae8329aefff7007d0cadf592",
+      "modified": false, "installed": false, "source": "https://raw.githubusercontent.com/kornelski/7z/19.00/DOC/License.txt",
+      "reason": "The plug-in's page says it follows the 7-Zip source code licence. The text is from two mirrors of 7-Zip 19.00 that agree byte for byte; 7-zip.org could not be reached. Copyright and version are from the DLL's own details. Used only while installing; the uninstaller does not hold it.",
+      "reviewed": "2026-12-26",
+      "review": { "decision": "accepted", "reason": "Unchanged DLL used only through the NSIS plug-in interface.", "open": "The source was found on 28 December 2026 in the author's 19.00 download, built inside 7-Zip 19.00's (licenses/release-sources.json). Whether a link to it is enough, or it must sit beside each release, is for a person to decide." },
+      "note": "Unpacks the app while installing, unchanged. Based on 7-Zip."
+    },
+    {
+      "id": "installer:uac", "name": "UAC plug-in for NSIS", "version": "0.2.4c", "kind": "installer", "license": "Zlib",
+      "repository": "https://nsis.sourceforge.io/UAC_plug-in", "author": "Anders (NSIS wiki name)",
+      "texts": [{ "label": "License note", "file": "uac-note.txt" }], "copyright": [],
+      "files": ["UAC.dll", "Uninstall Meridian.exe"], "license_location": "stated on the plug-in's page",
+      "sha256": "2f7f8fc05dc4fd0d5cda501b47e4433357e887bbfed7292c028d99c73b52dc08",
+      "modified": false, "installed": true, "source": "https://nsis.sourceforge.io/UAC_plug-in",
+      "reason": "The page lists the licence as zlib. The version is taken from the page and the 0x00020400 header value in electron-builder's UAC.nsh; the DLL itself carries no version or copyright details.",
+      "reviewed": "2026-12-26", "note": "Used by the installer and uninstaller, unchanged."
+    },
+    {
+      "id": "installer:winshell", "name": "WinShell plug-in for NSIS", "version": "20121005", "kind": "installer", "license": "LicenseRef-WinShell-Freeware",
+      "repository": "https://nsis.sourceforge.io/WinShell_plug-in", "author": "Anders (NSIS wiki name)",
+      "texts": [{ "label": "About this file", "file": "winshell-note.txt" }], "copyright": [], "unresolved": true,
+      "files": ["WinShell.dll", "Uninstall Meridian.exe"], "license_location": null,
+      "sha256": "9be85b986ea66a6997dde658abe82b3147ed2a1a3dcb784bb5176f41d22815a6",
+      "modified": false, "installed": true, "source": "https://nsis.sourceforge.io/WinShell_plug-in",
+      "reason": "The page says only 'Freeware'. The wiki's own content is under zlib/libpng 'unless otherwise noted', and here something else is noted. The version is taken from the page, not from the DLL.",
+      "reviewed": "2026-12-26",
+      "review": { "decision": "accepted", "reason": "electron-builder adds this file to every NSIS installer it makes, and the author publishes it for use in installers.", "open": "Whether 'Freeware' with no text gives permission to pass the file on inside an installer." },
+      "note": "Used by the installer and uninstaller, unchanged. Its author calls it freeware and gives no licence text."
+    },
+    {
+      "id": "installer:elevate", "name": "Elevate", "version": "1.0.0.2894", "kind": "installer", "license": "MIT",
+      "repository": "https://github.com/jpassing/elevate", "author": "Johannes Passing",
+      "texts": [{ "label": "License note", "file": "elevate-note.txt" }], "copyright": ["Copyright (C) 2007"],
+      "files": ["resources/elevate.exe"], "license_location": "stated on the author's page",
+      "sha256": "9b1fbf0c11c520ae714af8aa9af12cfd48503eedecd7398d8992ee94d1b4dc37",
+      "modified": false, "installed": true, "source": "https://jpassing.com/2007/12/08/launch-elevated-processes-from-the-command-line",
+      "reason": "The author's page puts the source code under the MIT License. No licence file was found in the repository or the download. The file's copyright line names nobody; its company field reads Johannes Passing.",
+      "reviewed": "2026-12-26",
+      "note": "elevate.exe, added by the installer, unchanged."
+    },
+    {
+      "id": "runtime:base32", "name": "base32-encode and base32-decode", "version": "2.0.0", "kind": "runtime", "license": "MIT",
+      "repository": "https://github.com/LinusU/base32-encode", "author": "Linus Unnebäck",
+      "texts": [{ "label": "LICENSE", "file": "base32.txt" }],
+      "files": ["server/totp.js"], "license_location": "texts/base32.txt",
+      "modified": true, "source": "https://registry.npmjs.org/base32-encode/2.0.0",
+      "reason": "Two short functions in server/totp.js closely match these packages. The history doesn't show whether they were copied, so the notice is given as a precaution (docs/provenance.md).",
+      "reviewed": "2026-12-26", "note": "RunFex's own code for two-step verification has two short functions that closely match these packages. The notice is given as a precaution."
+    }
+  ]
+}

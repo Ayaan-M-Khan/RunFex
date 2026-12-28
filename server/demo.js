@@ -1,60 +1,73 @@
 import { adapters } from './adapters/index.js';
 import { DEFAULT_SETTINGS } from './db.js';
-import { lastNDays, startOfUtcMonth, utcDay } from './util.js';
+import { CATEGORIES } from './router.js';
+import { performanceOf } from './stats.js';
+import { attentionLines } from './attention.js';
+import { ASKED, SENT, demoSource } from './demo-period.js';
+import { addDays, lastNDays, startOfUtcMonth, utcDay } from './util.js';
 import { nextRun } from './automations.js';
+import { comingUp } from './coming-up.js';
 import { updateView } from './updates.js';
 import { projectRatings } from './projects.js';
 
 /** Sample statistics in the same shape as buildStats(), for demo mode. */
 export function demoStats(now = new Date()) {
   const days = lastNDays(30, now);
+  const month = `${utcDay(now).slice(0, 7)}-01`;
   const ago = (min) => new Date(now.getTime() - min * 60_000).toISOString();
-  const daily = days.map((day, i) => ({ day, tokens: Math.round((4 + 2.4 * Math.sin(i / 2.2) + (i % 4)) * 1_100_000), requests: 60 + ((i * 17) % 45) }));
-  const busiest = daily.reduce((a, b) => (b.tokens > a.tokens ? b : a));
+  // The same made-up runs and usage as "Over time" (demo-period.js), counted the way the real page counts them.
+  const source = demoSource(now);
+  const end = utcDay(addDays(now, 1));
+  const label = (id) => (id === 'team' ? 'AI team' : adapters[id].engine.label);
+  const tokensOf = (rows) => rows.reduce((a, r) => a + (r.input_tokens ?? 0), 0);
+  const daily = days.map((day) => {
+    const rows = source.usage(day, day);
+    return { day, tokens: tokensOf(rows), requests: rows.reduce((a, r) => a + (r.requests ?? 0), 0) };
+  });
+  const most = (list) => list.reduce((a, b) => (b.tokens > a.tokens ? b : a));
+  const week = (seven, before) => {
+    const work = source.work(seven[0], before);
+    const rated = source.ratings(seven[0], before);
+    const auto = new Set(source.automationRuns().map((r) => r.t));
+    const by = [...new Set(work.map((t) => t.runner))].map((engine) => ({ engine, label: label(engine), completed: work.filter((t) => t.runner === engine && t.status === 'completed').length, failed: work.filter((t) => t.runner === engine && t.status === 'failed').length }))
+      .sort((x, y) => y.completed + y.failed - (x.completed + x.failed));
+    return {
+      from: seven[0], to: seven.at(-1), completed: work.filter((t) => t.status === 'completed').length, failed: work.filter((t) => t.status === 'failed').length,
+      sessions: source.sessions(seven[0]).filter((x) => x.updated_at.slice(0, 10) < before).length, automation_runs: work.filter((t) => auto.has(t.id)).length,
+      good: rated.reduce((a, r) => a + r.up, 0), poor: rated.reduce((a, r) => a + r.down, 0), top_reason: null,
+      tokens: tokensOf(source.usage(seven[0], seven.at(-1))), cost_usd: source.usage(seven[0], seven.at(-1)).reduce((a, r) => a + (r.cost_usd ?? 0), 0),
+      busiest_day: most(daily.filter((d) => seven.includes(d.day))), by_ai: by,
+    };
+  };
+  const { by_ai: _by, ...previous } = week(days.slice(16, 23), days[23]);
+  const { ais: performance, teams } = performanceOf(source.work(days[0], end), source.ratings(days[0], end));
+  const thisMonth = source.work(month, end);
+  const used = source.usage(month, days.at(-1));
+  const total = tokensOf(used);
+  const share = source.tools().map((t) => ({ id: t.id, name: t.name, adapter: t.adapter, vendor: adapters[t.adapter].vendor, tokens: tokensOf(used.filter((r) => r.integration_id === t.id)) }))
+    .filter((t) => t.tokens).map((t) => ({ ...t, share: (100 * t.tokens) / total })).sort((a, b) => b.tokens - a.tokens);
+  const done = (day) => source.work(day, utcDay(addDays(new Date(`${day}T00:00:00Z`), 1)));
   return {
     demo: true,
     generated_at: now.toISOString(),
-    // Sample week: made-up figures, shaped like review.js.
-    week: {
-      from: days[23], to: days[29], completed: 23, failed: 2, sessions: 14, automation_runs: 6, good: 9, poor: 2,
-      top_reason: { reason: 'incomplete', label: 'Incomplete', n: 2 }, tokens: daily.slice(23).reduce((a, d) => a + d.tokens, 0), cost_usd: 18.42,
-      busiest_day: daily.slice(23).reduce((a, b) => (b.tokens > a.tokens ? b : a)),
-      by_ai: [{ engine: 'claude-code', label: 'Claude Code', completed: 11, failed: 1 }, { engine: 'codex', label: 'Codex', completed: 8, failed: 1 }, { engine: 'team', label: 'AI team', completed: 4, failed: 0 }],
-      previous: { from: days[16], to: days[22], completed: 17, failed: 3, sessions: 11, automation_runs: 6, good: 5, poor: 3, top_reason: null, tokens: daily.slice(16, 23).reduce((a, d) => a + d.tokens, 0), cost_usd: 15.9, busiest_day: null },
-    },
-    // Sample activity: made-up counts, quieter at weekends.
-    activity: lastNDays(84, now).map((day, i) => { const wk = [0, 6].includes(new Date(day + 'T12:00:00Z').getUTCDay()); return { day, completed: wk ? i % 3 === 0 ? 1 : 0 : 1 + ((i * 7) % 5), failed: !wk && i % 9 === 4 ? 1 : 0 }; }),
+    week: { ...week(days.slice(23), end), previous },
+    activity: lastNDays(84, now).map((day) => ({ day, completed: done(day).filter((t) => t.status === 'completed').length, failed: done(day).filter((t) => t.status === 'failed').length })),
     // Sample tags: made-up counts.
     tags: [{ tag: 'website', tasks: 4, completed: 3, failed: 0, last_at: ago(60) }, { tag: 'release', tasks: 3, completed: 2, failed: 1, last_at: ago(60) }, { tag: 'billing', tasks: 2, completed: 1, failed: 0, last_at: ago(9) }],
-    totals: { tokens_mtd: 167_500_000, requests_mtd: 40_016, runs_mtd: 46, success_pct: 91.3, team_runs: 9, team_median_ms: 11 * 60_000, busiest_day: busiest },
-    share: [
-      { id: 7, name: 'Claude Code', adapter: 'claude-code', vendor: 'Anthropic', tokens: 96_200_000, share: 57.4 },
-      { id: 8, name: 'Codex', adapter: 'codex', vendor: 'OpenAI', tokens: 31_400_000, share: 18.7 },
-      { id: 1, name: 'Claude API', adapter: 'anthropic', vendor: 'Anthropic', tokens: 22_100_000, share: 13.2 },
-      { id: 2, name: 'OpenAI API', adapter: 'openai', vendor: 'OpenAI', tokens: 12_600_000, share: 7.5 },
-      { id: 3, name: 'Nightly research agent', adapter: 'custom-agent', vendor: 'Your own', tokens: 5_200_000, share: 3.1 },
-    ],
-    cache: [
-      { id: 7, name: 'Claude Code', adapter: 'claude-code', vendor: 'Anthropic', cache_pct: 96.8, cache_read: 88_900_000 },
-      { id: 8, name: 'Codex', adapter: 'codex', vendor: 'OpenAI', cache_pct: 61.2, cache_read: 17_300_000 },
-      { id: 1, name: 'Claude API', adapter: 'anthropic', vendor: 'Anthropic', cache_pct: 42.5, cache_read: 8_100_000 },
-    ],
+    totals: {
+      tokens_mtd: total, requests_mtd: used.reduce((a, r) => a + (r.requests ?? 0), 0), runs_mtd: thisMonth.length,
+      success_pct: thisMonth.length ? (100 * thisMonth.filter((t) => t.status === 'completed').length) / thisMonth.length : null, team_runs: teams.runs, team_median_ms: teams.median_ms, busiest_day: most(daily),
+    },
+    share,
+    // Sample cache reuse: a made-up part of each tool's tokens.
+    cache: [[7, 96.8, 0.92], [8, 61.2, 0.55], [1, 42.5, 0.37]].map(([id, cache_pct, part]) => ({ tool: share.find((t) => t.id === id), cache_pct, part })).filter((c) => c.tool)
+      .map(({ tool: { id, name, adapter, vendor, tokens }, cache_pct, part }) => ({ id, name, adapter, vendor, cache_pct, cache_read: Math.round(tokens * part) })),
     daily,
-    performance: [
-      { id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', runs: 24, ok: 23, failed: 1, reviews: 2, approved: 2, reviewed: 9, passed: 7, success_pct: 95.8, median_ms: 4.2 * 60_000, passed_review_pct: 77.8, rated_good: 6, rated_poor: 1 },
-      { id: 'codex', label: 'Codex', vendor: 'OpenAI', runs: 19, ok: 18, failed: 1, reviews: 9, approved: 7, reviewed: 0, passed: 0, success_pct: 94.7, median_ms: 2.1 * 60_000, passed_review_pct: null, rated_good: 3, rated_poor: 1 },
-      { id: 'copilot-cli', label: 'GitHub Copilot', vendor: 'GitHub', runs: 8, ok: 8, failed: 0, reviews: 0, approved: 0, reviewed: 0, passed: 0, success_pct: 100, median_ms: 40_000, passed_review_pct: null, rated_good: 2, rated_poor: 0 },
-      { id: 'gemini-cli', label: 'Gemini CLI', vendor: 'Google', runs: 3, ok: 0, failed: 3, reviews: 0, approved: 0, reviewed: 0, passed: 0, success_pct: 0, median_ms: null, passed_review_pct: null, rated_good: 0, rated_poor: 0 },
-    ],
+    performance,
     asks: {
-      total: 58,
-      by_category: [
-        { category: 'code', label: 'Coding', count: 21 }, { category: 'writing', label: 'Writing', count: 13 }, { category: 'planning', label: 'Planning', count: 9 },
-        { category: 'debug', label: 'Debugging', count: 7 }, { category: 'quick', label: 'Quick question', count: 5 }, { category: 'research', label: 'Research', count: 3 },
-      ],
-      by_engine: [
-        { id: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', count: 31 }, { id: 'codex', label: 'Codex', vendor: 'OpenAI', count: 17 }, { id: 'copilot-cli', label: 'GitHub Copilot', vendor: 'GitHub', count: 10 },
-      ],
+      total: ASKED.reduce((a, [, n]) => a + n, 0),
+      by_category: ASKED.map(([category, count]) => ({ category, label: CATEGORIES[category], count })),
+      by_engine: ['claude-code', 'codex', 'copilot-cli'].map((id) => ({ id, label: label(id), vendor: adapters[id].vendor, count: Object.values(SENT).reduce((a, by) => a + (by[id] ?? 0), 0) })),
     },
     recent_routes: [
       { at: ago(12), kind: 'chat', category: 'Debugging', engine: 'claude-code', engine_label: 'Claude Code', why: 'Debugging: Claude Code is one of the strongest for debugging.', preview: 'Why does the invoice export crash on empty rows?' },
@@ -101,6 +114,9 @@ export function demoStats(now = new Date()) {
  * Sample projects for the demo, in the shape listProjects() returns (server/projects.js): the demo's sessions and its
  * AI team task, grouped by the folder they worked in. Resume commands are examples; the demo can't resume anything.
  */
+// Sample standing instructions, shown in Settings, on the website project and on the task that ran there.
+const DEMO_STANDING = { general: 'Answer in British English. Keep explanations short.', project: 'Plain JavaScript, no frameworks. Never edit files in dist/.' };
+
 export function demoProjects(now = new Date()) {
   const ago = (min) => new Date(now.getTime() - min * 60_000).toISOString();
   const APP = {
@@ -110,7 +126,7 @@ export function demoProjects(now = new Date()) {
     team: { id: 'team', name: 'AI team', vendor: 'RunFex' },
   };
   const item = (task_id, kind, app, name, status, from, to, tokens, model, resume) => ({
-    task_id, kind, app, name, status, started_at: ago(from), last_at: ago(to), tokens, model,
+    task_id, kind, app, name, status, outcome: null, started_at: ago(from), last_at: ago(to), tokens, model,
     resume: resume ? { command: resume } : null, resume_why: null, rated: null, rate: null,
   });
   const project = (name, folder, list) => {
@@ -129,7 +145,8 @@ export function demoProjects(now = new Date()) {
       tokens: tokens.length ? tokens.reduce((x, y) => x + y, 0) : null, running: items.some((i) => i.status === 'running'), ratings: projectRatings(items),
       last_at: items[0].last_at, first_at: items.map((i) => i.started_at).sort()[0],
       apps: [...apps.values()].sort((x, y) => y.sessions - x.sessions || y.last_at.localeCompare(x.last_at)),
-      items, more: 0, open_task_id: items[0].task_id,
+      items, more: 0, open_task_id: items[0].task_id, can_work: false, engines: null, profile: name === 'website' ? { folder, own: true, engine: 'claude-code', way: 'review' } : null, check: name === 'website' ? 'npm test' : null,
+      standing: name === 'website' ? { folder, text: DEMO_STANDING.project, own: true } : null,
     };
   };
   return {
@@ -243,11 +260,11 @@ export function demoState(now = new Date()) {
   ];
 
   const T = (id, tool, name, status, extra = {}) => ({
-    id, integration_id: tool, tool_name: tools.find((t) => t.id === tool).name, external_id: `demo-${id}`, name, status,
+    id, integration_id: tool, tool_name: tools.find((t) => t.id === tool).name, external_id: `demo-${id}`, name, status, outcome: null, stopping: false,
     description: null, progress: null, step: null, started_at: null, eta: null,
     eta_at: null, eta_source: null, stalled: false, overdue: false, longer_than_usual: false, typical_ms: null,
     scheduled_for: null, finished_at: null, error: null, has_result: false, pinned: false, note: null, tags: [], remind_at: null,
-    updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, controls: [],
+    updated_at: ago(5), kind: 'task', runner: null, runner_label: null, team: null, follows: null, folder: null, access: null, handoff: null, route_why: null, changes: null, standing: null, isolation: null, review: null, controls: [],
     resume: null, resume_why: null, resume_from: null, ...extra,
   });
   const stage = (key, label, role, engine, engine_label, status, extra = {}) => ({ key, label, role, engine, engine_label, status, started_at: null, finished_at: null, verdict: undefined, note: undefined, error: undefined, ...extra });
@@ -269,6 +286,13 @@ export function demoState(now = new Date()) {
       kind: 'team', runner: 'team', runner_label: 'AI team', controls: ['retry', 'follow_up', 'delete'], progress: 100, started_at: ago(96), finished_at: ago(81), updated_at: ago(81), has_result: true, rated: { up: 2, down: 0 }, to_rate: false,
       description: 'Add a dark mode toggle to the header that remembers the choice and follows the system setting by default.',
       folder: 'C:\\Users\\alex\\projects\\website', changes: { files: 3, added: 30, removed: 1 },
+      standing: 'both', demo_standing: { general: DEMO_STANDING.general, project: { folder: 'C:\\Users\\alex\\projects\\website', text: DEMO_STANDING.project } },
+      demo_summary: {
+        goal: 'Add a dark mode toggle to the header that remembers the choice and follows the system setting by default.',
+        steps: { done: ['Plan', 'Build', 'Review'], not_reached: [] }, rounds: { used: 0, max: 1 }, folder: true, check: null, open: [], open_more: 0, decide: [],
+        files: { count: 3, more: 0, partial: false, list: [{ path: 'README.md', change: 'changed', state: null }, { path: 'src/components/ThemeToggle.js', change: 'added', state: null }, { path: 'src/styles/theme.css', change: 'changed', state: null }] },
+        usage: { runs: 3, reported: 3, tokens: 48_200 },
+      },
       // The demo can't read a folder, so the task panel shows these instead of loading the task's changes.
       demo_changes: {
         folder: 'C:\\Users\\alex\\projects\\website', files: 3, added: 30, removed: 1, more: 0, partial: false, from: ago(96), to: ago(81),
@@ -330,7 +354,7 @@ export function demoState(now = new Date()) {
     { id: 3, kind: 'task_failed', severity: 'err', title: 'Task failed: Scrape partner directory', body: 'Nightly research agent: Target site returned HTTP 429 after 40 pages.', read: 0, created_at: ago(88) },
     { id: 4, kind: 'limit_reached', severity: 'err', title: 'Cursor reached its monthly budget', body: '$20.00 spent of the $20.00 budget you set.', read: 1, created_at: ago(60 * 26) },
     { id: 5, kind: 'scheduled', severity: 'info', title: 'Starting soon: Draft monthly usage report', body: 'Nightly research agent is scheduled to run it within the hour.', read: 1, created_at: ago(10) },
-  ];
+  ].map((n) => ({ ...n, group: null, retry: null, link: { 1: { type: 'tool', id: 2 }, 2: { type: 'tool', id: 6 }, 3: { type: 'tasks', filter: 'failed' }, 4: { type: 'tool', id: 4 }, 5: { type: 'tasks', filter: 'upcoming' } }[n.id] }));
 
   const feed = [
     { id: 9, kind: 'task_running', message: 'Nightly research agent started “Weekly competitor digest”', created_at: ago(18), tool_name: 'Nightly research agent' },
@@ -343,15 +367,22 @@ export function demoState(now = new Date()) {
 
   const enabled = tools;
   const sum = (k) => enabled.reduce((a, t) => (t[k] == null ? a : a + t[k]), 0);
+  const stats = {
+    connected: tools.length, active: tools.filter((t) => t.active).length, needs_attention: tools.filter((t) => ['error', 'signin', 'missing'].includes(t.status)).length,
+    running: 5, queued: 1, scheduled: 2, completed_today: 2, failed_today: 1, sessions_running: 1, to_rate: 0, to_rate_recent: 0, not_good: 0,
+    cost_today: sum('cost_today'), cost_mtd: sum('cost_mtd'), tokens_today: sum('tokens_today'), tokens_mtd: sum('tokens_mtd'),
+    requests_mtd: sum('requests_mtd'), tools_reporting_cost: 4, ceiling_usd: 300,
+  };
+  const budgets = [
+    { id: 1, scope: 'project', folder: 'C:\\Users\\alex\\projects\\website', automation_id: null, integration_id: null, period: 'month', measure: 'runs', amount: 40, action: 'ask', covers: 'website', limit_text: '40 runs a month', used_text: '31 runs', used: 31, quality: 'exact', why: null, pct: 77.5, reached: false },
+    { id: 2, scope: 'overall', folder: null, automation_id: null, integration_id: null, period: 'day', measure: 'usd', amount: 20, action: 'tell', covers: 'All tools', limit_text: '$20.00 a day', used_text: '$7.40', used: 7.4, quality: 'partial', why: 'Only tools that report cost. Subscriptions aren’t in it.', pct: 37, reached: false },
+  ].map((b) => ({ ...b, created_at: ago(20 * 1440), resets_at: null }));
+  const update = { ...updateView(), notes: null, can_install: false, installing: false, progress: null, result: null };
+  const backup = { every: 'day', last_at: ago(60 * 9), last_error: null };
   return {
     demo: true,
     generated_at: now.toISOString(),
-    stats: {
-      connected: tools.length, active: tools.filter((t) => t.active).length, needs_attention: 1,
-      running: 5, queued: 1, scheduled: 2, completed_today: 2, failed_today: 1, sessions_running: 1,
-      cost_today: sum('cost_today'), cost_mtd: sum('cost_mtd'), tokens_today: sum('tokens_today'), tokens_mtd: sum('tokens_mtd'),
-      requests_mtd: sum('requests_mtd'), tools_reporting_cost: 4, ceiling_usd: 300,
-    },
+    stats,
     tools,
     usage: {
       days,
@@ -367,6 +398,7 @@ export function demoState(now = new Date()) {
       .sort((a, b) => (a.scheduled_for ?? '9999').localeCompare(b.scheduled_for ?? '9999')),
     feed,
     notifications,
+    alerts: { total: notifications.length, unread: notifications.filter((n) => !n.read).length, problems: notifications.filter((n) => n.severity !== 'info').length, snoozed: 0, history: notifications.length },
     unread: notifications.filter((n) => !n.read).length,
     snoozed: 0,
     summary: {
@@ -375,27 +407,37 @@ export function demoState(now = new Date()) {
       text: 'Three tasks are running: the competitor digest is about two-thirds done and should finish in under ten minutes. Two tasks finished today and the partner directory scrape failed after the site rate-limited it. The OpenAI API is at 82% of its monthly budget, and the side-project Claude key was rejected, so that account is not syncing. Today’s Claude spending is not reported yet, which is normal for a few hours.',
     },
     settings: { ...DEFAULT_SETTINGS, monthly_ceiling_usd: 300, summary_key_set: false, summary_key_hint: null },
+    standing: { general: DEMO_STANDING.general, projects: [{ folder: 'C:\\Users\\alex\\projects\\website', text: DEMO_STANDING.project }], max: 2000 },
     desktop_app: Boolean(globalThis.accDesktop),
     shortcut: null,
     automations_paused: false,
+    reviews: [],
+    attention: attentionLines({ unfinished: tasks.filter((t) => t.status === 'failed' && t.finished_at > ago(3 * 1440)), tools: tools.map((t) => ({ enabled: true, ...t })), budgets, stats, backup, update }),
+    recent: tasks.filter((t) => t.finished_at && t.kind !== 'session').sort((a, b) => b.finished_at.localeCompare(a.finished_at)).slice(0, 5),
+    backup,
+    budgets,
     recent_folders: ['C:\\Users\\alex\\projects\\website', 'C:\\Users\\alex\\projects\\billing-service'],
-    update: { ...updateView(), notes: null, can_install: false },
+    update,
     task_kinds: { code: 'Coding', debug: 'Debugging', writing: 'Writing', research: 'Research', analysis: 'Analysis', planning: 'Planning', quick: 'Quick question', general: 'General' },
     automations: [
       { id: 1, name: 'Weekly AI usage report', prompt: 'Summarize last week’s AI usage by tool, flag anything near a limit, and suggest where to cut back.', mode: 'task', mode_label: 'Assistant task', schedule: { every: 'week', at: '09:00', day: 1 }, schedule_text: 'Every Monday at 09:00', enabled: true, next_run_at: nextRun({ every: 'week', at: '09:00', day: 1 }, now).toISOString(), last_run_at: ago(60 * 24 * 6.9), last_error: null, last_task: { id: 7, status: 'completed', finished_at: ago(60 * 24 * 6.9) }, created_at: ago(60 * 24 * 30), run_ratings: { good: 3, poor: 1, to_rate: 0 } },
       { id: 2, name: 'Morning AI news', prompt: 'What changed in AI tools and models in the last day that matters for a developer? Keep it to five bullets.', mode: 'compare', mode_label: 'Ask all', schedule: { every: 'weekday', at: '08:30' }, schedule_text: 'Every weekday at 08:30', enabled: true, next_run_at: nextRun({ every: 'weekday', at: '08:30' }, now).toISOString(), last_run_at: ago(60 * 10), last_error: null, last_task: null, created_at: ago(60 * 24 * 12) },
-      { id: 4, name: 'Release checklist', prompt: 'Go through the release checklist for the website: changelog, version number, broken links and the build. List anything that isn’t ready.', mode: 'task', mode_label: 'Assistant task', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'manual' }, schedule_text: 'When you run it', manual: true, done: false, enabled: true, next_run_at: null, last_run_at: ago(60 * 24 * 2), last_error: null, last_task: null, created_at: ago(60 * 24 * 20) },
+      { id: 4, name: 'Release checklist', prompt: 'Go through the release checklist for version {{version}} of the website: changelog, version number, broken links and the build. List anything that isn’t ready.', mode: 'task', mode_label: 'Assistant task', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'manual' }, schedule_text: 'When you run it', manual: true, blanks: [{ name: 'version', last: '2.4.0' }], done: false, enabled: true, next_run_at: null, last_run_at: ago(60 * 24 * 2), last_error: null, last_task: null, created_at: ago(60 * 24 * 20) },
       { id: 3, name: 'Tidy the project README', prompt: 'Review the README for accuracy and fix anything out of date.', mode: 'team', mode_label: 'AI team', folder: 'C:\\Users\\alex\\projects\\website', schedule: { every: 'week', at: '17:00', day: 5 }, schedule_text: 'Every Friday at 17:00', enabled: false, next_run_at: null, last_run_at: null, last_error: null, last_task: null, created_at: ago(60 * 24 * 3) },
     ].map((a) => ({ run_ratings: { good: 0, poor: 0, to_rate: 0 }, run_record: a.last_task ? { completed: 9, of: 10, typical_ms: 6 * 60_000 } : null, run_ids: a.last_task ? [a.last_task.id] : [], skipped: false, then: a.id === 4 ? { id: 3, name: 'Tidy the project README' } : null, ...a })),
+    coming_up: comingUp([
+      { id: 1, name: 'Weekly AI usage report', mode: 'task', schedule: { every: 'week', at: '09:00', day: 1 } },
+      { id: 2, name: 'Morning AI news', mode: 'compare', schedule: { every: 'weekday', at: '08:30' } },
+    ].map((a) => ({ ...a, enabled: true, next_run_at: nextRun(a.schedule, now).toISOString() })), { now }),
     engines: [
-      { id: 'claude-code', label: 'Claude Code', via: 'your Claude account', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
+      { id: 'claude-code', label: 'Claude Code', via: 'your own Claude Code sign-in', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
       { id: 'claude-api', label: 'Claude API', via: 'your Claude API key', vendor: 'Anthropic', kind: 'api', integration_id: null, ready: false, reason: 'Add a Claude API key in Settings.' },
-      { id: 'codex', label: 'Codex', via: 'your ChatGPT account', vendor: 'OpenAI', kind: 'cli', integration_id: 8, ready: true, reason: null },
+      { id: 'codex', label: 'Codex', via: 'your own Codex sign-in', vendor: 'OpenAI', kind: 'cli', integration_id: 8, ready: true, reason: null },
       { id: 'gemini-cli', label: 'Gemini CLI', via: 'your Google account', vendor: 'Google', kind: 'cli', integration_id: null, ready: false, reason: 'Connect Gemini CLI first.' },
       { id: 'copilot-cli', label: 'GitHub Copilot', via: 'your GitHub account', vendor: 'GitHub', kind: 'cli', integration_id: 5, ready: true, reason: null },
       { id: 'cursor-cli', label: 'Cursor', via: 'your Cursor account', vendor: 'Anysphere', kind: 'cli', integration_id: 4, ready: false, reason: 'Cursor isn’t signed in.' },
     ],
-    engine: { id: 'claude-code', label: 'Claude Code', via: 'your Claude account', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
+    engine: { id: 'claude-code', label: 'Claude Code', via: 'your own Claude Code sign-in', vendor: 'Anthropic', kind: 'cli', integration_id: 7, ready: true, reason: null },
     engine_choice: 'auto',
     team: {
       lineup: {
@@ -405,6 +447,8 @@ export function demoState(now = new Date()) {
         debugger: { id: 'codex', label: 'Codex', vendor: 'OpenAI', chosen: false },
       },
       roles: { planner: { title: 'Planner', does: 'Plans the work' }, builder: { title: 'Builder', does: 'Does the work and applies fixes' }, reviewer: { title: 'Reviewer', does: 'Checks the work' }, debugger: { title: 'Debugger', does: 'Finds the cause of problems' } },
+      extras: { tester: { title: 'Test engineer', does: 'Writes tests for the work' }, writer: { title: 'Documentation writer', does: 'Updates the documentation' } },
+      max_rounds: 3,
     },
   };
 }

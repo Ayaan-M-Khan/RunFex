@@ -1,0 +1,24 @@
+/* RunFex feature styles: What changed (features/changes.js). Uses the tokens in design/foundation.css. */
+
+.chg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.chg-bar .chg-q { flex: 1 1 150px; width: auto; min-width: 0; }
+.chg-bar-end { display: flex; gap: 4px; margin-left: auto; }
+.chg-bar .btn svg, .chg-tools .btn svg { width: 14px; height: 14px; }
+.chg-list > li[hidden] { display: none; }
+.chg-n { display: flex; align-items: baseline; gap: 8px; }
+.chg-state { color: var(--text-2); }
+.chg-tools > .btn:first-child { margin-left: auto; }
+.chg-tools > .grow ~ .btn { margin-left: 0; }
+.changes .callout { display: flex; gap: 8px; margin-bottom: 10px; }
+.changes .callout > svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 1px; }
+.changes .pb-report { display: block; }
+.pb-preview { margin-bottom: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 13px; }
+.pb-preview:focus { outline: none; }
+.pb-preview > p { margin: 0 0 8px; }
+.pb-group { margin: 8px 0; }
+.pb-group > summary { cursor: pointer; }
+.pb-group ul, .pb-report ul { margin: 4px 0 0; padding-left: 18px; }
+.pb-group ul { max-height: 220px; overflow-y: auto; }
+.pb-group li, .pb-report li { margin: 2px 0; color: var(--text-2); overflow-wrap: anywhere; }
+.pb-group code, .pb-report code { font: 12px/1.5 var(--mono); background: none; padding: 0; }
+.pb-preview .form-actions { margin-top: 12px; }

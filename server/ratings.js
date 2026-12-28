@@ -24,9 +24,11 @@ export const PARTS = {
   builder: { label: 'work' },
   reviewer: { label: 'review', kind: 'review' },
   debugger: { label: 'diagnosis', kind: 'debug' },
+  tester: { label: 'tests' },
+  writer: { label: 'documentation', kind: 'writing' },
   reply: { label: 'reply' },
 };
-const ROLE_PARTS = ['planner', 'builder', 'reviewer', 'debugger'];
+const ROLE_PARTS = ['planner', 'builder', 'reviewer', 'debugger', 'tester', 'writer'];
 
 /** Why something was Not good. Optional, and one at most. */
 export const REASONS = {
@@ -47,7 +49,7 @@ const parse = (s) => {
 
 /**
  * The parts of a task you can rate, and the AI that did each: [{ part, engine }]. An assistant task's result; each
- * answer in Ask all and the answer that combines them; in an AI team, each AI's plan, work, review and diagnosis. Only finished work Meridian ran, and only
+ * answer in Ask all and the answer that combines them; in an AI team, each AI's plan, work, review, diagnosis, tests and documentation. Only finished work Meridian ran, and only
  * steps that finished in this task (not ones kept from an earlier attempt, which are rated there).
  */
 export function rateable(t) {

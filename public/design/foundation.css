@@ -17,7 +17,7 @@
   --border-strong: rgba(240, 236, 224, 0.17);
   --text: #f5f4ef;
   --text-2: #b7b5a9;
-  --text-3: #93918a;
+  --text-3: #a3a19a;
   /* One warm accent, apricot. Text on apricot is a deep plum ink. */
   --accent: #ffb56c;
   --accent-2: #ffb56c;
@@ -36,7 +36,7 @@
   --control: var(--surface-2); --control-hover: var(--surface-3);
   --ok: #5fd08f; --ok-dim: rgba(95, 208, 143, 0.13);
   --warn: #f2c45a; --warn-dim: rgba(242, 196, 90, 0.13);
-  --err: #ff7a70; --err-dim: rgba(255, 122, 112, 0.13);
+  --err: #ff8178; --err-dim: rgba(255, 129, 120, 0.13);
   --info: #74b4ff; --info-dim: rgba(116, 180, 255, 0.13);
   --glow-1: transparent; --glow-2: transparent;
   --shadow: none;
@@ -65,15 +65,15 @@
   :root:not([data-theme="dark"]) {
     --bg: #f0eee6; --canvas: #faf9f5; --surface: #ffffff; --surface-2: #f0eee6; --surface-3: #e6e3d8; --raised: #ffffff;
     --border: rgba(31, 30, 29, 0.11); --border-sub: rgba(31, 30, 29, 0.07); --border-strong: rgba(31, 30, 29, 0.18);
-    --text: #1f1e1d; --text-2: #5e5d59; --text-3: #6f6d66;
+    --text: #1f1e1d; --text-2: #5e5d59; --text-3: #67655f;
     --accent: #c4661c; --accent-2: #c4661c; --accent-ink: #a3530f; --accent-dim: rgba(196, 102, 28, 0.11); --accent-grad: #ffb56c;
   --primary-bg: #ffb56c; --primary-fg: #351331; --control: #f0eee6; --control-hover: #e8e5db;
   --brand-tile: #1f1e1d; --brand-mark: #ffffff;
     --select: rgba(31, 30, 29, 0.055); --chrome-on: rgba(31, 30, 29, 0.085);
-    --ok: #1d8a4c; --ok-dim: rgba(29, 138, 76, 0.1);
-    --warn: #946200; --warn-dim: rgba(148, 98, 0, 0.1);
-    --err: #d0352c; --err-dim: rgba(208, 53, 44, 0.09);
-    --info: #1f6fd1; --info-dim: rgba(31, 111, 209, 0.09);
+    --ok: #176f3c; --ok-dim: rgba(23, 111, 60, 0.1);
+    --warn: #7d5200; --warn-dim: rgba(125, 82, 0, 0.1);
+    --err: #b52a22; --err-dim: rgba(181, 42, 34, 0.09);
+    --info: #1b61b8; --info-dim: rgba(27, 97, 184, 0.09);
     --c1: #d4734f; --c2: #4a78c2; --c3: #2f9576; --c4: #b8861c; --c5: #c15d8a; --c6: #7867c9;
     --card-shadow: 0 0 0 0.5px rgba(31, 30, 29, 0.1), 0 1px 3px rgba(31, 30, 29, 0.04);
     --shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 24px 64px -20px rgba(0, 0, 0, 0.25);
@@ -84,15 +84,15 @@
 :root[data-theme="light"] {
   --bg: #f0eee6; --canvas: #faf9f5; --surface: #ffffff; --surface-2: #f0eee6; --surface-3: #e6e3d8; --raised: #ffffff;
   --border: rgba(31, 30, 29, 0.11); --border-sub: rgba(31, 30, 29, 0.07); --border-strong: rgba(31, 30, 29, 0.18);
-  --text: #1f1e1d; --text-2: #5e5d59; --text-3: #6f6d66;
+  --text: #1f1e1d; --text-2: #5e5d59; --text-3: #67655f;
   --accent: #c4661c; --accent-2: #c4661c; --accent-ink: #a3530f; --accent-dim: rgba(196, 102, 28, 0.11); --accent-grad: #ffb56c;
   --primary-bg: #ffb56c; --primary-fg: #351331; --control: #f0eee6; --control-hover: #e8e5db;
   --brand-tile: #1f1e1d; --brand-mark: #ffffff;
   --select: rgba(31, 30, 29, 0.055); --chrome-on: rgba(31, 30, 29, 0.085);
-  --ok: #1d8a4c; --ok-dim: rgba(29, 138, 76, 0.1);
-  --warn: #946200; --warn-dim: rgba(148, 98, 0, 0.1);
-  --err: #d0352c; --err-dim: rgba(208, 53, 44, 0.09);
-  --info: #1f6fd1; --info-dim: rgba(31, 111, 209, 0.09);
+  --ok: #176f3c; --ok-dim: rgba(23, 111, 60, 0.1);
+  --warn: #7d5200; --warn-dim: rgba(125, 82, 0, 0.1);
+  --err: #b52a22; --err-dim: rgba(181, 42, 34, 0.09);
+  --info: #1b61b8; --info-dim: rgba(27, 97, 184, 0.09);
   --c1: #d4734f; --c2: #4a78c2; --c3: #2f9576; --c4: #b8861c; --c5: #c15d8a; --c6: #7867c9;
   --card-shadow: 0 0 0 0.5px rgba(31, 30, 29, 0.1), 0 1px 3px rgba(31, 30, 29, 0.04);
   --shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 24px 64px -20px rgba(0, 0, 0, 0.25);
@@ -112,6 +112,10 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); -web
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
 /* Inside a drawing, a rectangle around a shape looks broken: each page draws its own focus ring on SVG. */
 svg :focus-visible { outline: none; }
+.skip-link { background: var(--primary-bg); color: var(--primary-fg); }
+.skip-link:focus, .skip-link:focus-visible { outline: 2px solid var(--text); }
+/* A file box is drawn as a button: the box itself is out of sight but still takes focus, and the button shows it. */
+.btn:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 code, kbd, pre, .mono { font-family: var(--mono); }
 kbd { font: 500 10.5px/1.7 var(--mono); padding: 0 6px; border: 0; border-radius: 5px; background: var(--surface-2); color: var(--text-2); box-shadow: inset 0 -1px 0 var(--border-strong); }
 a { color: var(--accent-ink); }
@@ -155,6 +159,10 @@ a { color: var(--accent-ink); }
 .sidebar-foot .who { color: var(--text-2); }
 .avatar { background: var(--surface-3); color: var(--text); font-weight: 600; }
 .nav-dot { width: 7px; height: 7px; }
+/* Told apart by shape too, not only by color: a dot is fine, a diamond needs you, a square is a problem, a dash is idle. */
+.nav-dot.d-warn { border-radius: 1px; transform: rotate(45deg); }
+.nav-dot.d-err { border-radius: 1px; }
+.nav-dot.d-idle { height: 3px; border-radius: 1px; }
 .nav-dot.pulse { animation-duration: 2.4s; }
 
 /* The page sits on its own canvas with a rounded inner corner, like a window's content area. */
@@ -214,8 +222,8 @@ button.link { color: var(--accent-ink); font-weight: 500; }
 .field label, .field-label { font-size: 12.5px; font-weight: 500; color: var(--text-2); }
 .input { min-height: 32px; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--r-sm); background: var(--control); color: var(--text); transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .input::placeholder { color: var(--text-3); }
-.input:hover { background: var(--control-hover); }
-.input:focus { outline: none; background: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+.input:hover { background-color: var(--control-hover); }
+.input:focus { outline: none; background-color: var(--surface); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
 select.input { appearance: none; padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6' fill='none' stroke='%238b8b93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 9px 6px; }
 .switch { border-bottom-color: var(--border-sub); }
 .switch input { width: 36px; height: 22px; background: var(--surface-3); transition: background var(--dur) var(--ease); }
@@ -267,7 +275,7 @@ select.input { appearance: none; padding-right: 28px; background-image: url("dat
 .bar.warn > i { background: var(--warn); }
 .bar.err > i { background: var(--err); }
 
-.logo { box-shadow: none; font-weight: 600; background: color-mix(in srgb, var(--h) 10%, var(--surface-2)); color: color-mix(in srgb, var(--h) 80%, var(--text)); }
+.logo { box-shadow: none; font-weight: 600; background: color-mix(in srgb, var(--h) 10%, var(--surface-2)); color: color-mix(in srgb, var(--h) 62%, var(--text)); }
 .logo.hue-brand { background: var(--brand-tile); color: var(--brand-mark); }
 
 /* List rows: hover fills the row instead of recoloring its title. */
@@ -291,7 +299,7 @@ td { border-color: var(--border-sub); }
 .btn.small { min-height: 27px; padding: 0 11px; }
 .btn:not(.primary):not(.ghost):not(.danger) { box-shadow: inset 0 0 0 0.5px var(--border); }
 .input { border: 0.5px solid var(--border); background: var(--surface); }
-.input:hover { background: var(--surface); border-color: var(--border-strong); }
+.input:hover { background-color: var(--surface); border-color: var(--border-strong); } /* not "background", which would take a list's arrow away */
 .input:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .seg { box-shadow: inset 0 0 0 0.5px var(--border); }
 /* Chips and tags are soft fills, not outlined boxes: the outline is kept for buttons and fields. */
@@ -301,6 +309,72 @@ td { border-color: var(--border-sub); }
 .wb-search:hover { background: var(--surface); box-shadow: inset 0 0 0 0.5px var(--border-strong); }
 .tag { background: var(--select); box-shadow: none; border-radius: 999px; padding: 1px 8px; }
 .tag.accent { background: color-mix(in srgb, currentColor 12%, transparent); box-shadow: none; }
+
+/* ── One quiet frame (1.34) ── Tabs, search and the chat button share a single row, level with the window's own buttons.
+   The page is one rounded sheet set into the frame, so nothing needs a second bar or a border line. */
+.nav-dot.pulse { animation: none; box-shadow: 0 0 0 3px var(--select); }
+.nav-dot.pulse.d-ok { box-shadow: 0 0 0 3px var(--ok-dim); }
+.btn:disabled { opacity: 1; background: var(--select); color: var(--text-3); box-shadow: none; }
+.btn.ghost:disabled { background: transparent; }
+.btn.primary:disabled, .btn.primary:disabled:hover { background: var(--select); color: var(--text-3); opacity: 1; }
+.dot-badge, .wb-act .dot-badge { top: -1px; right: -2px; min-width: 15px; height: 15px; padding: 0 4px; font-size: 9.5px; line-height: 15px; font-variant-numeric: tabular-nums; color: var(--surface); }
+.seg-btn .faint { color: var(--text-2); }
+.wb-bar .icon-btn { position: relative; }
+.wb-bar .dot-badge { top: -2px; right: -3px; box-shadow: 0 0 0 2px var(--canvas); }
+
+/* Explorer rows share one grid: an 18 px mark, the name, then a figure or a status dot. */
+.wb-tree a.nav-tool, .wb-tree .wb-item, .wb-tree a.wb-item { height: 28px; padding: 0 10px 0 12px; gap: 9px; border-radius: var(--r-xs); }
+.wb-tree a.wb-item:hover { background: var(--select); }
+.wb-tree .wb-item > svg { width: 14px; height: 14px; margin: 0 2px; }
+.wb-tree .wb-item > .nav-dot { margin: 0 5.5px; }
+.wb-empty { padding-left: 12px; }
+.wb-tree .nav-empty { margin-left: 4px; margin-right: 4px; }
+
+/* Titles and their buttons share the first line. */
+.page-head { align-items: flex-start; }
+@media (max-width: 760px) { .wb-main.main { background: var(--canvas); } }
+
+@media (min-width: 761px) {
+  .wb-main.main { display: grid; grid-template: 40px auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  .wb-main > .wb-tabs { grid-area: 1 / 1; }
+  .wb-main > .wb-bar.topbar { grid-area: 1 / 2; min-height: 40px; padding: 0 8px 0 6px; background: transparent; border-bottom: 0; }
+  .wb-main > .demo-banner { grid-area: 2 / 1 / 3 / -1; }
+  .wb-main > .wb-body { grid-area: 3 / 1 / 4 / -1; margin-right: 8px; border-radius: var(--r); background: var(--canvas); box-shadow: var(--hairline); overflow: hidden; }
+  /* The tab and the page's own heading already name the page; the bar's heading stays for screen readers. */
+  .wb-crumbs.topbar-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wb-bar a[href="#notifications"] { display: none; } /* Alerts and its count are in the left bar. */
+  .demo-banner { background: transparent; border-bottom: 0; padding: 0 8px 6px 12px; }
+  .demo-banner .btn:not(.primary):not(.ghost):not(.danger) { background: transparent; box-shadow: none; color: var(--accent-ink); }
+  .demo-banner .btn:not(.primary):not(.ghost):not(.danger):hover { background: var(--select); }
+  .wb-search { width: 232px; height: 28px; margin: 0 4px 0 0; background: var(--select); box-shadow: none; color: var(--text-2); }
+  .wb-search kbd { color: inherit; }
+  .wb-search:hover { background: var(--chrome-on); box-shadow: none; }
+
+  /* Tabs shrink to fit, down to their icon, instead of scrolling out of sight. */
+  .wb-tabs { gap: 2px; padding: 0 8px 0 0; }
+  .wb-tab { flex: 0 1 auto; min-width: 34px; }
+  .wb-tab.on { flex-shrink: 0; background: var(--chrome-on); box-shadow: none; }
+  .wb-tab a { width: 100%; padding: 0 10px; overflow: hidden; }
+  .wb-tab a > span:last-child { text-overflow: clip; }
+  .wb-tab.cut a { mask-image: linear-gradient(to left, transparent 6px, #000 22px); }
+  .wb-tabs.tight .wb-tab:not(.on) a { justify-content: center; mask-image: none; }
+  .wb-tabs.tight .wb-tab:not(.on) a > span:last-child:not(.logo) { display: none; }
+  /* An icon-only tab has no room for a close button; middle-click or Ctrl+W closes it. */
+  .wb-tabs.tight .wb-tab:not(.on) .wb-tab-x { display: none; }
+  .wb-tabs.tight .wb-tab:not(.on) { width: 34px; flex-shrink: 0; }
+  .wb-tab.on a { padding-right: 28px; }
+  .wb-tab-x { position: absolute; right: 4px; top: 4px; margin: 0; }
+  .wb-tab:not(.on):hover .wb-tab-x, .wb-tab:not(.on) .wb-tab-x:focus-visible { background: var(--surface-3); color: var(--text); }
+  .wb-tab.on .wb-tab-x:hover { background: var(--select); }
+
+  /* In the desktop app the row ends where Windows draws its own buttons. */
+  html.wco .wb-tabs { padding-right: 8px; }
+  html.wco .wb-bar.topbar { padding-right: calc(8px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .wb-search { width: 30px; padding: 0; justify-content: center; background: transparent; }
+  .wb-search span, .wb-search kbd { display: none; }
+}
 
 /* ── Motion: off when the system asks for less. ── */
 @media (prefers-reduced-motion: reduce) {

@@ -1,0 +1,22 @@
+/* AI teams (features/team.js): extra roles and rounds in Settings, and a finished team's summary on its task. */
+.team-extras { border-bottom: 1px solid var(--border-sub); }
+.team-extra { display: grid; border-bottom: 1px solid var(--border-sub); }
+.team-extra:last-child { border-bottom: 0; }
+.team-extra .switch { border-bottom: 0; }
+.page-settings .team-extra .role-opt, .page-settings .team-rounds { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; border: 0; border-radius: 0; background: transparent; }
+.page-settings .team-extra .role-opt { padding: 0 0 10px; }
+.page-settings .team-rounds { padding: 12px 0; }
+.team-rounds .faint { line-height: 1.45; margin-top: 2px; }
+.team-summary dl { display: grid; margin: 0; font-size: 13px; }
+.team-summary dl > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border-sub); }
+.team-summary dl > div:last-child { border-bottom: 0; }
+.team-summary dt { color: var(--text-3); }
+.team-summary dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.team-summary .warn-text { color: var(--warn); }
+.team-goal { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.team-summary summary { cursor: pointer; }
+.team-files, .team-open, .team-decide ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; }
+.team-files { margin-top: 6px; max-height: 240px; overflow-y: auto; }
+.team-decide { margin-bottom: 8px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 13px; }
+.team-decide b { display: block; margin-bottom: 4px; font-weight: 600; }
+@media (max-width: 560px) { .team-summary dl > div { grid-template-columns: 1fr; gap: 2px; } }

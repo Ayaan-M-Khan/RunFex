@@ -1,13 +1,13 @@
 /**
  * Updates: checks the project's GitHub releases for a newer version of RunFex.
  *
- * Only the release list is read, and nothing about you or your data is sent. Public releases are read directly. When
+ * Only the release list is read, and nothing from your data is sent (GitHub sees your IP address, as any site does). Public releases are read directly. When
  * the repository is private, GitHub only shows them to an account with access, so the check and the download go
  * through the GitHub CLI's own sign-in on this computer, if there is one (like the other apps here, no token is
  * handled by this app). The desktop app checks every few hours (Settings → Desktop app can turn that off) and can
  * download, verify and run the new installer for you. When run as a server, you get a link to the release instead.
  */
-import { beginUpdate, releaseUpdate, isUpdateInstalling } from './update-state.js';
+import { beginUpdate, isUpdateInstalling, releaseUpdate, setUpdateProgress, updateProgress } from './update-state.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,6 +17,7 @@ import { db, getRaw, setRaw, notify } from './db.js';
 import { resolveCli, runCli } from './local/cli.js';
 import { APP_VERSION } from './version.js';
 import { HttpError, nowIso } from './util.js';
+import { readLimitedText } from './http-limits.js';
 
 export const REPO = 'Ayaan-M-Khan/RunFex';
 // Keep historical release aliases after the repository rename. Query the current repository by default.
@@ -29,6 +30,7 @@ const UPDATE_DIR = path.join(os.tmpdir(), 'runfex-updates');
 const STAGING_PREFIX = 'runfex-setup-';
 const ASSET_HOSTS = new Set(['release-assets.githubusercontent.com', 'objects.githubusercontent.com', 'github-releases.githubusercontent.com']);
 const CHECK_EVERY_MS = 6 * 3_600_000;
+const RETRY_CHECK_MS = 30 * 60_000; // after a check that failed: offline at the start, or GitHub was busy
 const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
 const STALE_STAGE_MS = 24 * 3_600_000;
 
@@ -59,10 +61,10 @@ export function compareVersions(a, b) {
 
 const IS_WIN = process.platform === 'win32';
 /** Runs the GitHub CLI if it's installed. Returns null when it isn't. `gh` prints no token for these commands. */
-async function runGh(args, timeoutMs = 20_000) {
+async function runGh(args, timeoutMs = 20_000, signal = undefined) {
   const gh = resolveCli('gh', [IS_WIN ? '%ProgramFiles%\\GitHub CLI\\gh.exe' : '/opt/homebrew/bin/gh']);
   if (!gh) return null;
-  return runCli(gh, args, { timeoutMs }).catch(() => null);
+  return runCli(gh, args, { timeoutMs, signal }).catch(() => null);
 }
 
 /** The latest release, read directly when it's public or through the GitHub CLI's sign-in when it isn't. */
@@ -72,7 +74,7 @@ async function latestRelease(fetchImpl, gh) {
     redirect: 'error',
     signal: AbortSignal.timeout(15_000),
   });
-  if (res.ok) return { release: await res.json(), via: 'web' };
+  if (res.ok) return { release: JSON.parse(await readLimitedText(res, 5 * 1024 * 1024)), via: 'web' };
   if (res.status === 404) {
     const r = await gh(['api', `repos/${REPO}/releases/latest`]);
     if (r?.code === 0) {
@@ -125,7 +127,8 @@ export function pruneUpdateAlerts(current = APP_VERSION, latest = getRaw('update
 /** Reads the latest release and remembers it. Raises an alert once per new version. */
 export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, current = APP_VERSION } = {}) {
   const last = getRaw('update_check');
-  if (!force && last?.checked_at && Date.now() - Date.parse(last.checked_at) < CHECK_EVERY_MS) return Promise.resolve(last);
+  const age = Date.now() - Date.parse(last?.checked_at ?? ''); // below zero when the clock was set back: then it checks
+  if (!force && age >= 0 && age < (last.error ? RETRY_CHECK_MS : CHECK_EVERY_MS)) return Promise.resolve(last);
   checking ??= (async () => {
     let out;
     try {
@@ -147,7 +150,7 @@ export function checkForUpdate({ force = false, fetchImpl = fetch, gh = runGh, c
         error: null,
       };
     } catch (err) {
-      out = { ...(last ?? {}), checked_at: nowIso(), error: err.name === 'TimeoutError' ? 'GitHub didn’t answer in time.' : err.message };
+      out = { ...(last ?? {}), checked_at: nowIso(), error: err.name === 'TimeoutError' ? 'GitHub didn’t answer in time.' : /fetch failed|terminated/i.test(err.message) ? 'Couldn’t reach GitHub. Check your internet connection.' : err.message };
     }
     setRaw('update_check', out);
     if (!out.error) pruneUpdateAlerts(current, out.latest);
@@ -193,11 +196,41 @@ export function updateView(current = APP_VERSION) {
     error: c?.error ?? null,
     can_install: available && isInstallerAsset(c?.asset) && hasIntegrityMetadata(c.asset) && typeof globalThis.accInstallUpdate === 'function',
     installing: isUpdateInstalling(),
+    progress: updateProgress(),
+    result: getRaw(RESULT) ?? null,
   };
 }
 
-async function fetchReleaseAsset(asset, fetchImpl) {
-  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+// ── What became of the last update ──
+const VERSION_ROW = 'app_version'; // the version that ran here last
+const ATTEMPT = 'update_attempt'; // { from, to, at }: handed to the installer, not seen to finish yet
+const RESULT = 'update_result'; // { ok, from, to, at, told }
+
+/**
+ * Once per start, before anything else: whether this is a newer version than last time, or an update was handed to the
+ * installer and this is still the old one. The page says so once, and Settings keeps it.
+ */
+export function noteStart(current = APP_VERSION) {
+  if (!current) return null;
+  const attempt = getRaw(ATTEMPT);
+  // Versions before 1.35 didn't write theirs down. Being told about this one means an older one ran.
+  const last = getRaw(VERSION_ROW) ?? (db.prepare('SELECT 1 FROM notifications WHERE dedupe_key = ?').get(`update:${current}`) ? '0' : current);
+  let result = null;
+  if (compareVersions(current, last) > 0) result = { ok: true, from: last === '0' ? null : last, to: current };
+  else if (attempt?.to && compareVersions(current, attempt.to) < 0) result = { ok: false, from: current, to: attempt.to };
+  if (result) setRaw(RESULT, { ...result, at: nowIso(), told: false });
+  if (attempt) setRaw(ATTEMPT, undefined);
+  if (getRaw(VERSION_ROW) !== current) setRaw(VERSION_ROW, current);
+  return result;
+}
+
+/** The page has said it, so it isn't said again at the next start. */
+export function resultTold() {
+  const r = getRaw(RESULT);
+  if (r) setRaw(RESULT, { ...r, told: true });
+}
+
+async function fetchReleaseAsset(asset, fetchImpl, signal) {
   let url = new URL(asset.url);
   for (let hop = 0; hop <= 5; hop++) {
     const response = await fetchImpl(url.href, { redirect: 'manual', signal });
@@ -234,7 +267,7 @@ async function pruneStaging(root) {
 }
 
 /** Downloads to a directory owned by this attempt and verifies the published size and SHA-256. */
-export async function downloadInstaller(asset, { fetchImpl = fetch, gh = runGh, dir = UPDATE_DIR } = {}) {
+export async function downloadInstaller(asset, { fetchImpl = fetch, gh = runGh, dir = UPDATE_DIR, signal: stop, onProgress = () => {} } = {}) {
   if (!isInstallerAsset(asset)) throw new UpdateError('That download isn’t from RunFex’s releases.');
   if (!hasIntegrityMetadata(asset)) throw new UpdateError('This release lists no checksum or size for its installer. Use the release page.');
   await fs.promises.mkdir(dir, { recursive: true });
@@ -242,22 +275,26 @@ export async function downloadInstaller(asset, { fetchImpl = fetch, gh = runGh, 
   await pruneStaging(dir);
   const stage = await fs.promises.mkdtemp(path.join(dir, STAGING_PREFIX));
   const file = path.join(stage, asset.name);
+  const signal = AbortSignal.any([AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS), ...(stop ? [stop] : [])]);
   try {
     if (asset.via === 'gh') {
-      const result = await gh(['release', 'download', asset.tag, '--repo', REPO, '--pattern', asset.name, '--dir', stage], DOWNLOAD_TIMEOUT_MS);
+      const result = await gh(['release', 'download', asset.tag, '--repo', REPO, '--pattern', asset.name, '--dir', stage], DOWNLOAD_TIMEOUT_MS, signal);
+      signal.throwIfAborted();
       if (result?.code !== 0) throw new UpdateError('The GitHub CLI couldn’t download the update. Check that it’s still signed in (“gh auth status”) and try again.');
     } else {
-      const response = await fetchReleaseAsset(asset, fetchImpl);
-      if (!response.ok || !response.body) throw new UpdateError('GitHub could not download the installer. Try again later.');
+      const response = await fetchReleaseAsset(asset, fetchImpl, signal);
+      if (!response.ok || !response.body) throw new UpdateError(response.status === 403 || response.status === 429 ? 'GitHub is limiting downloads right now. Try again later.' : 'GitHub could not download the installer. Try again later.');
       await pipeline(response.body, async function* (source) {
         let written = 0;
         for await (const chunk of source) {
           written += chunk.length;
           if (written > asset.size) throw new UpdateError('The download exceeds the published size. Try again.');
+          onProgress({ received: written });
           yield chunk;
         }
-      }, fs.createWriteStream(file, { flags: 'wx' }));
+      }, fs.createWriteStream(file, { flags: 'wx' }), { signal });
     }
+    onProgress({ phase: 'checking' });
     await verifyInstaller(file, asset);
     return file;
   } catch (err) {
@@ -266,17 +303,34 @@ export async function downloadInstaller(asset, { fetchImpl = fetch, gh = runGh, 
   }
 }
 
+/** A reason to show for a download that failed. Anything unexpected stays out of it: it can hold private details. */
+function downloadProblem(err, stopped) {
+  if (stopped) return new UpdateError('The download was stopped. Nothing was installed or changed.', 409);
+  if (err instanceof UpdateError) return err;
+  const code = err?.cause?.code ?? err?.code;
+  if (code === 'ENOSPC') return new UpdateError('The disk is full, so the update couldn’t be downloaded. Free some space and try again.');
+  if (['EACCES', 'EPERM', 'EROFS'].includes(code)) return new UpdateError('RunFex isn’t allowed to save the download in the temporary folder. Check your security software, or use the release page.');
+  if (err?.name === 'TimeoutError') return new UpdateError('The download took too long and was stopped. Check your connection and try again.');
+  if (err instanceof TypeError || /^(ECONN|ENET|EHOST|ENOTFOUND|EAI_|ETIMEDOUT|EPIPE|UND_ERR)/.test(code ?? '')) return new UpdateError('The connection to GitHub was lost. Check your internet connection and try again.');
+  return new HttpError(502, 'The update could not be completed. Try again or use the release page.');
+}
+
 /** Downloads, checks and runs the new installer (desktop app only). The app closes, updates and opens again. */
-export async function installUpdate({ busy = 0, download = downloadInstaller } = {}) {
+export async function installUpdate({ busy = 0, replying = 0, download = downloadInstaller } = {}) {
   const c = getRaw('update_check');
   if (typeof globalThis.accInstallUpdate !== 'function') throw new HttpError(501, 'Updates install from the desktop app. Download the new version from the release page.');
   if (!c?.latest || compareVersions(c.latest, APP_VERSION) <= 0) throw new HttpError(400, 'You already have the newest version.');
   if (!isInstallerAsset(c.asset) || !hasIntegrityMetadata(c.asset)) throw new HttpError(400, 'This release has no verifiable Windows installer. Use the release page.');
   if (busy > 0) throw new HttpError(409, `${busy} task${busy === 1 ? ' is' : 's are'} still running. Install the update when ${busy === 1 ? 'it finishes' : 'they finish'}, or cancel ${busy === 1 ? 'it' : 'them'} first.`);
-  beginUpdate();
+  if (replying > 0) throw new HttpError(409, 'The assistant is still answering in a conversation. Install the update when it’s done, or stop it first.');
+  const signal = beginUpdate({ version: c.latest, total: c.asset.size });
   let file;
   try {
-    file = await download(c.asset);
+    file = await download(c.asset, { signal, onProgress: setUpdateProgress });
+    signal.throwIfAborted();
+    setUpdateProgress({ phase: 'handing-over', received: c.asset.size });
+    setRaw(ATTEMPT, { from: APP_VERSION, to: c.latest, at: nowIso() });
+    setRaw(RESULT, undefined);
     await globalThis.accInstallUpdate(file, c.asset);
     return { ok: true, version: c.latest };
   } catch (err) {
@@ -284,7 +338,8 @@ export async function installUpdate({ busy = 0, download = downloadInstaller } =
       await fs.promises.unlink(file).catch(() => {});
       await fs.promises.rmdir(path.dirname(file)).catch(() => {});
     }
+    setRaw(ATTEMPT, undefined);
     releaseUpdate();
-    throw err instanceof UpdateError ? err : new HttpError(502, 'The update could not be completed. Try again or use the release page.');
+    throw downloadProblem(err, signal.aborted);
   }
 }
