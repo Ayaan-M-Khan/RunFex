@@ -88,8 +88,26 @@ function Assert-Pin {
   if ($id -cne 'com.aicommandcenter.desktop') { throw "The pinned shortcut has the wrong app ID: '$id'" }
   Write-Host 'The pinned shortcut still opens RunFex, with its app ID.'
 }
+# Windows can hold a file for a moment after the program that used it was stopped. Waits until each data file can be read.
+function Wait-DataFree {
+  $deadline = (Get-Date).AddSeconds(30)
+  foreach ($file in Get-ChildItem -LiteralPath (Join-Path $profilePath 'data') -File -Recurse -Force) {
+    while ($true) {
+      try { [IO.File]::Open($file.FullName, 'Open', 'Read', 'Read').Dispose(); break }
+      catch [IO.FileNotFoundException] { break } # a journal that went with the program
+      catch {
+        if ((Get-Date) -gt $deadline) {
+          $left = @(Get-Process -Name 'Meridian' -ErrorAction SilentlyContinue).Count
+          throw "$($file.Name) was still in use 30 seconds after RunFex was stopped ($left RunFex processes left): $($_.Exception.Message)"
+        }
+        Start-Sleep -Milliseconds 250
+      }
+    }
+  }
+}
 # Uninstalling must take the program and its shortcuts away and leave every file of the user's data as it was.
 function Uninstall-KeepingData {
+  Wait-DataFree
   $before = Get-DataFiles
   if (!($before -match '^acc\.db ')) { throw 'There is no database to keep.' }
   Uninstall-Checked
