@@ -128,6 +128,9 @@ async function chromiumBuild(work, put) {
 
 function readme() {
   const versions = [...record.releases, ...record.earlier_releases.installers].filter((r) => (r.electron ?? record.earlier_releases.electron) === electron).map((r) => r.version);
+  // The release being made has no entry yet: its installer's hash is only known once it is built.
+  const next = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
+  if (!record.releases.some((r) => r.version === next) && record.components[`ffmpeg.dll@${electron}+no-h264-aac`]) versions.unshift(next);
   return `# Source of the LGPL parts in RunFex
 
 This goes with these RunFex installers for Windows, which use Electron ${electron}:

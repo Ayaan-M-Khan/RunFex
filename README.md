@@ -61,13 +61,7 @@ It updates itself from **Settings → Updates**, and keeps your data. [More abou
 
 ### Upgrading from Meridian
 
-Meridian v1.33.0 can still locate the release page, but its built-in updater
-cannot download from the renamed repository. For this one-time manual upgrade,
-close Meridian, download `RunFex-Setup-1.33.1.exe` from the
-[RunFex 1.33.1 release](https://github.com/Ayaan-M-Khan/RunFex/releases/tag/v1.33.1) and run it over the existing
-installation. **Do not uninstall first.** The in-place upgrade keeps the
-existing profile, settings and sessions. The release notes list the checksum
-and explain what to do if a taskbar pin still shows the old name.
+Meridian v1.33.0 can still find the release page, but its built-in updater can't download from the renamed repository. So upgrade once by hand: close Meridian, download the newest `RunFex-Setup-<version>.exe` from [GitHub Releases](../../releases/latest) and run it over the existing installation. **Do not uninstall first.** The upgrade keeps your profile, settings and sessions.
 
 ## Get started
 
