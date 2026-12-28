@@ -137,10 +137,10 @@
       "texts": [{ "label": "LGPL-2.1", "file": "lgpl-2.1.txt" }], "copyright": [], "source_disclosure": true,
       "files": ["ffmpeg.dll"], "license_location": "LICENSES.chromium.html beside the program",
       "modified": false, "source": "https://github.com/electron/electron/releases/tag/v45.8.2",
-      "reason": "ffmpeg.dll comes with Electron and is copied unchanged as a separate, replaceable file. LICENSES.chromium.html gives FFmpeg's own statement: LGPL 2.1 or later unless GPL parts are switched on. The version shown is the Chromium version it was built with.",
+      "reason": "ffmpeg.dll is the build Electron publishes without H.264 and AAC, copied unchanged as a separate, replaceable file. LICENSES.chromium.html gives FFmpeg's own statement: LGPL 2.1 or later unless GPL parts are switched on. The version shown is the Chromium version it was built with.",
       "reviewed": "2026-12-26",
-      "review": { "decision": "accepted", "reason": "Unchanged separate DLL supplied by Electron; the licence text and notice ship with the app.", "open": "Whether a link to Electron's and Chromium's source is enough to meet the LGPL source duty for ffmpeg.dll, and whether its video and audio decoders need patent licences." },
-      "note": "Comes with Electron as ffmpeg.dll, unchanged. The version is that of the Chromium it was built with."
+      "review": { "decision": "accepted", "reason": "Unchanged separate DLL supplied by Electron; the licence text and notice ship with the app.", "open": "Whether the source package beside each release meets the LGPL source duty for ffmpeg.dll." },
+      "note": "Electron's build without H.264 and AAC, as ffmpeg.dll, unchanged. The version is that of the Chromium it was built with."
     },
     {
       "id": "runtime:d3dcompiler", "name": "Direct3D HLSL Compiler", "version": "10.0.28000.2270", "kind": "runtime", "license": "LicenseRef-Microsoft-Proprietary",
@@ -148,9 +148,9 @@
       "texts": [{ "label": "About this file", "file": "d3dcompiler-note.txt" }], "copyright": ["© Microsoft Corporation. All rights reserved."],
       "files": ["d3dcompiler_47.dll"], "license_location": null, "modified": false, "unresolved": true,
       "source": "https://github.com/electron/electron/releases/tag/v45.8.2",
-      "reason": "Supplied by Electron. Name, version and copyright are read from the file's own details, which call it 'Direct3D HLSL Compiler for Redistribution'. LICENSES.chromium.html does not name it.",
+      "reason": "Supplied by Electron. Name, version and copyright are read from the file's own details, which call it 'Direct3D HLSL Compiler for Redistribution'. LICENSES.chromium.html does not name it. Chromium's build copies it from Redist/D3D in the Windows SDK, and Microsoft's list of redistributable SDK files names it: https://learn.microsoft.com/en-us/legal/windows-sdk/redist",
       "reviewed": "2026-12-26",
-      "review": { "decision": "accepted", "reason": "Every Electron app for Windows carries this file as Electron supplies it.", "open": "Which Microsoft terms let Electron and apps built on it pass on d3dcompiler_47.dll, and whether they ask anything of RunFex." },
+      "review": { "decision": "accepted", "reason": "Every Electron app for Windows carries this file as Electron supplies it.", "open": "Whether RunFex takes on the Windows SDK's Distributable Code terms for d3dcompiler_47.dll, and whether a notice is enough for what they ask about end users." },
       "note": "A Microsoft file that comes with Electron, unchanged. It is not open source."
     },
     {

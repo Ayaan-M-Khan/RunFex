@@ -206,7 +206,11 @@ About this file:
 ```text
 This note was put together for RunFex. It is not a licence.
 
-d3dcompiler_47.dll is the Direct3D HLSL compiler, made by Microsoft. It comes with Electron, unchanged. Its file details read "© Microsoft Corporation. All rights reserved." It is proprietary. Electron's and Chromium's bundled notices do not mention this file, and no separate licence text came with it.
+d3dcompiler_47.dll is the Direct3D HLSL compiler, made by Microsoft. It comes with Electron, unchanged. Its file details read "© Microsoft Corporation. All rights reserved." It is proprietary. It is not under RunFex's MIT License.
+
+It is a file from the Windows SDK that Microsoft lists as redistributable with desktop programs for Windows. The Windows SDK licence covers it, under "Distributable Code": https://learn.microsoft.com/en-us/legal/windows-sdk/license
+
+Please pass it on only as part of a program for Windows, unchanged, and under terms that protect it at least as much as that licence. Electron's and Chromium's bundled notices do not mention this file, and no separate licence text came with it.
 ```
 
 ## Electron 45.8.2
@@ -248,7 +252,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Licence: LGPL-2.1-or-later
 
-Comes with Electron as ffmpeg.dll, unchanged. The version is that of the Chromium it was built with.
+Electron's build without H.264 and AAC, as ffmpeg.dll, unchanged. The version is that of the Chromium it was built with.
 
 LGPL-2.1:
 

@@ -119,7 +119,7 @@ npm run app
 
 ## License
 
-RunFex is open source under the [MIT License](LICENSE): you can use, change, share and sell it, as long as the copyright and license notice stay with it. [Contributions](CONTRIBUTING.md) are welcome under the same license. The MIT License covers the code. It doesn't grant rights to the RunFex name or logo, or to any provider's name or logo, including Google's "G" on the sign-in button.
+RunFex is open source under the [MIT License](LICENSE): you can use, change, share and sell it, as long as the copyright and license notice stay with it. [Contributions](CONTRIBUTING.md) are welcome under the same license. The first versions named no license; [they are under MIT too](docs/historical-licensing.md). The MIT License covers the code. It doesn't grant rights to the RunFex name or logo, or to any provider's name or logo, including Google's "G" on the sign-in button.
 
 It includes software and fonts made by others under their own licenses, among them MIT, Apache-2.0, BSD, ISC and the SIL Open Font License 1.1 (Inter and Newsreader). Electron also carries Chromium and Node.js, which include parts under many more licenses. They're listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The AI apps you connect aren't part of RunFex and have their own terms; [docs/provider-compliance.md](docs/provider-compliance.md) goes through them, and [docs/google-oauth.md](docs/google-oauth.md) covers Sign in with Google.
 
