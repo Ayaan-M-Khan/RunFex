@@ -4,7 +4,7 @@ How you sign in, what leaves your computer, and how RunFex protects it.
 
 ## Sign-in & security
 
-The first time, RunFex offers **Continue with Google** or **Continue with a local account**. Both make an account on this computer only. You never need Google, and a local account works offline. A copy built from source may have no Google sign-in, and says so.
+The first time, RunFex offers **Continue with Google** or **Continue with a local account**. Both make an account on this computer only. You never need Google, and a local account works offline. Some copies have no Google sign-in and offer only a local account: those built from source, and releases whose notes say so.
 
 - **With Google:** your browser opens Google's page, you choose an account, and RunFex comes back to the front. Check your name, add a password if you like (it lets you in offline, or if you lose your Google account), and you're in.
 - **It isn't cloud sync.** Signing in with Google on another computer starts an empty workspace there. To bring your work along, use a [backup or cloud sync](backups-and-cloud.md).

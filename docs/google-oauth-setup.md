@@ -19,10 +19,12 @@ People who install RunFex need none of this. If you only want your own copy to u
 ## Before you start
 
 - A Google account to own the projects. Use one you'll keep: losing it means losing control of sign-in. Turn on two-step verification for it, and add a second owner you trust if you can.
-- A support email you're happy for **everyone** to see. Google shows it on the sign-in page.
+- A support address **everyone** may see: Google shows it on the sign-in page. It has to be your own Google address or a Google Group you manage. A [Google Group](https://groups.google.com/) made for RunFex is free and keeps your own address off that page. Let people outside the group write to it, and nobody but you read it.
 - No payment is needed. If Google offers a trial or asks for billing, skip it: these pages work without.
 
 ## Part 1. The development project
+
+Any project you already have can be the development one if it's a normal project, has no billing you'd mind and isn't used for production. Pick it, look at the pages in part 2 and go on with part 3. The project Google AI Studio makes for an app doesn't work: those **Starter Tier** projects don't let you add a client.
 
 1. Open the [Google Cloud console](https://console.cloud.google.com/) and sign in.
 2. [Create a project](https://console.cloud.google.com/projectcreate). Name it `RunFex Dev`. Leave the organisation as it is and press **Create**.
@@ -53,7 +55,7 @@ People who install RunFex need none of this. If you only want your own copy to u
     RUNFEX_GOOGLE_CLIENT_SECRET=the client secret
     ```
 
-    Git ignores `.env`. Google's page now calls the secret optional for desktop apps. If sign-in works without it, leave it out.
+    Git ignores `.env`. Google's pages call the secret optional for desktop apps, but its server refused a sign-in without one on 28 December 2026 (`client_secret is missing`), so fill in both. It still isn't confidential in a desktop app.
 18. Run it with a separate data folder, so your real RunFex isn't touched. In PowerShell:
 
     ```powershell
@@ -106,13 +108,13 @@ Google wants a home page and a privacy policy on a domain you own and have verif
 
     ```
     RUNFEX_GOOGLE_CLIENT_ID=the production client ID
-    RUNFEX_GOOGLE_CLIENT_SECRET=the production client secret, if needed
+    RUNFEX_GOOGLE_CLIENT_SECRET=the production client secret
     RUNFEX_REQUIRE_GOOGLE_CLIENT=1
     ```
 
     `npm run dist` reads it. The last line stops a release that would go out without Google sign-in.
 
-    **Builds on GitHub** (optional, only for test installers made from `main`): in the repository, **Settings → Secrets and variables → Actions**. Under **Variables** add `RUNFEX_GOOGLE_CLIENT_ID`. Under **Secrets** add `RUNFEX_GOOGLE_CLIENT_SECRET`, if needed. Pull requests never get them. The installers from `main` can be downloaded by anyone signed in to GitHub, which is fine for a desktop client and for nothing else: **never put a Web application secret there.**
+    **Builds on GitHub** (optional, only for test installers made from `main`): in the repository, **Settings → Secrets and variables → Actions**. Under **Variables** add `RUNFEX_GOOGLE_CLIENT_ID`. Under **Secrets** add `RUNFEX_GOOGLE_CLIENT_SECRET`. Pull requests never get them. The installers from `main` can be downloaded by anyone signed in to GitHub, which is fine for a desktop client and for nothing else: **never put a Web application secret there.**
 
 ## Part 7. Verification, release and rotation
 
@@ -125,6 +127,7 @@ Google wants a home page and a privacy policy on a domain you own and have verif
 | What you see | What to do |
 | --- | --- |
 | No **Continue with Google** on the welcome screen | The build has no client. Run `npm run google:client` and start again |
+| Google's page shows another name | It's the **App name** on the [Branding page](https://console.cloud.google.com/auth/branding), for the whole project. A change can take from minutes to a few hours |
 | Google: `redirect_uri_mismatch` | The client's type isn't **Desktop app**, or a server's address differs from the one in the client |
 | Google: `invalid_client`, or RunFex says Google didn't accept this copy | The ID is mistyped, the secret is missing or was disabled, or the client was deleted (it can be restored for 30 days) |
 | Google: access blocked, `org_internal` | The audience is **Internal**. Change it to **External** |
