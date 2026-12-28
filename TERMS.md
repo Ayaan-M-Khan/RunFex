@@ -1,7 +1,8 @@
 # RunFex terms and usage notes
 
-> **Draft of 28 December 2026. Not in effect yet.** It describes the version
-> after 1.35.0 and waits for review by the owner and a lawyer.
+> **Draft. Not in effect yet.** It describes the version after 1.35.0. It takes
+> effect on the day it is published without this note, and that date will stand
+> here. Until then it waits for review by the owner and a lawyer.
 
 ## The MIT License comes first
 
@@ -34,8 +35,12 @@ services it works with. You don't have to accept this page to use RunFex.
   plans the provider's text doesn't settle whether another app may start its app,
   above all on a schedule or in a team
   ([what we found](docs/provider-compliance.md)).
-- For automations and AI teams, an API key from the provider is the clearer
-  route where one is offered. It is usually billed by use.
+- RunFex uses only some sign-ins for work that starts by itself, for AI teams and
+  for Ask all. A Claude plan, a ChatGPT plan, a Google account in Gemini CLI and a
+  Cursor account aren't used for these, and Antigravity isn't used for work that
+  starts by itself. An API key from the provider is, where one is offered. This is
+  the project's own careful choice. It doesn't mean that a provider approved the
+  uses that are left.
 - RunFex starts the provider's own app, which you installed and signed in to.
   Sign in only with accounts you're allowed to use, and don't use RunFex to
   share or resell someone's access.
@@ -63,18 +68,25 @@ use it in place of advice from a qualified person.
 ## Charges
 
 RunFex is free. Providers may charge you, or count runs against your plan. Ask
-all, AI teams, automations, retries and the daily summary each use more. Figures
-in RunFex come from what tools report and can be late or missing. Budgets, limits
-and ceilings can warn you, ask first, pause automations or skip an AI team's later
-steps; **they aren't spending caps**. A limit is checked before a task starts and
-between an AI team's steps, so work under way can pass it, and it can't count
-what an AI doesn't report. Set hard limits with the provider. Your bill is what the provider says it is.
+all, AI teams, automations, retries and the daily summary each use more. RunFex
+asks before it uses an AI billed by use. You can tell it not to ask again for
+single requests, and you allow an automation or the daily summary once, in
+advance. When you update from 1.35.0 or earlier, an automation whose last run
+used only AIs billed by use may go on using them until you switch that off.
+RunFex doesn't move work by itself from a plan to an AI billed by use. Figures
+in RunFex come from what tools report and can be late or missing. Budgets,
+limits and ceilings can warn you, ask first, pause automations or skip an AI
+team's later steps; **they aren't spending caps**. A limit is checked before a
+task starts and between an AI team's steps, so work under way can pass it, and
+it can't count what an AI doesn't report. Set hard limits with the provider.
+Your bill is what the provider says it is.
 
 ## Automated runs
 
 Automations run on their schedule while RunFex is open, without asking each
-time. That includes the time it sits in the system tray while you are away. A run
-can send data to a provider, use up a plan or cost money, and change files in the
+time. That includes the time it sits in the system tray while you are away. A
+run that no permitted sign-in covers is skipped, and RunFex tells you. A run can
+send data to a provider, use up a plan or cost money, and change files in the
 folder you gave it. A check command you set runs your project's code, including
 code an AI just wrote.
 
@@ -137,6 +149,8 @@ Copies you already received stay under the MIT License. If you can't sign in, se
 
 ## Changes and questions
 
-Changes appear in the repository's history. Ask on the
+Changes appear in the repository's history.
+
+**Private contact:** [support address to be confirmed]. Otherwise ask on the
 [GitHub issues page](https://github.com/Ayaan-M-Khan/RunFex/issues), which is
 **public**, so don't post private information.
